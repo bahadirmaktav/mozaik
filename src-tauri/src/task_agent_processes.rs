@@ -941,9 +941,11 @@ pub async fn task_agent_start_remote(
     Ok(session)
 }
 
+/// Whether closing this window would end running agents: only the last window's close does.
+/// Rust counts the windows, so the renderer needs no window-listing permission.
 #[tauri::command]
-pub fn task_agents_active(processes: State<'_, AgentProcesses>) -> bool {
-    processes.has_active()
+pub fn task_agents_active(window: tauri::Window, processes: State<'_, AgentProcesses>) -> bool {
+    processes.has_active() && window.app_handle().webview_windows().len() <= 1
 }
 
 #[tauri::command]

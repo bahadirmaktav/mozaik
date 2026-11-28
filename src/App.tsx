@@ -1,10 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import {
-  getAllWebviewWindows,
-  getCurrentWebviewWindow,
-} from "@tauri-apps/api/webviewWindow";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { listen } from "@tauri-apps/api/event";
 import {
   allPanels,
@@ -2699,9 +2696,7 @@ export default function App() {
           );
           // Task agents belong to the application: only the last window's close ends them,
           // and only after the user chose so (docs/decisions/036-tasks-agent-board.md).
-          const agents =
-            (await getAllWebviewWindows()).length <= 1 &&
-            (await taskAgentsBackend.active());
+          const agents = await taskAgentsBackend.active();
           if (
             agents &&
             (await ask(

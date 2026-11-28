@@ -113,6 +113,7 @@ export const taskAgentsBackend = {
     native<AgentSession>("task_agent_start_local", { request }),
   startRemote: (request: StartRemoteRequest) =>
     native<AgentSession>("task_agent_start_remote", { request }),
+  /** Agents run and this is the last window, so closing it would end them. */
   active: () => native<boolean>("task_agents_active"),
   openMergeRequest: (taskId: string) =>
     native<void>("task_agent_open_merge_request", { taskId }),
