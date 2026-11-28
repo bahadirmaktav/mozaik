@@ -774,7 +774,9 @@ Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent s
    commits, pushes and opens one non-draft merge request; a follow-up adds a commit to it. Make
    the API fail after a push: Publish Failed, Retry opens or links the merge request once.
 6. Done with an unmerged merge request asks first; an unpushed or dirty clone is kept.
-7. JIRA Server/Data Center: import the board's assigned issues twice (no duplicates), apply
+7. JIRA Server/Data Center: import the board's assigned issues twice (no duplicates; a
+   description with wiki markup reads as Markdown; an issue in progress starts In Progress; a
+   moved card, its list and priority survive the second import), apply
    In Progress on Start, Done with an edited comment and a worklog; the merge request links
    the issue.
 8. With the window unfocused, an approval request shows an OS notification.

@@ -146,6 +146,12 @@ change is saved automatically to a local `tasks.json`; the selected list survive
 Priorities are colored (High red, Medium amber, Low green); under **All Lists** each task
 starts with its list as a colored label (Inbox gray, other lists a fixed color each).
 
+**Import JIRA** (with a JIRA connection in Workspace Settings → Tasks) adds the unresolved
+issues of your board that are assigned to you to the Inbox. Every task is labeled **JIRA** (with
+its issue key) or **Local**. A JIRA task's title and description come from JIRA and are
+read-only; importing again refreshes them. Its first column follows the issue's status in JIRA;
+after that you move it, and you choose its list and priority, as for a local task.
+
 ## Excalidraw
 
 Add **Excalidraw** to draw with the original Excalidraw editor (pinned 0.18.1), fully offline.

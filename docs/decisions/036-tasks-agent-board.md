@@ -87,8 +87,18 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
 
 - Origin and board id in settings, token in its own credential record (`mozaik.tasks.jira`,
   Bearer, same-origin redirects only). Import reads the board's unresolved issues assigned to the user
-  (`/rest/agile/1.0/board/{id}/issue`, paged) into the Inbox; a re-import updates the same
-  task by issue key. Cards show key, project, type, priority and labels.
+  (`/rest/agile/1.0/board/{id}/issue`, paged, fields `summary,description,status`) into the
+  Inbox; a re-import updates the same task by issue key.
+- A task is either **JIRA** (imported) or **Local** (created in Mozaik), and cards and the
+  detail panel say which. A JIRA task's title and description are JIRA's: read-only in Mozaik
+  (Rust refuses a change too) and refreshed by every import. The description's wiki markup is
+  converted to Markdown (`task_jira_markup.rs`: headings, emphasis, monospace, code and
+  noformat blocks, quotes and panels, lists, links, tables; images become their file name,
+  other macros stay as text) and cut, with a note, at the description limit.
+- The first import places a task by JIRA's status category (To Do → Todo, In Progress → In
+  Progress, Done → Done); afterwards its column and order are Mozaik's, as are its list and
+  priority (JIRA's priority is not mapped; a new task is Medium) for both kinds of task. No
+  other JIRA fields (project, type, priority, labels) are kept.
 - Start may apply a chosen In Progress transition after the agent started; Cancel does
   neither. A remote JIRA task's merge request description links the issue. On Done Mozaik
   offers the Done transition with an editable agent-summary comment and an optional worklog.
