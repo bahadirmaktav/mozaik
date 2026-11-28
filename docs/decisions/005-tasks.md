@@ -7,7 +7,7 @@ Specification: local `.plans/Tessera_v0.4_Tasks_Plan.md` (gitignored like earlie
 | Plan concept        | Implementation                                                                                       |
 | ------------------- | ---------------------------------------------------------------------------------------------------- |
 | Panel type          | Fourth built-in `PluginDefinition` (`tasks`) in `src/plugins/registry.ts`, minimum 260×200           |
-| TasksPanel          | `src/plugins/tasks/Tasks.tsx`: list/detail navigation, dialogs; lazy chunk                           |
+| TasksPanel          | `src/plugins/tasks/Tasks.tsx`: board and detail side panel, dialogs; lazy chunk                      |
 | TaskListView        | `ListScreen` in the same file: picker, sections, quick add, rows, drag and collapse state            |
 | TaskDetailView      | `TaskDetail`: title, list, status, priority, Markdown Edit/Preview, Delete                           |
 | Panel state         | `src/plugins/tasks/store.ts`: shared document, per-view screen and collapse state, unsaved drafts    |

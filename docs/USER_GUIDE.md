@@ -136,9 +136,12 @@ it again focuses the existing one. The list picker switches between All Lists, t
 Inbox and your own lists, and offers New List and Manage Lists (rename, delete; a deleted
 list's tasks move to the Inbox). Tasks are grouped into Todo, In Progress and Done; use
 **+ Add Task** and **Enter** to add one at the end of a section (**Escape** cancels). Drag the
-handle to reorder or change status, or use **Ctrl+Up/Down** on a focused task. Click a task to
-edit its title, list, status, priority (Medium by default) and Markdown description, with
-explicit Edit and Preview. **Delete** on a focused task and the Delete button ask first. Every
+handle to reorder or change status, or use **Ctrl+Up/Down** on a focused task. A wide panel
+(900 px or more) shows the sections as a board of cards, as in JIRA. Click a task to open its
+details in a panel that slides in from the right beside the board (close it with its × or
+**Escape**; another card replaces it): its title, list, status, priority (Medium by default)
+and Markdown description, with explicit Edit and Preview. **Start work** folds open in the same
+panel to hand the task to a coding agent; Cancel folds it again without doing anything. **Delete** on a focused task and the Delete button ask first. Every
 change is saved automatically to a local `tasks.json`; the selected list survives a restart.
 Priorities are colored (High red, Medium amber, Low green); under **All Lists** each task
 starts with its list as a colored label (Inbox gray, other lists a fixed color each).

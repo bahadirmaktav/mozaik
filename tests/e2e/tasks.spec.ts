@@ -331,7 +331,7 @@ test("task details edit fields, render Markdown safely and confirm deletion", as
   task = (await fake(page)).tasks.find((t: any) => t.title === "Alpha 2");
   expect(task.descriptionMarkdown).toContain("**bold**");
   // Preview stays until Edit is chosen explicitly.
-  await page.getByRole("button", { name: "Back to tasks" }).click();
+  await page.getByRole("button", { name: "Close task details" }).click();
   await expect(section(page, "Done")).toBeVisible();
   await page.getByRole("button", { name: /^Done \d+$/ }).click();
   await section(page, "Done")
@@ -345,7 +345,7 @@ test("task details edit fields, render Markdown safely and confirm deletion", as
   );
   await page.getByRole("button", { name: "Cancel" }).click();
   expect((await fake(page)).tasks).toHaveLength(4);
-  await page.getByRole("button", { name: "Back to tasks" }).click();
+  await page.getByRole("button", { name: "Close task details" }).click();
   const row = section(page, "Todo").getByRole("button", { name: /^Beta/ });
   await row.focus();
   await page.keyboard.press("Delete");
@@ -488,7 +488,7 @@ test("reopening resets the view, keeps the list, and unsaved edits block a silen
     .fill("notes");
   await expect(page.getByRole("status")).toHaveText("Not saved");
   await expect(page.getByRole("alert")).toContainText("disk full");
-  await page.getByRole("button", { name: "Back to tasks" }).click();
+  await page.getByRole("button", { name: "Close task details" }).click();
   await expect(page.locator(".task-detail")).toBeVisible();
   await page.keyboard.press("Control+w");
   await expect(
@@ -547,11 +547,51 @@ test("Start work can switch modes and Cancel has no task side effects", async ({
     .getByRole("button")
     .click();
   const before = await fake(page);
-  await page.getByRole("button", { name: /Start work/ }).click();
-  const dialog = page.getByRole("dialog", { name: "Start work" });
-  await expect(dialog).toBeVisible();
-  await dialog.getByLabel("Workspace").selectOption("remote");
-  await dialog.getByRole("button", { name: "Cancel" }).click();
-  await expect(dialog).toHaveCount(0);
+  // Start work folds open in the task's panel; no dialog covers the board.
+  const toggle = page.getByRole("button", { name: /^Start work/ });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  const form = page.getByRole("region", { name: "Start work" });
+  await expect(form).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await form.getByLabel("Workspace").selectOption("remote");
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
   expect(await fake(page)).toEqual(before);
+});
+
+test("a card opens its details in a side panel beside the board", async ({
+  page,
+}) => {
+  await start(page, true);
+  await section(page, "Todo")
+    .getByRole("button", { name: /^Alpha/ })
+    .click();
+  const details = page.getByRole("complementary", { name: "Task details" });
+  await expect(details).toBeVisible();
+  // The board stays: the open card is marked and another card replaces it.
+  await expect(
+    section(page, "Todo").getByRole("button", { name: /^Alpha/ }),
+  ).toHaveAttribute("aria-current", "true");
+  await expect(page.getByRole("textbox", { name: "Task title" })).toHaveValue(
+    "Alpha",
+  );
+  await page.getByRole("textbox", { name: "Task title" }).fill("Alpha 2");
+  await section(page, "Todo")
+    .getByRole("button", { name: /^Gamma/ })
+    .click();
+  await expect(page.getByRole("textbox", { name: "Task title" })).toHaveValue(
+    "Gamma",
+  );
+  expect(
+    (await fake(page)).tasks.find((t: any) => t.id === "Alpha").title,
+  ).toBe("Alpha 2");
+  // Escape closes the panel and returns to the card.
+  await page.getByRole("combobox", { name: "Priority" }).focus();
+  await page.keyboard.press("Escape");
+  await expect(details).toHaveCount(0);
+  await expect(
+    section(page, "Todo").getByRole("button", { name: /^Gamma/ }),
+  ).toBeFocused();
 });

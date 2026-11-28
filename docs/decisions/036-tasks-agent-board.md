@@ -10,7 +10,11 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
 
 - At a panel width of 900 px or more (a container query), the three status groups become
   `Todo / In Progress / Done` columns. Rows, order anchors and drag stay the same, so resizing
-  never changes data; a narrow panel keeps the vertical list.
+  never changes data; a narrow panel keeps the vertical list. Columns and cards look like a
+  JIRA board: the title on top, the list label, issue key, agent state and priority below it.
+- A card opens its details in a panel that slides in from the right over the board (the whole
+  width of a narrow panel), not a separate page: the board stays, the open card is marked,
+  another card replaces the panel after its edits saved, and × or Escape closes it.
 - Local tasks need no GitLab or JIRA connection.
 
 ## Agent sessions
@@ -29,7 +33,8 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   `--session-id`, and `opencode serve` on a free loopback port with a random password
   (`/api/session`, `/api/event`, permission replies). The installed CLIs' own logins are used;
   Mozaik keeps no provider key. Different tasks run in parallel, each in its own folder.
-- **Start work** asks for the workspace mode, provider and prompt. Cancel before Start has no
+- **Start work** folds open in the task's detail panel (no dialog) and asks for the workspace
+  mode, provider and prompt. Cancel before Start has no
   side effect: no Git, clone, worktree, branch, process or service call. The task moves to
   In Progress only after the folder is ready and the provider's session started.
 - A successful turn leaves the task In Progress with **Review**; a follow-up in the same session

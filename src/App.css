@@ -1028,6 +1028,7 @@ button.danger:hover {
   text-align: left;
 }
 .tasks {
+  position: relative;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -1036,12 +1037,64 @@ button.danger:hover {
   font-size: calc(12px * var(--ide-zoom));
   outline: none;
 }
-.tasks-list,
-.task-detail {
+.tasks-list {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+/* A card's details slide in from the right over the board, as in JIRA; the board stays as
+   it was, so another card can be opened beside it. A narrow panel gives them its width. */
+.task-detail {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  background: var(--editor);
+  box-shadow: -10px 0 28px #0006;
+  animation: task-detail-in 0.16s ease-out;
+}
+@container (min-width: 620px) {
+  .task-detail {
+    width: clamp(380px, 45%, 640px);
+  }
+}
+@keyframes task-detail-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .task-detail {
+    animation: none;
+  }
+}
+.task-detail-key {
+  margin-right: auto;
+  padding-left: 4px;
+  overflow: hidden;
+  color: var(--muted);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-close {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0 !important;
+  border-color: transparent;
+  background: transparent;
+}
+.task-row.selected .task-open {
+  background: var(--selected);
 }
 .tasks-list.dragging,
 .tasks-list.dragging * {
@@ -1057,8 +1110,7 @@ button.danger:hover {
 .tasks-toolbar > button {
   padding: 3px 8px;
 }
-.tasks-picker,
-.task-back {
+.tasks-picker {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1070,9 +1122,6 @@ button.danger:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.task-back {
-  margin-right: auto;
 }
 .task-save-state {
   color: var(--muted);
@@ -1114,72 +1163,6 @@ button.danger:hover {
   padding-bottom: 4px;
 }
 
-/* At board width the same status groups become Kanban columns. Keeping the existing rows,
-   anchors and pointer model means resizing a panel never changes task data or drag semantics. */
-@container (min-width: 900px) {
-  .tasks-sections {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-    overflow: hidden;
-    padding: 10px;
-  }
-  .tasks-section {
-    min-width: 0;
-    min-height: 0;
-    overflow-y: auto;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--surface);
-  }
-  .tasks-section.drop-end {
-    border-color: var(--accent);
-  }
-  .tasks-section-header {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    padding: 6px;
-    border-bottom: 1px solid var(--border);
-    background: var(--surface);
-  }
-  .tasks-rows {
-    padding: 6px;
-  }
-  .task-row {
-    height: auto;
-    min-height: 58px;
-    margin-bottom: 6px;
-    padding: 6px;
-    border: 1px solid var(--border);
-    border-radius: 5px;
-    background: var(--editor);
-  }
-  .task-open {
-    height: auto;
-    min-height: 44px;
-    flex-wrap: wrap;
-    align-content: center;
-  }
-  .task-title {
-    flex-basis: calc(100% - 34px);
-  }
-  .task-list-name {
-    order: 2;
-    max-width: 60%;
-  }
-  .task-priority {
-    order: 3;
-    margin-left: auto;
-  }
-  .task-slot {
-    height: 58px;
-    margin: 0 6px 6px;
-  }
-  .tasks-quick-add {
-    margin: 6px;
-  }
-}
 .tasks-section.drop-end {
   border-bottom-color: var(--accent);
 }
@@ -1352,10 +1335,42 @@ button.danger:hover {
 .task-agent-state.state-interrupted {
   color: var(--error);
 }
+/* Start work folds open inside the task's panel. */
+.task-start {
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+.task-start-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 0;
+  background: transparent;
+  font-weight: 600;
+  text-align: left;
+}
+.task-start-toggle .muted {
+  margin-left: auto;
+  overflow: hidden;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-start-toggle[aria-expanded="false"] .icon {
+  transform: rotate(-90deg);
+}
 .task-start-form {
   display: grid;
   gap: 10px;
-  min-width: min(560px, 75vw);
+  padding: 4px 10px 10px;
+}
+.task-start-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
 }
 .task-start-form > label {
   display: grid;
@@ -1363,6 +1378,8 @@ button.danger:hover {
 }
 .task-start-form textarea {
   min-height: 120px;
+  background: var(--canvas);
+  color: inherit;
   resize: vertical;
 }
 .task-path-picker {
@@ -1469,6 +1486,119 @@ button.danger:hover {
   flex: 0 1 auto;
   max-width: 40%;
   padding: 4px;
+}
+/* At board width the same status groups become Kanban columns of JIRA-like cards: the title
+   on top, the list, issue key, agent state and priority below it. Keeping the existing rows,
+   anchors and pointer model means resizing a panel never changes task data or drag semantics. */
+@container (min-width: 900px) {
+  .tasks-sections {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    overflow: hidden;
+    padding: 12px;
+  }
+  .tasks-section {
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: var(--canvas);
+  }
+  .tasks-section.drop-end {
+    border-color: var(--accent);
+  }
+  .tasks-section-header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 6px 6px 4px;
+    background: var(--canvas);
+  }
+  .tasks-toggle {
+    color: var(--muted);
+    font-size: calc(11px * var(--ide-zoom));
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .tasks-toggle .icon {
+    display: none;
+  }
+  .tasks-rows {
+    padding: 0 6px 2px;
+  }
+  .task-row {
+    position: relative;
+    height: auto;
+    margin-bottom: 6px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--surface);
+    box-shadow: 0 1px 2px #0004;
+  }
+  .task-row:hover {
+    border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+  }
+  .task-row.selected {
+    border-color: var(--accent);
+  }
+  .task-row.selected .task-open {
+    background: transparent;
+  }
+  /* The handle sits in the card's corner and shows on hover, so the card reads as a card. */
+  .task-handle {
+    position: absolute;
+    top: 6px;
+    right: 4px;
+    opacity: 0;
+  }
+  .task-row:hover .task-handle,
+  .task-row:focus-within .task-handle {
+    opacity: 1;
+  }
+  .task-open {
+    height: auto;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 8px 6px;
+    padding: 10px 12px;
+    border-radius: 4px;
+  }
+  .task-open:hover {
+    background: transparent;
+  }
+  .task-title {
+    flex-basis: 100%;
+    display: -webkit-box;
+    padding-right: 14px;
+    line-height: 1.4;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+  .task-list-name {
+    order: 1;
+    max-width: 50%;
+  }
+  .task-jira {
+    order: 2;
+  }
+  .task-open .task-agent-state {
+    order: 3;
+  }
+  .task-priority {
+    order: 4;
+    margin-left: auto;
+  }
+  .task-slot {
+    height: 64px;
+    margin: 0 6px 6px;
+  }
+  .tasks-quick-add {
+    margin: 0 6px 6px;
+  }
 }
 .tasks-error {
   flex-basis: 100%;
