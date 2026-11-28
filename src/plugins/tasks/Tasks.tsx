@@ -890,6 +890,7 @@ function TaskDetail({
     task.descriptionMarkdown ? "preview" : "edit",
   );
   const [starting, setStarting] = useState(false);
+  const [sessionOpen, setSessionOpen] = useState(false);
   const titleField = useRef<HTMLInputElement>(null);
   // No scroll: the panel starts outside the right edge, and scrolling it into view would
   // shift the board while the panel slides in.
@@ -919,6 +920,7 @@ function TaskDetail({
     }
     await completeAgentTask(task, agentSession);
   }
+  const showSession = sessionOpen && agentSession;
   const saving = !!(title?.saving || description?.saving);
   const state = saving
     ? "Saving…"
@@ -946,7 +948,7 @@ function TaskDetail({
   );
   return (
     <aside
-      className={`task-detail${closing ? " closing" : ""}`}
+      className={`task-detail${closing ? " closing" : ""}${showSession ? " session" : ""}`}
       onAnimationEnd={(event) => {
         if (closing && event.target === event.currentTarget) back();
       }}
@@ -961,188 +963,223 @@ function TaskDetail({
         )
           return;
         event.preventDefault();
-        void leave();
+        // In the session, Escape goes back to the task first.
+        if (showSession) setSessionOpen(false);
+        else void leave();
       }}
     >
-      <div className="tasks-toolbar">
-        <span className="task-detail-key">
-          {task.jira
-            ? `JIRA · ${task.jira.key}`
-            : `Local · ${listName(doc, task.listId)}`}
-        </span>
-        <span className="task-save-state" role="status">
-          {state}
-        </span>
-        {agentSession && (
-          <span className={`task-agent-state state-${agentSession.state}`}>
-            {agentStateLabel(agentSession.state)}
-          </span>
-        )}
-        {description?.error && (
-          <button onClick={() => void commit(task.id, "descriptionMarkdown")}>
-            Retry
-          </button>
-        )}
-        <button className="danger" onClick={remove}>
-          Delete
-        </button>
-        <button
-          className="task-close"
-          aria-label="Close task details"
-          title="Close (Escape)"
-          onClick={() => void leave()}
-        >
-          <CloseIcon />
-        </button>
-      </div>
-      <div className="task-body">
-        {fromJira ? (
-          // JIRA owns the title and description; an import refreshes them.
-          <input
-            ref={titleField}
-            className="task-title-input"
-            aria-label="Task title"
-            title={jiraOwned}
-            readOnly
-            value={task.title}
-          />
-        ) : (
-          <input
-            ref={titleField}
-            className="task-title-input"
-            aria-label="Task title"
-            aria-invalid={!!title?.error}
-            maxLength={500}
-            value={title?.value ?? task.title}
-            onChange={(event) => setDraft(task.id, "title", event.target.value)}
-            onBlur={() => void commit(task.id, "title")}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return;
-              if (event.key === "Enter") {
-                event.preventDefault();
-                void commit(task.id, "title");
-              } else if (event.key === "Escape") {
-                event.preventDefault();
-                discardDraft(task.id, "title");
-              }
-            }}
-          />
-        )}
-        {title?.error && (
-          <p className="tasks-error" role="alert">
-            {title.error}
-          </p>
-        )}
-        <div className="task-fields">
-          {select(
-            "List",
-            task.listId,
-            doc.lists.map((l) => [l.id, l.name]),
-            (listId) => void tasks.update(task.id, { listId }),
-          )}
-          {select(
-            "Status",
-            task.status,
-            statuses.map((s) => [s, statusLabel[s]]),
-            (status) => void changeStatus(status as Status),
-          )}
-          {select(
-            "Priority",
-            task.priority,
-            priorities.map((p) => [p, priorityLabel[p]]),
-            (priority) =>
-              void tasks.update(task.id, {
-                priority: priority as Task["priority"],
-              }),
-          )}
-        </div>
-        {agentSession ? (
-          <AgentWork session={agentSession} />
-        ) : (
-          <section className="task-start">
-            <button
-              className="task-start-toggle"
-              aria-expanded={starting}
-              aria-controls={`task-start-${task.id}`}
-              onClick={() => setStarting((open) => !open)}
-            >
-              <ChevronIcon />
-              <span>Start work</span>
-              <span className="muted">Hand this task to a coding agent</span>
-            </button>
-            {starting && (
-              <StartWorkForm
-                id={`task-start-${task.id}`}
-                task={task}
-                onClose={() => setStarting(false)}
-              />
-            )}
-          </section>
-        )}
-        {fromJira ? (
-          <div className="task-description">
-            <p className="task-owned muted">{jiraOwned}</p>
-            <Markdown
-              source={task.descriptionMarkdown}
-              className="task-preview"
-              label="Description preview"
-              empty="No description"
-            />
-          </div>
-        ) : (
-          <div className="task-description">
-            <div className="task-modes" role="group" aria-label="Description">
-              <button
-                aria-pressed={mode === "edit"}
-                onClick={() => setMode("edit")}
-              >
-                Edit
-              </button>
-              <button
-                aria-pressed={mode === "preview"}
-                onClick={() => setMode("preview")}
-              >
-                Preview
-              </button>
-            </div>
-            {mode === "edit" ? (
-              <textarea
-                className="task-markdown"
-                aria-label="Description (Markdown)"
-                placeholder="Add a description in Markdown"
-                spellCheck={false}
-                value={description?.value ?? task.descriptionMarkdown}
-                onChange={(event) =>
-                  setDraft(task.id, "descriptionMarkdown", event.target.value)
-                }
-                onBlur={() => void commit(task.id, "descriptionMarkdown")}
-              />
-            ) : (
-              <Markdown
-                source={description?.value ?? task.descriptionMarkdown}
-                className="task-preview"
-                label="Description preview"
-                empty="No description"
-              />
+      {showSession ? (
+        <AgentSessionView
+          session={agentSession}
+          back={() => setSessionOpen(false)}
+        />
+      ) : (
+        <>
+          <div className="tasks-toolbar">
+            <span className="task-detail-key">
+              {task.jira
+                ? `JIRA · ${task.jira.key}`
+                : `Local · ${listName(doc, task.listId)}`}
+            </span>
+            <span className="task-save-state" role="status">
+              {state}
+            </span>
+            {agentSession && (
+              <span className={`task-agent-state state-${agentSession.state}`}>
+                {agentStateLabel(agentSession.state)}
+              </span>
             )}
             {description?.error && (
+              <button
+                onClick={() => void commit(task.id, "descriptionMarkdown")}
+              >
+                Retry
+              </button>
+            )}
+            <button className="danger" onClick={remove}>
+              Delete
+            </button>
+            <button
+              className="task-close"
+              aria-label="Close task details"
+              title="Close (Escape)"
+              onClick={() => void leave()}
+            >
+              <CloseIcon />
+            </button>
+          </div>
+          <div className="task-body">
+            {fromJira ? (
+              // JIRA owns the title and description; an import refreshes them.
+              <input
+                ref={titleField}
+                className="task-title-input"
+                aria-label="Task title"
+                title={jiraOwned}
+                readOnly
+                value={task.title}
+              />
+            ) : (
+              <input
+                ref={titleField}
+                className="task-title-input"
+                aria-label="Task title"
+                aria-invalid={!!title?.error}
+                maxLength={500}
+                value={title?.value ?? task.title}
+                onChange={(event) =>
+                  setDraft(task.id, "title", event.target.value)
+                }
+                onBlur={() => void commit(task.id, "title")}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing) return;
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    void commit(task.id, "title");
+                  } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    discardDraft(task.id, "title");
+                  }
+                }}
+              />
+            )}
+            {title?.error && (
               <p className="tasks-error" role="alert">
-                {description.error}
+                {title.error}
               </p>
             )}
+            <div className="task-fields">
+              {select(
+                "List",
+                task.listId,
+                doc.lists.map((l) => [l.id, l.name]),
+                (listId) => void tasks.update(task.id, { listId }),
+              )}
+              {select(
+                "Status",
+                task.status,
+                statuses.map((s) => [s, statusLabel[s]]),
+                (status) => void changeStatus(status as Status),
+              )}
+              {select(
+                "Priority",
+                task.priority,
+                priorities.map((p) => [p, priorityLabel[p]]),
+                (priority) =>
+                  void tasks.update(task.id, {
+                    priority: priority as Task["priority"],
+                  }),
+              )}
+            </div>
+            {agentSession ? (
+              <AgentWork
+                session={agentSession}
+                open={() => setSessionOpen(true)}
+              />
+            ) : (
+              <section className="task-start">
+                <button
+                  className="task-start-toggle"
+                  aria-expanded={starting}
+                  aria-controls={`task-start-${task.id}`}
+                  onClick={() => setStarting((open) => !open)}
+                >
+                  <ChevronIcon />
+                  <span>Start work</span>
+                  <span className="muted">
+                    Hand this task to a coding agent
+                  </span>
+                </button>
+                {starting && (
+                  <StartWorkForm
+                    id={`task-start-${task.id}`}
+                    task={task}
+                    onClose={() => setStarting(false)}
+                  />
+                )}
+              </section>
+            )}
+            {fromJira ? (
+              <div className="task-description">
+                <p className="task-owned muted">{jiraOwned}</p>
+                <Markdown
+                  source={task.descriptionMarkdown}
+                  className="task-preview"
+                  label="Description preview"
+                  empty="No description"
+                />
+              </div>
+            ) : (
+              <div className="task-description">
+                <div
+                  className="task-modes"
+                  role="group"
+                  aria-label="Description"
+                >
+                  <button
+                    aria-pressed={mode === "edit"}
+                    onClick={() => setMode("edit")}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    aria-pressed={mode === "preview"}
+                    onClick={() => setMode("preview")}
+                  >
+                    Preview
+                  </button>
+                </div>
+                {mode === "edit" ? (
+                  <textarea
+                    className="task-markdown"
+                    aria-label="Description (Markdown)"
+                    placeholder="Add a description in Markdown"
+                    spellCheck={false}
+                    value={description?.value ?? task.descriptionMarkdown}
+                    onChange={(event) =>
+                      setDraft(
+                        task.id,
+                        "descriptionMarkdown",
+                        event.target.value,
+                      )
+                    }
+                    onBlur={() => void commit(task.id, "descriptionMarkdown")}
+                  />
+                ) : (
+                  <Markdown
+                    source={description?.value ?? task.descriptionMarkdown}
+                    className="task-preview"
+                    label="Description preview"
+                    empty="No description"
+                  />
+                )}
+                {description?.error && (
+                  <p className="tasks-error" role="alert">
+                    {description.error}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </>
+      )}
     </aside>
   );
 }
 
-function AgentWork({
-  session,
-}: {
-  session: import("../../services/taskAgents").AgentSession;
-}) {
-  const [text, setText] = useState("");
+type AgentSessionData = import("../../services/taskAgents").AgentSession;
+
+const activeStates = ["starting", "running", "needs_input", "needs_approval"];
+
+/** A turn that changed nothing says so in its system message (local and remote). */
+const noChanges = (session: AgentSessionData) =>
+  session.state === "review" &&
+  session.messages.some((message) =>
+    /without (repository|uncommitted) changes/.test(message.text),
+  );
+
+/** Runs one agent action at a time and keeps its error for the view. */
+function useAgentAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function act(action: () => Promise<unknown>) {
@@ -1150,13 +1187,27 @@ function AgentWork({
     setError(null);
     try {
       await action();
-      setText("");
+      return true;
     } catch (failure) {
-      setError(String(failure).replace(/^Error: /, ""));
+      setError(failureText(failure));
+      return false;
     } finally {
       setBusy(false);
     }
   }
+  return { busy, error, act };
+}
+
+/** The state and the buttons that act on the session's work, shared by both views. */
+function AgentActions({
+  session,
+  busy,
+  act,
+}: {
+  session: AgentSessionData;
+  busy: boolean;
+  act: (action: () => Promise<unknown>) => Promise<boolean>;
+}) {
   const mr =
     session.workspace.mode === "remote"
       ? session.workspace.workspace.mergeRequestUrl
@@ -1164,23 +1215,18 @@ function AgentWork({
   const local =
     session.workspace.mode === "local" ? session.workspace.workspace : null;
   return (
-    <section className="task-agent-work" aria-label="Agent work">
-      <header>
-        <strong>{session.provider}</strong>
-        <span className={`task-agent-state state-${session.state}`}>
-          {agentStateLabel(session.state)}
-          {session.state === "review" &&
-          session.messages.some((message) =>
-            /without (repository|uncommitted) changes/.test(message.text),
-          )
-            ? " · No changes"
-            : ""}
+    <header>
+      <strong>{session.provider}</strong>
+      <span className={`task-agent-state state-${session.state}`}>
+        {agentStateLabel(session.state)}
+        {noChanges(session) ? " · No changes" : ""}
+      </span>
+      {session.cleanupRequired && (
+        <span className="task-agent-state state-needs_approval">
+          Cleanup Required
         </span>
-        {session.cleanupRequired && (
-          <span className="task-agent-state state-needs_approval">
-            Cleanup Required
-          </span>
-        )}
+      )}
+      <span className="task-agent-actions">
         {mr && (
           <button
             disabled={busy}
@@ -1223,9 +1269,7 @@ function AgentWork({
             Retry publish
           </button>
         )}
-        {["starting", "running", "needs_input", "needs_approval"].includes(
-          session.state,
-        ) && (
+        {activeStates.includes(session.state) && (
           <button
             disabled={busy}
             onClick={() =>
@@ -1235,101 +1279,44 @@ function AgentWork({
             Stop agent
           </button>
         )}
-        {session.state === "review" && (
-          <button
-            disabled={busy}
-            onClick={() =>
-              void act(() => taskAgentsBackend.finish(session.taskId))
-            }
-          >
-            Finish agent
-          </button>
-        )}
-      </header>
-      <div className="task-agent-messages">
-        {session.messages.map((message) => (
-          <p key={message.id} className={`role-${message.role}`}>
-            <strong>{message.role}</strong> {message.text}
-          </p>
-        ))}
-      </div>
-      {session.approvals
-        .filter((approval) => approval.decision === "pending")
-        .map((approval) => (
-          <div className="task-agent-approval" key={approval.id}>
-            <span>{approval.description}</span>
-            <button
-              disabled={busy}
-              onClick={() =>
-                void act(() =>
-                  taskAgentsBackend.resolveApproval(
-                    session.taskId,
-                    approval.id,
-                    false,
-                  ),
-                )
-              }
-            >
-              Deny
-            </button>
-            <button
-              disabled={busy}
-              onClick={() =>
-                void act(() =>
-                  taskAgentsBackend.resolveApproval(
-                    session.taskId,
-                    approval.id,
-                    true,
-                  ),
-                )
-              }
-            >
-              Allow once
-            </button>
-          </div>
-        ))}
-      {(session.questions ?? [])
-        .filter((question) => !question.answer)
-        .map((question) => (
-          <form
-            key={question.id}
-            onSubmit={(event) => {
-              event.preventDefault();
-              void act(() =>
-                taskAgentsBackend.answerInput(
-                  session.taskId,
-                  question.id,
-                  text,
-                ),
-              );
-            }}
-          >
-            <label>
-              <span>{question.prompt}</span>
-              <textarea
-                aria-label="Answer agent question"
-                value={text}
-                onChange={(event) => setText(event.target.value)}
-              />
-            </label>
-            <button disabled={busy || !text.trim()}>Answer</button>
-          </form>
-        ))}
-      {session.state === "review" && (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void act(() => taskAgentsBackend.followUp(session.taskId, text));
-          }}
-        >
-          <textarea
-            aria-label="Follow-up instruction"
-            placeholder="Request a correction or another change"
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-          />
-          <button disabled={busy || !text.trim()}>Send follow-up</button>
-        </form>
+      </span>
+    </header>
+  );
+}
+
+const waiting = (session: AgentSessionData) =>
+  session.approvals.filter((approval) => approval.decision === "pending")
+    .length + (session.questions ?? []).filter((q) => !q.answer).length;
+
+/** The task details show the session in short: its state, last answer and Open Session. */
+function AgentWork({
+  session,
+  open,
+}: {
+  session: AgentSessionData;
+  open: () => void;
+}) {
+  const { busy, error, act } = useAgentAction();
+  const last = [...session.messages]
+    .reverse()
+    .find((message) => message.role === "agent");
+  const asks = waiting(session);
+  return (
+    <section className="task-agent-work" aria-label="Agent work">
+      <AgentActions session={session} busy={busy} act={act} />
+      {asks > 0 && (
+        <p className="task-agent-waiting">
+          The agent is waiting for you:{" "}
+          {asks === 1 ? "one request" : `${asks} requests`}.
+        </p>
+      )}
+      {last && (
+        <Markdown
+          source={last.text}
+          className="task-agent-last task-preview"
+          label="Last agent message"
+          empty=""
+        />
       )}
       {session.publishError && (
         <p className="tasks-error">{session.publishError}</p>
@@ -1339,6 +1326,182 @@ function AgentWork({
           {error}
         </p>
       )}
+      <button className="task-agent-open" onClick={open}>
+        Open Session
+      </button>
+    </section>
+  );
+}
+
+function QuestionForm({
+  session,
+  question,
+}: {
+  session: AgentSessionData;
+  question: NonNullable<AgentSessionData["questions"]>[number];
+}) {
+  const [text, setText] = useState("");
+  const { busy, error, act } = useAgentAction();
+  return (
+    <form
+      className="task-agent-question"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void act(() =>
+          taskAgentsBackend.answerInput(session.taskId, question.id, text),
+        );
+      }}
+    >
+      <label>
+        <span>{question.prompt}</span>
+        <textarea
+          aria-label="Answer agent question"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+        />
+      </label>
+      <button disabled={busy || !text.trim()}>Answer</button>
+      {error && (
+        <p className="tasks-error" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
+/** The session itself, in the task's panel: the conversation, the agent's requests and the
+ * next instruction. The session is the one the agent works in; a follow-up continues it. */
+function AgentSessionView({
+  session,
+  back,
+}: {
+  session: AgentSessionData;
+  back: () => void;
+}) {
+  const [text, setText] = useState("");
+  const { busy, error, act } = useAgentAction();
+  const end = useRef<HTMLDivElement>(null);
+  const count = session.messages.length;
+  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [count]);
+  const canSend = session.state === "review";
+  async function send() {
+    if (!canSend || busy || !text.trim()) return;
+    if (await act(() => taskAgentsBackend.followUp(session.taskId, text)))
+      setText("");
+  }
+  return (
+    <section className="task-agent-session" aria-label="Agent session">
+      <div className="tasks-toolbar">
+        <button onClick={back} title="Back to the task (Escape)">
+          <ChevronIcon />
+          Task
+        </button>
+      </div>
+      <div className="task-agent-work">
+        <AgentActions session={session} busy={busy} act={act} />
+      </div>
+      <div className="task-agent-conversation" role="log">
+        {session.messages.map((message) =>
+          message.role === "agent" ? (
+            <div key={message.id} className="task-agent-message role-agent">
+              <Markdown
+                source={message.text}
+                className="task-preview"
+                label="Agent message"
+                empty=""
+              />
+            </div>
+          ) : (
+            <p
+              key={message.id}
+              className={`task-agent-message role-${message.role}`}
+            >
+              {message.text}
+            </p>
+          ),
+        )}
+        {(session.state === "running" || session.state === "starting") && (
+          <p className="task-agent-message role-system">
+            The agent is working…
+          </p>
+        )}
+        {session.approvals
+          .filter((approval) => approval.decision === "pending")
+          .map((approval) => (
+            <div className="task-agent-approval" key={approval.id}>
+              <span>{approval.description}</span>
+              <button
+                disabled={busy}
+                onClick={() =>
+                  void act(() =>
+                    taskAgentsBackend.resolveApproval(
+                      session.taskId,
+                      approval.id,
+                      false,
+                    ),
+                  )
+                }
+              >
+                Deny
+              </button>
+              <button
+                disabled={busy}
+                onClick={() =>
+                  void act(() =>
+                    taskAgentsBackend.resolveApproval(
+                      session.taskId,
+                      approval.id,
+                      true,
+                    ),
+                  )
+                }
+              >
+                Allow once
+              </button>
+            </div>
+          ))}
+        {(session.questions ?? [])
+          .filter((question) => !question.answer)
+          .map((question) => (
+            <QuestionForm
+              key={question.id}
+              session={session}
+              question={question}
+            />
+          ))}
+        <div ref={end} />
+      </div>
+      {session.publishError && (
+        <p className="tasks-error">{session.publishError}</p>
+      )}
+      {error && (
+        <p className="tasks-error" role="alert">
+          {error}
+        </p>
+      )}
+      <form
+        className="task-agent-composer"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void send();
+        }}
+      >
+        <textarea
+          aria-label="Message to the agent"
+          disabled={!canSend}
+          placeholder={
+            canSend
+              ? "Ask for a correction or another change"
+              : activeStates.includes(session.state)
+                ? "The agent is working; you can write when its turn ends"
+                : "This session has ended"
+          }
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+        />
+        <button disabled={!canSend || busy || !text.trim()}>Send</button>
+      </form>
     </section>
   );
 }

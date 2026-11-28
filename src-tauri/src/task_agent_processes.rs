@@ -1371,27 +1371,6 @@ pub fn task_agent_stop(app: tauri::AppHandle, task_id: String) -> Result<Session
 }
 
 #[tauri::command]
-pub fn task_agent_finish(app: tauri::AppHandle, task_id: String) -> Result<Session, String> {
-    let running = app
-        .state::<AgentProcesses>()
-        .running
-        .lock()
-        .map_err(|_| "Agent processes are unavailable")?
-        .remove(&task_id);
-    if let Some(running) = running {
-        let mut child = running
-            .child
-            .lock()
-            .map_err(|_| "The agent process is unavailable")?;
-        child.kill().map_err(|error| error.to_string())?;
-        let _ = child.wait();
-    }
-    app.state::<Sessions>()
-        .load(&task_id)?
-        .ok_or("That task has no agent session".into())
-}
-
-#[tauri::command]
 pub async fn task_agent_complete(
     app: tauri::AppHandle,
     task_id: String,
@@ -1405,7 +1384,7 @@ pub async fn task_agent_complete(
         current.state,
         AgentState::Review | AgentState::Failed | AgentState::Cancelled | AgentState::Interrupted
     ) {
-        return Err("Finish or stop the agent before completing the task".into());
+        return Err("Stop the agent before completing the task".into());
     }
     let running = app
         .state::<AgentProcesses>()

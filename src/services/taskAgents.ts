@@ -142,8 +142,6 @@ export const taskAgentsBackend = {
   followUp: (taskId: string, text: string) =>
     native<AgentSession>("task_agent_follow_up", { taskId, text }),
   stop: (taskId: string) => native<AgentSession>("task_agent_stop", { taskId }),
-  finish: (taskId: string) =>
-    native<AgentSession>("task_agent_finish", { taskId }),
   complete: (taskId: string, forceUnmerged = false) =>
     native<AgentCompletionResult>("task_agent_complete", {
       taskId,
