@@ -144,7 +144,11 @@ and Markdown description, with explicit Edit and Preview. **Start work** folds o
 panel to hand the task to a coding agent: pick the agent and, beside it, its model and effort
 (Default keeps the agent's own). A local repository offers its branches as the base ref; a
 remote one offers the projects of the GitLab group set in Workspace Settings → Tasks and their
-branches. Cancel folds it again without doing anything. **Delete** on a focused task and the Delete button ask first. Every
+branches. A local task works in its own Git worktree of that repository, on the task's branch:
+each successful turn is committed there (never pushed), so the main checkout sees the branch at
+once. Review it with **Open in IDE**, send a follow-up for more changes, and merge the branch
+yourself (`git merge <branch>` in your checkout) when you like it; Done removes the worktree
+and keeps the branch. Start needs Git `user.name` and `user.email` set. Cancel folds it again without doing anything. **Delete** on a focused task and the Delete button ask first. Every
 change is saved automatically to a local `tasks.json`; the selected list survives a restart.
 Priorities are colored (High red, Medium amber, Low green); under **All Lists** each task
 starts with its list as a colored label (Inbox gray, other lists a fixed color each).
