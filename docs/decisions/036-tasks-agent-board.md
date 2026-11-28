@@ -14,7 +14,7 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   JIRA board: the title on top, the list label, issue key, agent state and priority below it.
 - A card opens its details in a panel that slides in from the right over the board (the whole
   width of a narrow panel), not a separate page: the board stays, the open card is marked,
-  another card replaces the panel after its edits saved, and × or Escape closes it.
+  another card replaces the panel after its edits saved, and ×, Escape or pressing the open card again closes it.
 - Local tasks need no GitLab or JIRA connection.
 
 ## Agent sessions

@@ -632,7 +632,9 @@ test("JIRA tasks keep JIRA's title and description, the rest stays editable", as
   await expect(todo.locator(".task-local").first()).toHaveText("Local");
   await issue.click();
   const details = page.getByRole("complementary", { name: "Task details" });
-  await expect(details.locator(".task-detail-key")).toHaveText("JIRA · MOZ-7");
+  await expect(details.locator(".task-detail-key .task-jira")).toHaveText(
+    "JIRAMOZ-7",
+  );
   const title = page.getByRole("textbox", { name: "Task title" });
   await expect(title).toHaveAttribute("readonly", "");
   await expect(title).toHaveValue("Imported issue");
@@ -641,8 +643,7 @@ test("JIRA tasks keep JIRA's title and description, the rest stays editable", as
   await expect(
     details.getByRole("textbox", { name: "Description (Markdown)" }),
   ).toHaveCount(0);
-  await expect(details.locator(".task-preview strong")).toHaveText("JIRA");
-  // List and priority are Mozaik's for every task.
+  await expect(details.locator(".task-preview strong")).toHaveText("JIRA"); // List and priority are Mozaik's for every task.
   await page.getByRole("combobox", { name: "Priority" }).selectOption("high");
   await page.getByRole("combobox", { name: "List" }).selectOption("work");
   await expect
@@ -655,6 +656,11 @@ test("JIRA tasks keep JIRA's title and description, the rest stays editable", as
       title: "Imported issue",
     });
   await page.keyboard.press("Escape");
+  await expect(details).toHaveCount(0);
+  // Pressing the open card again closes its panel.
+  await issue.click();
+  await expect(details).toBeVisible();
+  await issue.click();
   await expect(details).toHaveCount(0);
   expect(
     (await page.evaluate(() => (window as any).__tasks.calls)).filter(

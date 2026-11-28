@@ -116,6 +116,8 @@ export default function TasksPanel({ instanceId, focused }: ViewProps) {
   // New Task from the palette: the list screen opens its quick add once it is shown.
   const pendingAdd = useRef(false);
   const [addRequest, setAddRequest] = useState(0);
+  // Pressing the open card again closes its panel (TaskDetail slides it out).
+  const [closeRequest, setCloseRequest] = useState(0);
   const commands = useCommands("Tasks", instanceId, focused);
 
   function focusDefault() {
@@ -211,7 +213,8 @@ export default function TasksPanel({ instanceId, focused }: ViewProps) {
         openId={task?.id ?? null}
         open={(id) => {
           // Another card replaces the shown one once its edits are saved.
-          if (task && task.id !== id)
+          if (task?.id === id) setCloseRequest((n) => n + 1);
+          else if (task)
             void saveDrafts(task.id).then(
               (saved) => saved && navigate(instanceId, { kind: "task", id }),
             );
@@ -227,6 +230,7 @@ export default function TasksPanel({ instanceId, focused }: ViewProps) {
           key={task.id}
           doc={doc}
           task={task}
+          closeRequest={closeRequest}
           back={() => {
             navigate(instanceId, { kind: "list" });
             focusRow(task.id);
@@ -551,7 +555,7 @@ function ListScreen({
               )
           }
         >
-          Import JIRA
+          Import from JIRA
         </button>
         {attention.length > 0 && (
           <span
@@ -823,11 +827,13 @@ function QuickAdd({
 function TaskDetail({
   doc,
   task,
+  closeRequest,
   back,
   remove,
 }: {
   doc: TasksDocument;
   task: Task;
+  closeRequest: number;
   back: () => void;
   remove: () => void;
 }) {
@@ -850,6 +856,13 @@ function TaskDetail({
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) back();
     else setClosing(true);
   }
+  // The board asks for a close when the open card is pressed again.
+  const closeSeen = useRef(closeRequest);
+  useEffect(() => {
+    if (closeRequest === closeSeen.current) return;
+    closeSeen.current = closeRequest;
+    void leave();
+  });
   async function changeStatus(status: Status) {
     if (status !== "done" || !agentSession) {
       await tasks.update(task.id, { status });
@@ -904,9 +917,15 @@ function TaskDetail({
     >
       <div className="tasks-toolbar">
         <span className="task-detail-key">
-          {task.jira
-            ? `JIRA · ${task.jira.key}`
-            : `Local · ${listName(doc, task.listId)}`}
+          <span className="task-detail-list">{listName(doc, task.listId)}</span>
+          {task.jira ? (
+            <span className="task-source task-jira">
+              <span className="task-source-name">JIRA</span>
+              {task.jira.key}
+            </span>
+          ) : (
+            <span className="task-source task-local">Local</span>
+          )}
         </span>
         <span className="task-save-state" role="status">
           {state}
@@ -971,29 +990,32 @@ function TaskDetail({
             {title.error}
           </p>
         )}
-        <div className="task-fields">
-          {select(
-            "List",
-            task.listId,
-            doc.lists.map((l) => [l.id, l.name]),
-            (listId) => void tasks.update(task.id, { listId }),
-          )}
-          {select(
-            "Status",
-            task.status,
-            statuses.map((s) => [s, statusLabel[s]]),
-            (status) => void changeStatus(status as Status),
-          )}
-          {select(
-            "Priority",
-            task.priority,
-            priorities.map((p) => [p, priorityLabel[p]]),
-            (priority) =>
-              void tasks.update(task.id, {
-                priority: priority as Task["priority"],
-              }),
-          )}
-        </div>
+        <section className="task-section" aria-label="Details">
+          <h3 className="task-section-title">Details</h3>
+          <div className="task-fields">
+            {select(
+              "List",
+              task.listId,
+              doc.lists.map((l) => [l.id, l.name]),
+              (listId) => void tasks.update(task.id, { listId }),
+            )}
+            {select(
+              "Status",
+              task.status,
+              statuses.map((s) => [s, statusLabel[s]]),
+              (status) => void changeStatus(status as Status),
+            )}
+            {select(
+              "Priority",
+              task.priority,
+              priorities.map((p) => [p, priorityLabel[p]]),
+              (priority) =>
+                void tasks.update(task.id, {
+                  priority: priority as Task["priority"],
+                }),
+            )}
+          </div>
+        </section>
         {agentSession ? (
           <AgentWork session={agentSession} />
         ) : (
@@ -1018,30 +1040,36 @@ function TaskDetail({
           </section>
         )}
         {fromJira ? (
-          <div className="task-description">
-            <p className="task-owned muted">{jiraOwned}</p>
+          <section className="task-section task-description">
+            <div className="task-section-header">
+              <h3 className="task-section-title">Description</h3>
+              <span className="task-owned muted">{jiraOwned}</span>
+            </div>
             <Markdown
               source={task.descriptionMarkdown}
               className="task-preview"
               label="Description preview"
               empty="No description"
             />
-          </div>
+          </section>
         ) : (
-          <div className="task-description">
-            <div className="task-modes" role="group" aria-label="Description">
-              <button
-                aria-pressed={mode === "edit"}
-                onClick={() => setMode("edit")}
-              >
-                Edit
-              </button>
-              <button
-                aria-pressed={mode === "preview"}
-                onClick={() => setMode("preview")}
-              >
-                Preview
-              </button>
+          <section className="task-section task-description">
+            <div className="task-section-header">
+              <h3 className="task-section-title">Description</h3>
+              <div className="task-modes" role="group" aria-label="Description">
+                <button
+                  aria-pressed={mode === "edit"}
+                  onClick={() => setMode("edit")}
+                >
+                  Edit
+                </button>
+                <button
+                  aria-pressed={mode === "preview"}
+                  onClick={() => setMode("preview")}
+                >
+                  Preview
+                </button>
+              </div>
             </div>
             {mode === "edit" ? (
               <textarea
@@ -1068,7 +1096,7 @@ function TaskDetail({
                 {description.error}
               </p>
             )}
-          </div>
+          </section>
         )}
       </div>
     </aside>
