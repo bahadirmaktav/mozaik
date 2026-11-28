@@ -2484,11 +2484,12 @@ input:where(:not(.excalidraw *)) {
 /* The command palette size scales Settings too; its box stays inside the window. */
 dialog:has(.settings-layout) {
   zoom: var(--palette-zoom, 1);
-  width: min(760px, calc(94vw / var(--palette-zoom, 1)));
+  /* VS Code's Settings editor: content up to 1000px, a table of contents about 180px wide. */
+  width: min(1000px, calc(94vw / var(--palette-zoom, 1)));
 }
 .settings-layout {
   display: grid;
-  grid-template-columns: 150px minmax(0, 1fr);
+  grid-template-columns: 180px minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   gap: 10px 14px;
   height: min(560px, calc(68vh / var(--palette-zoom, 1)));
