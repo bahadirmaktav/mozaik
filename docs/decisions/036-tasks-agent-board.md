@@ -48,10 +48,13 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   `OPENCODE_CONFIG_CONTENT` model. Cancel before Start has no
   side effect: no Git, clone, worktree, branch, process or service call. The task moves to
   In Progress only after the folder is ready and the provider's session started.
-- A successful turn leaves the task In Progress with **Review**; a follow-up in the same session
-  runs again. Questions and approvals show on the card, in the Tasks notification count and,
+- The task's details show the agent's state, its work buttons and its last answer;
+  **Open Session** replaces them in the panel with the session itself: the conversation, the
+  pending approvals and questions, and a message field enabled in Review (Escape goes back).
+  A successful turn leaves the task In Progress with **Review**; a message sent there continues the same session and
+  runs again. There is no separate Finish: Done (or Stop) ends the provider process. Questions and approvals show on the card, in the Tasks notification count and,
   when the window is not focused, as an OS notification (the WebView's `Notification`, asked
-  for permission the first time). They are answered in Tasks.
+  for permission the first time). They are answered in the session.
 - Only the user moves a task to Done, from its status menu or by dropping it on Done; both
   run the same completion checks (below).
 - Closing the **last** window while an agent runs asks _Back to Work_ / _Stop Agents and Exit_
