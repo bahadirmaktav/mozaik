@@ -1326,6 +1326,58 @@ button.danger:hover {
 .task-priority.priority-medium {
   --priority-color: var(--warning);
 }
+.task-agent-state {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: calc(10px * var(--ide-zoom));
+  line-height: 15px;
+  white-space: nowrap;
+}
+.task-agent-state.state-running,
+.task-agent-state.state-starting {
+  color: var(--accent);
+}
+.task-agent-state.state-needs_input,
+.task-agent-state.state-needs_approval,
+.task-agent-state.state-publish_failed {
+  color: var(--warning);
+}
+.task-agent-state.state-review {
+  color: var(--success);
+}
+.task-agent-state.state-failed,
+.task-agent-state.state-interrupted {
+  color: var(--error);
+}
+.task-start-form {
+  display: grid;
+  gap: 10px;
+  min-width: min(560px, 75vw);
+}
+.task-start-form > label {
+  display: grid;
+  gap: 4px;
+}
+.task-start-form textarea {
+  min-height: 120px;
+  resize: vertical;
+}
+.task-path-picker {
+  display: flex;
+  gap: 6px;
+}
+.task-path-picker input {
+  flex: 1;
+  min-width: 0;
+}
+.task-start-form .task-start-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 .task-priority.priority-low {
   --priority-color: var(--success);
 }

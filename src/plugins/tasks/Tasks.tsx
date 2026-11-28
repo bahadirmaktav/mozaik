@@ -37,6 +37,12 @@ import {
   step,
 } from "./model";
 import { Markdown } from "../../components/Markdown";
+import { agentStateLabel, useAgentSession } from "./agentSessions";
+import { fileBackend } from "../../services/native";
+import {
+  taskAgentsBackend,
+  type AgentProvider,
+} from "../../services/taskAgents";
 /** A list's color for its label or dot. */
 const tint = (color: string) => ({ "--list-color": color }) as CSSProperties;
 import {
@@ -57,6 +63,7 @@ type Prompt =
   | { kind: "new-list" }
   | { kind: "manage" }
   | { kind: "delete-task"; task: Task }
+  | { kind: "start-work"; task: Task }
   | null;
 type DropTarget = { status: Status; index: number };
 interface Drag {
@@ -180,6 +187,7 @@ export default function TasksPanel({ instanceId, focused }: ViewProps) {
             navigate(instanceId, { kind: "list" });
           }}
           remove={() => ask({ kind: "delete-task", task })}
+          start={() => ask({ kind: "start-work", task })}
         />
       ) : (
         <ListScreen
@@ -227,6 +235,9 @@ export default function TasksPanel({ instanceId, focused }: ViewProps) {
             </button>
           </div>
         </Dialog>
+      )}
+      {prompt?.kind === "start-work" && (
+        <StartWorkDialog task={prompt.task} onClose={closePrompt} />
       )}
     </div>
   );
@@ -548,6 +559,7 @@ function ListScreen({
                               </span>
                             )}
                             <span className="task-title">{task.title}</span>
+                            <AgentBadge taskId={task.id} />
                             <span
                               className={`task-priority priority-${task.priority}`}
                             >
@@ -675,12 +687,15 @@ function TaskDetail({
   task,
   back,
   remove,
+  start,
 }: {
   doc: TasksDocument;
   task: Task;
   back: () => void;
   remove: () => void;
+  start: () => void;
 }) {
+  const agentSession = useAgentSession(task.id);
   const title = draftOf(task.id, "title"),
     description = draftOf(task.id, "descriptionMarkdown");
   const [mode, setMode] = useState<"edit" | "preview">(
@@ -737,6 +752,12 @@ function TaskDetail({
         <span className="task-save-state" role="status">
           {state}
         </span>
+        {agentSession && (
+          <span className={`task-agent-state state-${agentSession.state}`}>
+            {agentStateLabel(agentSession.state)}
+          </span>
+        )}
+        {!agentSession && <button onClick={start}>Start work…</button>}
         {description?.error && (
           <button onClick={() => void commit(task.id, "descriptionMarkdown")}>
             Retry
@@ -839,6 +860,110 @@ function TaskDetail({
         </div>
       </div>
     </div>
+  );
+}
+
+function StartWorkDialog({ task, onClose }: { task: Task; onClose: () => void }) {
+  const [mode, setMode] = useState<"local" | "remote">("local");
+  const [provider, setProvider] = useState<AgentProvider>("codex");
+  const [repository, setRepository] = useState("");
+  const [baseRef, setBaseRef] = useState("main");
+  const [branch, setBranch] = useState(
+    `mozaik/${task.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 48) || task.id.slice(0, 8)}`,
+  );
+  const [existingBranch, setExistingBranch] = useState(false);
+  const [prompt, setPrompt] = useState(
+    `${task.title}\n\n${task.descriptionMarkdown}`.trim(),
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function start() {
+    if (mode === "remote") {
+      setError("Configure a GitLab connection in Tasks settings first.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await taskAgentsBackend.startLocal({
+        taskId: task.id,
+        provider,
+        repository,
+        baseRef,
+        branch,
+        existingBranch,
+        prompt,
+      });
+      onClose();
+    } catch (failure) {
+      setError(String(failure).replace(/^Error: /, ""));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog title="Start work" onCancel={onClose}>
+      <div className="task-start-form">
+        <label>
+          <span>Workspace</span>
+          <select value={mode} onChange={(event) => setMode(event.target.value as typeof mode)}>
+            <option value="local">Local Repository</option>
+            <option value="remote">Remote Repository</option>
+          </select>
+        </label>
+        <label>
+          <span>Agent</span>
+          <select value={provider} onChange={(event) => setProvider(event.target.value as AgentProvider)}>
+            <option value="codex">Codex</option>
+            <option value="claude">Claude</option>
+            <option value="opencode">OpenCode</option>
+          </select>
+        </label>
+        {mode === "local" && (
+          <>
+            <label>
+              <span>Repository</span>
+              <span className="task-path-picker">
+                <input readOnly value={repository} placeholder="Choose a Git repository" />
+                <button
+                  type="button"
+                  onClick={() => void fileBackend.chooseFolder().then((path) => path && setRepository(path))}
+                >
+                  Choose…
+                </button>
+              </span>
+            </label>
+            <label><span>Base ref</span><input value={baseRef} onChange={(event) => setBaseRef(event.target.value)} /></label>
+            <label><span>Branch</span><input value={branch} onChange={(event) => setBranch(event.target.value)} /></label>
+            <label className="task-start-check"><input type="checkbox" checked={existingBranch} onChange={(event) => setExistingBranch(event.target.checked)} /> Use an existing branch</label>
+          </>
+        )}
+        <label><span>Agent prompt</span><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} /></label>
+        {mode === "remote" && <p className="muted">Successful turns will be committed and pushed automatically, then update one merge request.</p>}
+        {error && <p className="tasks-error" role="alert">{error}</p>}
+      </div>
+      <div className="dialog-actions">
+        <button data-autofocus disabled={busy} onClick={onClose}>Cancel</button>
+        <button disabled={busy || !prompt.trim() || (mode === "local" && !repository)} onClick={() => void start()}>{busy ? "Starting…" : "Start"}</button>
+      </div>
+    </Dialog>
+  );
+}
+
+function AgentBadge({ taskId }: { taskId: string }) {
+  const session = useAgentSession(taskId);
+  if (!session) return null;
+  return (
+    <span
+      className={`task-agent-state state-${session.state}`}
+      title={`${session.provider}: ${agentStateLabel(session.state)}`}
+    >
+      {agentStateLabel(session.state)}
+    </span>
   );
 }
 

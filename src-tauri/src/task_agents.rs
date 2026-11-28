@@ -265,6 +265,43 @@ impl Sessions {
         self.load_unlocked(task_id)
     }
 
+    pub fn list(&self) -> Result<Vec<Session>, String> {
+        let _guard = self
+            .gate
+            .lock()
+            .map_err(|_| "Agent sessions are unavailable")?;
+        let entries = match fs::read_dir(&self.directory) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(format!("Agent sessions could not be read: {error}")),
+        };
+        let mut sessions = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|error| error.to_string())?;
+            if !entry
+                .file_type()
+                .map_err(|error| error.to_string())?
+                .is_file()
+            {
+                continue;
+            }
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            let Some(task_id) = name.strip_suffix(".json") else {
+                continue;
+            };
+            if uuid::Uuid::parse_str(task_id).is_err() {
+                continue;
+            }
+            if let Some(session) = self.load_unlocked(task_id)? {
+                sessions.push(session);
+            }
+        }
+        sessions.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+        Ok(sessions)
+    }
+
     fn load_unlocked(&self, task_id: &str) -> Result<Option<Session>, String> {
         let file = self.file(task_id)?;
         let bytes = match fs::read(&file) {
@@ -481,6 +518,11 @@ pub async fn task_agent_session(
 ) -> Result<Option<Session>, String> {
     let sessions = sessions.inner();
     sessions.load(&task_id)
+}
+
+#[tauri::command]
+pub fn task_agent_sessions(sessions: tauri::State<'_, Sessions>) -> Result<Vec<Session>, String> {
+    sessions.list()
 }
 
 #[cfg(test)]

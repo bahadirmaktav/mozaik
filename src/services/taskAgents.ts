@@ -69,7 +69,24 @@ export interface AgentSession {
   updatedAt: string;
 }
 
+export interface StartLocalRequest {
+  taskId: string;
+  provider: AgentProvider;
+  repository: string;
+  baseRef: string;
+  branch: string;
+  existingBranch: boolean;
+  prompt: string;
+}
+
 export const taskAgentsBackend = {
+  sessions: () => native<AgentSession[]>("task_agent_sessions"),
   session: (taskId: string) =>
     native<AgentSession | null>("task_agent_session", { taskId }),
+  startLocal: (request: StartLocalRequest) =>
+    native<AgentSession>("task_agent_start_local", { request }),
+  active: () => native<boolean>("task_agents_active"),
+  followUp: (taskId: string, text: string) =>
+    native<AgentSession>("task_agent_follow_up", { taskId, text }),
+  stop: (taskId: string) => native<AgentSession>("task_agent_stop", { taskId }),
 };

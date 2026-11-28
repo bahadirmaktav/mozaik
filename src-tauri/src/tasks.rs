@@ -326,6 +326,19 @@ impl Document {
         self.preferences.selected_list_id = id.into();
         Ok(())
     }
+
+    /// Agent work owns only the workflow transition into In Progress. Review remains In
+    /// Progress and only the user can move a task to Done.
+    pub(crate) fn start_agent_work(&mut self, id: &str) -> Result<(), String> {
+        let key = self.next_key(Status::InProgress);
+        let task = self.task(id)?;
+        if task.status != Status::InProgress {
+            task.status = Status::InProgress;
+            task.order_key = key;
+            task.updated_at = now();
+        }
+        Ok(())
+    }
 }
 fn check_title(title: &str) -> Result<String, String> {
     let title = title.trim();

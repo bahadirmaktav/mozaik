@@ -23,6 +23,7 @@ mod requests;
 mod search;
 mod shortcuts;
 mod sonar;
+mod task_agent_processes;
 pub mod task_agents;
 mod tasks;
 mod terminal;
@@ -190,6 +191,7 @@ pub fn run() {
             app.manage(pins::storage(app.handle()).map_err(std::io::Error::other)?);
             app.manage(tasks::storage(app.handle()).map_err(std::io::Error::other)?);
             app.manage(task_agents::storage(app.handle()).map_err(std::io::Error::other)?);
+            app.manage(task_agent_processes::AgentProcesses::default());
             app.manage(panels::PanelOwner::default());
             app.manage(WindowStarts::default());
             app.manage(drawings::storage(app.handle()).map_err(std::io::Error::other)?);
@@ -282,6 +284,11 @@ pub fn run() {
             tasks::tasks_claim_panel,
             tasks::tasks_release_panel,
             task_agents::task_agent_session,
+            task_agents::task_agent_sessions,
+            task_agent_processes::task_agent_start_local,
+            task_agent_processes::task_agents_active,
+            task_agent_processes::task_agent_follow_up,
+            task_agent_processes::task_agent_stop,
             notes::notes_snapshot,
             notes::notes_read,
             notes::notes_write,
@@ -385,6 +392,8 @@ pub fn run() {
                 app.state::<cmake::jobs::Jobs>().close_all();
                 app.state::<analysis::Analyses>().close_all();
                 app.state::<debug::DebugAdapters>().close_all();
+                app.state::<task_agent_processes::AgentProcesses>()
+                    .stop_all();
                 file_clipboard::clear_own(app);
                 requests::stop();
             }
