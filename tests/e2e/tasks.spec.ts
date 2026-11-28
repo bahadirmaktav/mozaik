@@ -537,3 +537,21 @@ test("the command palette offers Tasks commands while Tasks is in the workspace"
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog", { name: "New list" })).toBeVisible();
 });
+
+test("Start work can switch modes and Cancel has no task side effects", async ({
+  page,
+}) => {
+  await start(page, true);
+  await page
+    .locator(".task-row", { hasText: "Alpha" })
+    .getByRole("button")
+    .click();
+  const before = await fake(page);
+  await page.getByRole("button", { name: /Start work/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Start work" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("Workspace").selectOption("remote");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await fake(page)).toEqual(before);
+});
