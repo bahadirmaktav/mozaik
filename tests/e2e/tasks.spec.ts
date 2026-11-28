@@ -565,11 +565,16 @@ test("a card opens its details in a side panel beside the board", async ({
   page,
 }) => {
   await start(page, true);
+  const column = async () => (await section(page, "Todo").boundingBox())!.x;
+  const left = await column();
   await section(page, "Todo")
     .getByRole("button", { name: /^Alpha/ })
     .click();
   const details = page.getByRole("complementary", { name: "Task details" });
   await expect(details).toBeVisible();
+  // Only the panel moves: focusing its title never scrolls the board aside.
+  expect(await page.locator(".tasks").evaluate((e) => e.scrollLeft)).toBe(0);
+  expect(await column()).toBe(left);
   // The board stays: the open card is marked and another card replaces it.
   await expect(
     section(page, "Todo").getByRole("button", { name: /^Alpha/ }),

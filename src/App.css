@@ -1029,8 +1029,9 @@ button.danger:hover {
 }
 .tasks {
   position: relative;
-  /* The detail panel slides in from outside the right edge; that must not add a scrollbar. */
-  overflow: hidden;
+  /* The detail panel slides in from outside the right edge. Clip, not hidden: a hidden box
+     can still be scrolled by focus, which would shift the board while the panel moves. */
+  overflow: clip;
   height: 100%;
   display: flex;
   flex-direction: column;

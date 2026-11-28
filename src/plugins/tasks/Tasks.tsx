@@ -832,7 +832,9 @@ function TaskDetail({
   );
   const [starting, setStarting] = useState(false);
   const titleField = useRef<HTMLInputElement>(null);
-  useEffect(() => titleField.current?.focus(), []);
+  // No scroll: the panel starts outside the right edge, and scrolling it into view would
+  // shift the board while the panel slides in.
+  useEffect(() => titleField.current?.focus({ preventScroll: true }), []);
   const [closing, setClosing] = useState(false);
   async function leave() {
     if (closing || !(await saveDrafts(task.id))) return;
