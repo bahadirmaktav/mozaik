@@ -1161,10 +1161,8 @@ function AgentWork({
     session.workspace.mode === "remote"
       ? session.workspace.workspace.mergeRequestUrl
       : null;
-  const localWorktree =
-    session.workspace.mode === "local"
-      ? session.workspace.workspace.worktree
-      : null;
+  const local =
+    session.workspace.mode === "local" ? session.workspace.workspace : null;
   return (
     <section className="task-agent-work" aria-label="Agent work">
       <header>
@@ -1173,7 +1171,7 @@ function AgentWork({
           {agentStateLabel(session.state)}
           {session.state === "review" &&
           session.messages.some((message) =>
-            message.text.includes("without repository changes"),
+            /without (repository|uncommitted) changes/.test(message.text),
           )
             ? " · No changes"
             : ""}
@@ -1194,13 +1192,26 @@ function AgentWork({
             Open merge request
           </button>
         )}
-        {session.state === "review" && localWorktree && (
-          <button
-            disabled={busy}
-            onClick={() => void act(() => windowBackend.open(localWorktree))}
-          >
-            Open in IDE
-          </button>
+        {session.state === "review" && local && (
+          <>
+            {/* The task branch is merged in the project's own checkout. */}
+            <button
+              disabled={busy}
+              title={`Merge ${local.branch} from this folder`}
+              onClick={() =>
+                void act(() => windowBackend.open(local.repository))
+              }
+            >
+              Open in IDE
+            </button>
+            <button
+              disabled={busy}
+              title={local.worktree}
+              onClick={() => void act(() => windowBackend.open(local.worktree))}
+            >
+              Open Worktree
+            </button>
+          </>
         )}
         {session.state === "publish_failed" && (
           <button
