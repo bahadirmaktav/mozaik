@@ -632,9 +632,7 @@ test("JIRA tasks keep JIRA's title and description, the rest stays editable", as
   await expect(todo.locator(".task-local").first()).toHaveText("Local");
   await issue.click();
   const details = page.getByRole("complementary", { name: "Task details" });
-  await expect(details.locator(".task-detail-key .task-jira")).toHaveText(
-    "JIRAMOZ-7",
-  );
+  await expect(details.locator(".task-detail-key")).toHaveText("JIRA · MOZ-7");
   const title = page.getByRole("textbox", { name: "Task title" });
   await expect(title).toHaveAttribute("readonly", "");
   await expect(title).toHaveValue("Imported issue");
