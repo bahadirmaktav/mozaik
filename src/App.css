@@ -1029,6 +1029,8 @@ button.danger:hover {
 }
 .tasks {
   position: relative;
+  /* The detail panel slides in from outside the right edge; that must not add a scrollbar. */
+  overflow: hidden;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -1057,7 +1059,12 @@ button.danger:hover {
   border-left: 1px solid var(--border);
   background: var(--editor);
   box-shadow: -10px 0 28px #0006;
-  animation: task-detail-in 0.16s ease-out;
+  /* Only the panel moves (transform), so nothing around it is laid out again. */
+  animation: task-detail-in 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+.task-detail.closing {
+  animation: task-detail-out 0.18s cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 @container (min-width: 620px) {
   .task-detail {
@@ -1066,12 +1073,17 @@ button.danger:hover {
 }
 @keyframes task-detail-in {
   from {
-    transform: translateX(24px);
-    opacity: 0;
+    transform: translateX(100%);
+  }
+}
+@keyframes task-detail-out {
+  to {
+    transform: translateX(100%);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .task-detail {
+  .task-detail,
+  .task-detail.closing {
     animation: none;
   }
 }
@@ -1220,19 +1232,34 @@ button.danger:hover {
   border-radius: 4px;
   background: var(--hover);
 }
-.task-ghost {
+/* The grabbed card is lifted off the board and carried under the pointer: tilted, a little
+   larger, with a deeper shadow. Two classes outrank the board's card rules (position). */
+.task-row.task-ghost {
   position: fixed;
   z-index: 100;
-  border: 1px solid var(--border);
+  margin: 0;
+  border: 1px solid var(--accent);
   border-radius: 4px;
   background: var(--surface);
-  box-shadow: 0 6px 18px #0006;
+  box-shadow:
+    0 14px 30px #0008,
+    0 2px 6px #0005;
   pointer-events: none;
-  transform: rotate(1.5deg);
+  transform: rotate(2.5deg) scale(1.03);
+  transform-origin: var(--grab-x, 50%) var(--grab-y, 50%);
+  animation: task-lift 0.14s ease-out;
+  will-change: left, top;
+}
+@keyframes task-lift {
+  from {
+    transform: none;
+    box-shadow: 0 1px 2px #0004;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .task-ghost {
+  .task-row.task-ghost {
     transform: none;
+    animation: none;
   }
 }
 .task-handle {
@@ -1594,7 +1621,7 @@ button.danger:hover {
   }
   .task-slot {
     height: 64px;
-    margin: 0 6px 6px;
+    margin: 0 0 6px;
   }
   .tasks-quick-add {
     margin: 0 6px 6px;

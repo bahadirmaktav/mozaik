@@ -89,6 +89,8 @@ interface Drag {
   dx: number;
   dy: number;
   width: number;
+  /** The card's height, kept free where it would drop. */
+  height: number;
   started: boolean;
   target: DropTarget | null;
   /** Removes the window listeners that follow the pointer. */
@@ -373,6 +375,7 @@ function ListScreen({
       dx: event.clientX - row.left,
       dy: event.clientY - row.top,
       width: row.width,
+      height: row.height,
       started: false,
       target: null,
       stop() {
@@ -472,7 +475,39 @@ function ListScreen({
     ? statuses.flatMap((s) => grouped[s]).find((t) => t.id === dragView.id)
     : undefined;
   /** The room the card would take where it drops. */
-  const slot = <li className="task-slot" aria-hidden="true" />;
+  const slot = (
+    <li
+      className="task-slot"
+      aria-hidden="true"
+      style={drag.current ? { height: drag.current.height } : undefined}
+    />
+  );
+  /** What a card shows; the grabbed card shows the same while it is carried. */
+  const card = (task: Task) => (
+    <>
+      {list === ALL && (
+        <span
+          className="task-list-name"
+          style={tint(listColor(doc, task.listId))}
+        >
+          {listName(doc, task.listId)}
+        </span>
+      )}
+      <span className="task-title">{task.title}</span>
+      {task.jira && (
+        <span
+          className="task-jira"
+          title={`${task.jira.projectName} · ${task.jira.issueType}${task.jira.priority ? ` · ${task.jira.priority}` : ""}${task.jira.labels.length ? ` · ${task.jira.labels.join(", ")}` : ""}`}
+        >
+          {task.jira.key}
+        </span>
+      )}
+      <AgentBadge taskId={task.id} />
+      <span className={`task-priority priority-${task.priority}`}>
+        {priorityLabel[task.priority]}
+      </span>
+    </>
+  );
   const quickAdd = (status: Status) => (
     <QuickAdd
       status={status}
@@ -606,29 +641,7 @@ function ListScreen({
                             onClick={() => open(task.id)}
                             onKeyDown={(e) => rowKey(e, task)}
                           >
-                            {list === ALL && (
-                              <span
-                                className="task-list-name"
-                                style={tint(listColor(doc, task.listId))}
-                              >
-                                {listName(doc, task.listId)}
-                              </span>
-                            )}
-                            <span className="task-title">{task.title}</span>
-                            {task.jira && (
-                              <span
-                                className="task-jira"
-                                title={`${task.jira.projectName} · ${task.jira.issueType}${task.jira.priority ? ` · ${task.jira.priority}` : ""}${task.jira.labels.length ? ` · ${task.jira.labels.join(", ")}` : ""}`}
-                              >
-                                {task.jira.key}
-                              </span>
-                            )}
-                            <AgentBadge taskId={task.id} />
-                            <span
-                              className={`task-priority priority-${task.priority}`}
-                            >
-                              {priorityLabel[task.priority]}
-                            </span>
+                            {card(task)}
                           </button>
                         </li>
                       </Fragment>
@@ -647,21 +660,21 @@ function ListScreen({
         <div
           className="task-row task-ghost"
           aria-hidden="true"
-          style={{
-            left: dragView.x - drag.current.dx,
-            top: dragView.y - drag.current.dy,
-            width: drag.current.width,
-          }}
+          style={
+            {
+              left: dragView.x - drag.current.dx,
+              top: dragView.y - drag.current.dy,
+              width: drag.current.width,
+              // It tilts around the point where it was grabbed.
+              "--grab-x": `${drag.current.dx}px`,
+              "--grab-y": `${drag.current.dy}px`,
+            } as CSSProperties
+          }
         >
           <span className="task-handle">
             <GripIcon />
           </span>
-          <span className="task-open">
-            <span className="task-title">{dragged.title}</span>
-            <span className={`task-priority priority-${dragged.priority}`}>
-              {priorityLabel[dragged.priority]}
-            </span>
-          </span>
+          <span className="task-open">{card(dragged)}</span>
         </div>
       )}
     </div>
@@ -820,8 +833,12 @@ function TaskDetail({
   const [starting, setStarting] = useState(false);
   const titleField = useRef<HTMLInputElement>(null);
   useEffect(() => titleField.current?.focus(), []);
+  const [closing, setClosing] = useState(false);
   async function leave() {
-    if (await saveDrafts(task.id)) back();
+    if (closing || !(await saveDrafts(task.id))) return;
+    // The panel slides out before it is gone, unless motion is reduced.
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) back();
+    else setClosing(true);
   }
   async function changeStatus(status: Status) {
     if (status !== "done" || !agentSession) {
@@ -857,7 +874,10 @@ function TaskDetail({
   );
   return (
     <aside
-      className="task-detail"
+      className={`task-detail${closing ? " closing" : ""}`}
+      onAnimationEnd={(event) => {
+        if (closing && event.target === event.currentTarget) back();
+      }}
       aria-label="Task details"
       onKeyDown={(event) => {
         // Escape closes the panel unless a field used it (the title's undo).
