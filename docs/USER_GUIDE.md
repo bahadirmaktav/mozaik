@@ -77,8 +77,8 @@ files, folders or sessions). **Open Layout Template…** closes the window's pan
 asking (and asking about unsaved files) and opens the same tools, fresh, in the same
 places; **Delete Layout Template…** removes one. Templates are shared by all windows.
 
-In Settings → General, **Command Palette → Size** enlarges or shrinks the palette and the
-launcher. F5 and Ctrl+R do not reload the window; **Developer: Reload Window** does, after
+In Settings → General, **Command Palette → Size** enlarges or shrinks the palette, the
+launcher and Workspace Settings. F5 and Ctrl+R do not reload the window; **Developer: Reload Window** does, after
 asking about unsaved files.
 
 ## Terminal

@@ -928,8 +928,10 @@ export function Settings({
       tab: "general",
       section: "Command Palette",
       label: "Size",
-      description: "The size of the command palette and the launcher.",
-      keywords: "palette launcher command panel scale zoom bigger text",
+      description:
+        "The size of the command palette, the launcher and Workspace Settings.",
+      keywords:
+        "palette launcher command panel settings scale zoom bigger text font size",
       control: (
         <select
           aria-label="Command palette size"

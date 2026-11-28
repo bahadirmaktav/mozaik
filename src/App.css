@@ -2279,15 +2279,17 @@ input:where(:not(.excalidraw *)) {
   margin: 0 0 12px;
 }
 /* Workspace Settings: search over module tabs (left) and collapsible sections. */
+/* The command palette size scales Settings too; its box stays inside the window. */
 dialog:has(.settings-layout) {
-  width: min(760px, 94vw);
+  zoom: var(--palette-zoom, 1);
+  width: min(760px, calc(94vw / var(--palette-zoom, 1)));
 }
 .settings-layout {
   display: grid;
   grid-template-columns: 150px minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   gap: 10px 14px;
-  height: min(560px, 68vh);
+  height: min(560px, calc(68vh / var(--palette-zoom, 1)));
   margin-bottom: 12px;
 }
 .settings-search {
