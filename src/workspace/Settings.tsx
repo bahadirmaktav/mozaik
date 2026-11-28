@@ -86,7 +86,14 @@ const FONT_SIZES = Array.from(
   (_, i) => IDE_FONT_SIZE.min + i,
 );
 type Tab =
-  "general" | "text" | "ide" | "terminal" | "files" | "tasks" | "calculator";
+  | "general"
+  | "text"
+  | "ide"
+  | "terminal"
+  | "files"
+  | "tasks"
+  | "notes"
+  | "calculator";
 export type SettingsTab = Tab;
 /** General first, then one tab per module, as in VS Code's settings. */
 const TABS: [Tab, string][] = [
@@ -95,18 +102,21 @@ const TABS: [Tab, string][] = [
   ["ide", "IDE"],
   ["terminal", "Terminal"],
   ["files", "File Manager"],
-  ["tasks", "Tasks and Notes"],
+  ["tasks", "Tasks"],
+  ["notes", "Notes"],
   ["calculator", "Calculator"],
 ];
 const tabName = (t: Tab) => TABS.find(([id]) => id === t)![1];
-const SCOPE_TAB: Record<Scope, Tab> = {
-  Workspace: "general",
-  Editors: "text",
-  "Code Editor": "ide",
-  Terminal: "terminal",
-  "File Manager": "files",
-  "Tasks and Notes": "tasks",
-  Calculator: "calculator",
+const SCOPE_TABS: Record<Scope, Tab[]> = {
+  Workspace: ["general"],
+  Editors: ["text"],
+  "Code Editor": ["ide"],
+  Terminal: ["terminal"],
+  "File Manager": ["files"],
+  Tasks: ["tasks"],
+  Notes: ["notes"],
+  "Tasks and Notes": ["tasks", "notes"],
+  Calculator: ["calculator"],
 };
 /** Everything Save writes; nothing applies before (window opacity and the theme are
  * previewed). */
@@ -895,7 +905,7 @@ export function Settings({
       section: "Font",
       label: "Use for all modules",
       description:
-        "Every module (Text Editor, IDE, Terminal, File Manager, Tasks and Notes) uses the font above instead of its own.",
+        "Every module (Text Editor, IDE, Terminal, File Manager, Tasks, Notes) uses the font above instead of its own.",
       keywords: "font family typeface all modules everywhere",
       control: (
         <input
@@ -1267,18 +1277,18 @@ export function Settings({
       "Font size",
       "Text of the File Manager, in pixels; its rows and tabs follow it.",
     ),
-    fontItem("tasks", "tasks", "Tasks font", "The Tasks panel."),
+    fontItem("tasks", "tasks", "Font", "The Tasks panel."),
     fontSizeItem(
       "tasks",
       "tasks",
-      "Tasks font size",
+      "Font size",
       "Text of the Tasks panel, in pixels.",
     ),
-    fontItem("tasks", "notes", "Notes font", "The Notes panel and its editor."),
+    fontItem("notes", "notes", "Font", "The Notes panel and its editor."),
     fontSizeItem(
-      "tasks",
       "notes",
-      "Notes font size",
+      "notes",
+      "Font size",
       "Text of the Notes panel and its editor, in pixels.",
     ),
     {
@@ -1612,8 +1622,8 @@ export function Settings({
       wide: true,
     },
     {
-      tab: "tasks",
-      section: "Notes",
+      tab: "notes",
+      section: "Folder",
       label: "Notes folder",
       description:
         "Each note is a Markdown file in this folder and each group a subfolder.",
@@ -1638,33 +1648,35 @@ export function Settings({
         preferences: { ...d.preferences, notesFolder: null },
       }),
     },
-    ...shortcuts.map((shortcut): Item => ({
-      tab: SCOPE_TAB[shortcut.scope],
-      section:
-        shortcut.scope === "Editors"
-          ? "Shortcuts (text and code editors, notes)"
-          : "Shortcuts",
-      label: shortcut.label,
-      keywords: `shortcut key ${shortcut.keys} ${shortcut.scope}`,
-      control: (
-        <ShortcutRow
-          shortcut={shortcut}
-          custom={draft.preferences.keybindings}
-          workspaceKey={key}
-          onChange={(keybindings) =>
-            setDraft({
-              ...draft,
-              preferences: { ...draft.preferences, keybindings },
-            })
-          }
-        />
-      ),
-      reset: (d) => {
-        const keybindings = { ...d.preferences.keybindings };
-        delete keybindings[shortcut.id];
-        return { ...d, preferences: { ...d.preferences, keybindings } };
-      },
-    })),
+    ...shortcuts.flatMap((shortcut): Item[] =>
+      SCOPE_TABS[shortcut.scope].map((tab) => ({
+        tab,
+        section:
+          shortcut.scope === "Editors"
+            ? "Shortcuts (text and code editors, notes)"
+            : "Shortcuts",
+        label: shortcut.label,
+        keywords: `shortcut key ${shortcut.keys} ${shortcut.scope}`,
+        control: (
+          <ShortcutRow
+            shortcut={shortcut}
+            custom={draft.preferences.keybindings}
+            workspaceKey={key}
+            onChange={(keybindings) =>
+              setDraft({
+                ...draft,
+                preferences: { ...draft.preferences, keybindings },
+              })
+            }
+          />
+        ),
+        reset: (d) => {
+          const keybindings = { ...d.preferences.keybindings };
+          delete keybindings[shortcut.id];
+          return { ...d, preferences: { ...d.preferences, keybindings } };
+        },
+      })),
+    ),
   ];
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = words.length

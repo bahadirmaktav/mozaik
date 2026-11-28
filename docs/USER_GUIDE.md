@@ -43,7 +43,7 @@ and layout restoration are out of scope.
 Use **Ctrl+Shift+,** to open Workspace Settings and **Ctrl+Alt+N** to create a new
 independent window.
 Settings have a search field and tabs: General, then one per module (Text Editor, IDE,
-Terminal, File Manager, Tasks and Notes), each with its own shortcuts in folding sections.
+Terminal, File Manager, Tasks, Notes, Calculator), each with its own shortcuts in folding sections.
 Click a shortcut and press new keys to change it, × removes it and ↺ restores the default.
 Nothing applies until **Save**; **Reset to Default** resets the tab shown. **Theme** chooses
 the colors (Mozaik Dark, Mozaik Dim, Night Blue, Warm Dark, Mozaik Light, Paper, and after VS Code
@@ -173,7 +173,7 @@ diagrams.
 ## Notes
 
 Add **Notes** for long Markdown pages kept as files. Choose a
-**notes folder** (from the panel, or in Workspace Settings → Tasks and Notes): each note is a
+**notes folder** (from the panel, or in Workspace Settings → Notes): each note is a
 `.md` file named by its title and each group a subfolder. The new-note and new-group buttons
 (file and folder icons) open a name field in the selected group, as in a file explorer: type
 the name and press Enter (Escape cancels); right-click a row (or use F2 and Delete) to rename it or move it to the

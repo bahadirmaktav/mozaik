@@ -995,7 +995,8 @@ test("settings are module tabs with searchable sections, saved or reset explicit
     "IDE",
     "Terminal",
     "File Manager",
-    "Tasks and Notes",
+    "Tasks",
+    "Notes",
     "Calculator",
   ]);
   await expect(

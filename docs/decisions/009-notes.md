@@ -7,7 +7,7 @@ shows the notes of a folder the user chooses and adds nothing of another applica
 
 ## Model
 
-- The user chooses a **notes folder** in Workspace Settings → Tasks and Notes, or
+- The user chooses a **notes folder** in Workspace Settings → Notes, or
   from the Notes panel while none is chosen. It is the `notesFolder` preference
   (`preferences.rs`), an absolute path.
 - A **note** is a `.md` file of the notes folder; its file name without `.md` is its title and its text

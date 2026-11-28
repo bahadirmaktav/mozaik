@@ -273,7 +273,7 @@ These invariants must remain true:
   file and the start folders of new terminals and File Managers (empty is home) for all
   windows. `examples/powershell/` holds an example prompt file.
   `src/workspace/Settings.tsx`: Workspace Settings, a search over tabs (General, then one per
-  module: Text Editor, IDE, Terminal, File Manager, Tasks and Notes) with folding sections;
+  module: Text Editor, IDE, Terminal, File Manager, Tasks, Notes and Calculator) with folding sections;
   each module's shortcuts are in its tab. Changes are a draft until Save; Reset to Default
   resets the shown settings. Programs chosen in a native dialog apply at once.
 - `src/plugins/ide/`: IDE panels. `codeViews.ts` (a file's other views in editor groups),

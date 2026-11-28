@@ -13,7 +13,7 @@ that applies while the General font is not used for all.
 - **One font per module:** Text Editor (also the Mermaid source), IDE (code editors,
   comparisons, coverage tabs, Output, Debug Console and search results; the sidebar trees
   stay in the interface font), Terminal (every terminal, also the IDE's), File Manager, Tasks
-  and Notes (the Tasks and Notes tab has one field each). Excalidraw keeps its own fonts
+  and Notes (each in its own tab). Excalidraw keeps its own fonts
   (decision [006](006-excalidraw.md)) and the Mermaid preview its diagram font. Empty is the
   module's default. The list offers it first, so a chosen font can be undone: **System font**
   for the General font, **Default** for editors and terminals, **General font** for the

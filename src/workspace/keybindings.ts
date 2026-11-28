@@ -14,6 +14,9 @@ export type Scope =
   | "Editors"
   | "Code Editor"
   | "File Manager"
+  | "Tasks"
+  | "Notes"
+  /** Rows of both Tasks and Notes; listed in both tabs. */
   | "Tasks and Notes"
   | "Terminal"
   | "Calculator";
@@ -448,19 +451,19 @@ export const shortcuts: Shortcut[] = [
   },
   {
     id: "items.rename",
-    scope: "Tasks and Notes",
+    scope: "Notes",
     label: "Rename",
     keys: "F2",
   },
   {
     id: "items.up",
-    scope: "Tasks and Notes",
+    scope: "Tasks",
     label: "Move up",
     keys: "Ctrl+ArrowUp",
   },
   {
     id: "items.down",
-    scope: "Tasks and Notes",
+    scope: "Tasks",
     label: "Move down",
     keys: "Ctrl+ArrowDown",
   },
@@ -795,6 +798,11 @@ export function conflicts(id: string, keys: string, custom = store.custom) {
       (s.scope === own.scope ||
         s.scope === "Workspace" ||
         own.scope === "Workspace" ||
+        // Delete applies in Tasks and in Notes.
+        ([s.scope, own.scope].every((scope) =>
+          ["Tasks", "Notes", "Tasks and Notes"].includes(scope),
+        ) &&
+          [s.scope, own.scope].includes("Tasks and Notes")) ||
         // Editing shortcuts apply in the Code Editor too.
         [s.scope, own.scope].every((scope) =>
           ["Editors", "Code Editor"].includes(scope),
