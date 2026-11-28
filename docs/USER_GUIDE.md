@@ -154,7 +154,11 @@ The toolbar's right side shows whether GitLab and JIRA are connected (a filled d
 issues of your board that are assigned to you to the Inbox. Every task is labeled **JIRA** (with
 its issue key) or **Local**. A JIRA task's title and description come from JIRA and are
 read-only; importing again refreshes them. Its first column follows the issue's status in JIRA;
-after that you move it, and you choose its list and priority, as for a local task.
+after that you move it, and you choose its list and priority, as for a local task. When you
+move a JIRA task to another column yourself (by dragging it or with its Status), Mozaik asks
+whether to apply the matching transition in JIRA too; for Done it also asks for an optional
+comment and worklog. If you say no, or JIRA's workflow has no such transition, only Mozaik's
+column changes.
 
 ## Excalidraw
 

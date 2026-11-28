@@ -115,6 +115,11 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
 - Start may apply a chosen In Progress transition after the agent started; Cancel does
   neither. A remote JIRA task's merge request description links the issue. On Done Mozaik
   offers the Done transition with an editable agent-summary comment and an optional worklog.
+- A JIRA task the user moves by hand to another column (drop or Status, not an agent's Start or
+  Done) offers JIRA's matching transition after a confirmation: by status category (`new`,
+  `indeterminate`, `done`), then by name. Done also offers an optional comment and worklog.
+  Nothing is sent without the user's yes; a missing transition or a failed request is shown
+  and the Mozaik column stays as moved.
 
 ## Network and processes
 
