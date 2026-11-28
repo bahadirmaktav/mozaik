@@ -757,3 +757,27 @@ inside a Git repository, plus one folder without Git. Note the clangd version.
    is Excalidraw's image export).
 3. Ctrl+Shift+W closes the window after its usual questions about unsaved documents;
    Ctrl+Shift+E no longer does.
+
+## Tasks agent board ([036](decisions/036-tasks-agent-board.md))
+
+Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent set up:
+
+1. Widen Tasks past 900 px: three columns; narrow it: the list again. Drag between columns.
+2. Start work → Cancel at each step: no worktree, clone, branch, process or request appears.
+3. Local: with uncommitted changes in the chosen clone, start a Codex, a Claude and an OpenCode
+   task in parallel. Each runs in its own `task-agents/worktrees/<id>`; the main checkout,
+   its branch and its changes are unchanged. Approve and deny a request, answer a question,
+   send a follow-up after Review. Open the worktree in a new IDE window.
+4. Done: a clean worktree is removed and its branch kept; a dirty one stays, Cleanup Required.
+5. GitLab (GitLab.com and self-managed): connect with a token, search projects past one page,
+   clone over SSH and HTTPS, a turn without changes shows No changes, a turn with changes
+   commits, pushes and opens one non-draft merge request; a follow-up adds a commit to it. Make
+   the API fail after a push: Publish Failed, Retry opens or links the merge request once.
+6. Done with an unmerged merge request asks first; an unpushed or dirty clone is kept.
+7. JIRA Server/Data Center: import the board's assigned issues twice (no duplicates), apply
+   In Progress on Start, Done with an edited comment and a worklog; the merge request links
+   the issue.
+8. With the window unfocused, an approval request shows an OS notification.
+9. Close the last window while an agent runs: Back to Work keeps it; Stop Agents and Exit
+   stops it after the unsaved-document questions. Closing another window does not ask.
+10. Tokens never appear in logs, clone URLs, `tasks-gitlab.json` or the renderer's state.

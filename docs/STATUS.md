@@ -1773,6 +1773,27 @@ All in [033](decisions/033-rust.md).
     `docs/VALIDATION.md`: the v0.16.0–v0.18.0 items, the Calculator section and the new
     sidebar keys and Close Window section.
 
+## Tasks agent board ([036](decisions/036-tasks-agent-board.md), branch `feature/tasks-agent-board`)
+
+Specification: the user's approved plan (outside the repository), recorded in decision 036.
+Not merged into `main`; that waits for the user's acceptance.
+
+- **Delivered:** Kanban from 900 px; per-task agent sessions (Claude stream-json, Codex
+  app-server, OpenCode serve) with Review, follow-ups, approvals and questions answered in
+  Tasks; local worktrees under app data; GitLab remote mode (project/branch search, cache
+  clone, commit and push per turn, one merge request, Publish Failed Retry, Done cleanup);
+  JIRA Server/Data Center import, Start and Done transitions; the last window's close asks
+  before stopping agents; dropping agent work on Done runs the same checks as its menu.
+- **Checks run (2026-11-28, Windows, this workspace):** Rust tests (152 passed, 1 ignored,
+  including real-Git worktree isolation and a local GitLab HTTP double for 401/403 and rate
+  limits without echoing the token), Clippy with `-D warnings`, `cargo fmt --check`; vitest (208), the
+  full Playwright suite (152, new: Start work mode switch and side-effect-free Cancel), the
+  production offline test, the build and the format check.
+- **Not covered by tests yet:** redirects, project paging, idempotent merge request creation,
+  fake provider processes and the full Review-to-Done flow in Playwright.
+- **Not run:** any real GitLab, JIRA or provider session, OS notifications, the credential
+  store, and the Tauri window close flow; see `docs/VALIDATION.md`.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

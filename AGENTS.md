@@ -65,7 +65,11 @@ These invariants must remain true:
   SonarQube view (`docs/decisions/028-sonarqube.md`): Rust sends read-only GET requests to the
   SonarQube server the user entered, only when the user connects or refreshes, with a user
   token kept in the system's credential store. No polling, no code sent, no scanner, nothing
-  written on the server; the renderer's CSP stays closed to the network.
+  written on the server; the renderer's CSP stays closed to the network. The other exception
+  is the Tasks agent board (`docs/decisions/036-tasks-agent-board.md`): Rust's GitLab and JIRA
+  requests (tokens in their own credential records, same-origin redirects only) and remote
+  tasks' `git clone`/`git push`, only on the user's connect, search, start, publish, retry,
+  import or Done; nothing polls.
 - Shell execution exists only as user-driven interactive PTY sessions in the Terminal plugin,
   the IDE bottom panel's Terminal view (the same sessions, started in the project folder
   the first time that view is shown) and the IDE's coding agent panels, where the user's press
@@ -107,11 +111,15 @@ These invariants must remain true:
   part of that extension), and Mozaik runs no SonarScanner: SonarQube issues are the server's,
   of the analysis CI made (`docs/decisions/028-sonarqube.md`). A PowerShell terminal may run the one prompt file the
   user chose in Workspace Settings, after their profile (`docs/decisions/020-powershell-prompt.md`);
-  Mozaik ships no prompt itself. Do not add background command runners, shell integration,
+  Mozaik ships no prompt itself. A Tasks agent (`task_agent_processes.rs`, decision 036) runs
+  the user's `codex app-server`, `claude` stream-json or `opencode serve` (loopback, random
+  password) in the task's own worktree or cache clone, started by the user's Start work; Git
+  writes (worktree add/remove, clone, add, commit, push) happen only in those Mozaik-owned task
+  folders, with fixed argument vectors. Do not add background command runners, shell integration,
   terminal path/Git indicators, session persistence, SSH management, custom drawing tools,
   PlantUML or other external renderers, MSVC debugging, attach-to-process, remote or container
   debugging, several debug sessions, debugger downloads, test frameworks other than CTest's tests,
-  coverage collection or merging, remote or container builds, other Git write operations (commit, push, branches), language server
+  coverage collection or merging, remote or container builds, other Git write operations (commit, push, branches outside the task folders above), language server
   downloads, or other post-V0.8 modules (the Calculator is the one added since, by
   `docs/decisions/035-calculator.md`: Scientific and Programmer modes, session-only, no Rust).
 - The IDE is panels in the normal workspace, never a second tab or split system (see
@@ -158,8 +166,12 @@ These invariants must remain true:
 - Tasks is one application-wide panel over flat lists with a permanent Inbox, three statuses,
   manual order, priorities and a Markdown description, stored in one local JSON file owned by
   Rust. Never delete a task or list without confirmation, never overwrite a damaged or newer
-  `tasks.json`, and keep search, filters, due dates, reminders, tags, subtasks, Kanban, task
-  context menus, sync and SQLite out of scope (see `docs/decisions/005-tasks.md`).
+  `tasks.json`, and keep search, filters, due dates, reminders, tags, subtasks, task context
+  menus, sync and SQLite out of scope (see `docs/decisions/005-tasks.md`). From 900 px it is a
+  Kanban board whose tasks can be handed to one coding agent session each, in a local worktree
+  or a GitLab clone that publishes one merge request, and JIRA issues can be imported; only the
+  user moves a task to Done, and dirty or unpushed task folders are never removed
+  (`docs/decisions/036-tasks-agent-board.md`).
 - Excalidraw is the unmodified Excalidraw editor in a panel, pinned to an exact version. Its
   toolbar, canvas, menus and shortcuts stay as they are; only file actions that would write
   outside Mozaik's save path are replaced. Drawings are local `.excalidraw` files with one
@@ -229,8 +241,10 @@ These invariants must remain true:
   File Manager commands and the shared pin registry. They must not depend on a panel.
 - `src/plugins/tasks/`: shared tasks document, per-view screen/collapse state and unsaved
   drafts, pure grouping, list/detail view with handle drag. Show saved state only; a draft
-  stays until the exact text was saved.
-- `src/services/tasks.ts`: typed adapter for the native tasks commands.
+  stays until the exact text was saved. `agentSessions.ts` (the task agent sessions from Rust
+  events, notifications) and `IntegrationSettings.tsx` (GitLab and JIRA connections).
+- `src/services/tasks.ts`: typed adapter for the native tasks commands; `taskAgents.ts`,
+  `taskGitlab.ts` and `taskJira.ts` for the agent board.
 - `src/components/Menu.tsx`: shared popup menu. `src/components/PanZoom.tsx` with pure
   `panZoomModel.ts`: a picture to zoom and move (Mermaid previews, image tabs). `src/components/Markdown.tsx` with
   `parseMarkdown.ts`: the safe Markdown preview shared by Tasks and Notes.
@@ -323,7 +337,10 @@ These invariants must remain true:
   `src-tauri/src/shortcuts.rs`: reads what a Windows shortcut points at; starts nothing.
 - `src-tauri/src/tasks.rs`: versioned `tasks.json`, domain validation, load repair, locked
   read-modify-write with atomic save. `src-tauri/src/panels.rs`: the per-process owner of
-  single-panel plugins (Tasks, Notes).
+  single-panel plugins (Tasks, Notes). `task_agents.rs`: per-task agent sessions and local
+  worktrees in app data; `task_agent_processes.rs`: the provider processes and their
+  protocols, publish and Done cleanup; `task_gitlab.rs` and `task_jira.rs`: the GitLab and JIRA
+  connections.
 - `src-tauri/src/notes.rs`: the notes folder (`notesFolder` preference): scan, path
   resolution inside it, revision-checked note saves, no-replace create/rename/move and Trash.
 - `src-tauri/src/cargo.rs`: Rust (`docs/decisions/033-rust.md`): rustup's tools,

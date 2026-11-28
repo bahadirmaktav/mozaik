@@ -1,0 +1,104 @@
+# 036 — Tasks agent board: Kanban, coding agents, GitLab and JIRA
+
+The user approved a plan (kept outside the repository) that turns Tasks into a board where a
+task can be handed to a coding agent and reviewed. It deliberately extends V0.4 (decision
+[005](005-tasks.md)), which kept Kanban and JIRA out of scope, and the offline and process
+boundaries of `AGENTS.md`. This record is the specification of what was built on
+`feature/tasks-agent-board`.
+
+## Board
+
+- At a panel width of 900 px or more (a container query), the three status groups become
+  `Todo / In Progress / Done` columns. Rows, order anchors and drag stay the same, so resizing
+  never changes data; a narrow panel keeps the vertical list.
+- Local tasks need no GitLab or JIRA connection.
+
+## Agent sessions
+
+- A task has at most one session (`task_agents.rs`), with a provider (Claude, Codex or
+  OpenCode) and a work mode (`local` or `remote`) that never change. The agent state (Idle,
+  Starting, Running, Needs Input, Needs Approval, Review, Publish Failed, Failed, Cancelled,
+  Interrupted) is separate from the task's workflow status.
+- Sessions, messages, approvals, questions, the workspace and the publish state are one JSON
+  file per task in app data (`task-agents/<task id>.json`), validated ids, atomic saves; a
+  damaged file is kept, not replaced.
+- Providers are driven by their structured protocols, never by reading a terminal
+  (`task_agent_processes.rs`): `codex app-server --stdio` (JSON-RPC `thread/start`,
+  `turn/start`, approvals and `requestUserInput`), `claude -p --input-format stream-json
+--output-format stream-json --permission-mode manual --permission-prompts host` with its own
+  `--session-id`, and `opencode serve` on a free loopback port with a random password
+  (`/api/session`, `/api/event`, permission replies). The installed CLIs' own logins are used;
+  Mozaik keeps no provider key. Different tasks run in parallel, each in its own folder.
+- **Start work** asks for the workspace mode, provider and prompt. Cancel before Start has no
+  side effect: no Git, clone, worktree, branch, process or service call. The task moves to
+  In Progress only after the folder is ready and the provider's session started.
+- A successful turn leaves the task In Progress with **Review**; a follow-up in the same session
+  runs again. Questions and approvals show on the card, in the Tasks notification count and,
+  when the window is not focused, as an OS notification (the WebView's `Notification`, asked
+  for permission the first time). They are answered in Tasks.
+- Only the user moves a task to Done, from its status menu or by dropping it on Done; both
+  run the same completion checks (below).
+- Closing the **last** window while an agent runs asks _Back to Work_ / _Stop Agents and Exit_
+  in App's close handler, before its unsaved-document questions; agents are stopped only after
+  those questions allowed the close. Closing another window leaves the application-wide agents
+  running. (A Rust `CloseRequested` guard could not work: App's handler closes with
+  `destroy()`.)
+
+## Local repository
+
+- The user picks a Git clone, a base ref and a new or existing branch. Mozaik adds a worktree
+  under app data (`task-agents/worktrees/<task id>`) with fixed `git` argument vectors; the
+  main checkout, its branch and its staged or unstaged changes are untouched. The agent works
+  only there, and the worktree can be opened in a new IDE window.
+- Mozaik does not commit, push, merge or open a merge request in local mode.
+- On Done, a stopped session's clean worktree is removed and its branch kept; a dirty or
+  staged worktree is kept and the task shows **Cleanup Required**.
+
+## Remote repository (GitLab)
+
+- Workspace Settings → Tasks → Integrations holds the GitLab origin (GitLab.com or self-managed) and
+  the default SSH/HTTPS clone protocol (`tasks-gitlab.json` in app config). The personal
+  access token is in the OS credential store (`mozaik.tasks.gitlab`), read only by Rust, sent
+  as `PRIVATE-TOKEN` to that origin only (redirects to another origin are refused) and never
+  written into a clone URL, log, environment or renderer state. Clone and push use the
+  system's Git credential helper or SSH agent.
+- Start searches the user's member projects (paged), offers the project's branches with its
+  default as target, proposes a source branch (checked with `git check-ref-format`), shows the
+  prompt, and says that successful turns commit and push. Start is refused without Git
+  `user.name`/`user.email`; Mozaik never changes Git config.
+- The project is cloned into a task folder in the app cache (`task-repositories/<task id>`). A
+  failed clone or start leaves the task in Todo and removes the partial clone.
+- After each successful turn: no change → **Review · No changes**, no empty commit; otherwise
+  all tracked and non-ignored changes are staged, committed once for the turn, pushed to the
+  source branch, and the first push opens one normal (not draft) merge request. Later turns
+  add commits to it. An open merge request for the source branch is reused. Push succeeded but
+  the API failed → **Publish Failed** with an idempotent Retry. Mozaik never approves, merges,
+  closes or deletes a merge request or remote branch.
+- On Done Mozaik reads the merge request; unmerged needs the user's explicit confirmation. The
+  cache clone is removed only when the session stopped, the tree is clean and the last commit
+  is pushed; otherwise the task is Done with **Cleanup Required**.
+
+## JIRA (Server/Data Center)
+
+- Origin and board id in settings, token in its own credential record (`mozaik.tasks.jira`,
+  Bearer, same-origin redirects only). Import reads the board's unresolved issues assigned to the user
+  (`/rest/agile/1.0/board/{id}/issue`, paged) into the Inbox; a re-import updates the same
+  task by issue key. Cards show key, project, type, priority and labels.
+- Start may apply a chosen In Progress transition after the agent started; Cancel does
+  neither. A remote JIRA task's merge request description links the issue. On Done Mozaik
+  offers the Done transition with an editable agent-summary comment and an optional worklog.
+
+## Network and processes
+
+These are the only network requests besides SonarQube ([028](028-sonarqube.md)): GitLab and
+JIRA requests made by Rust when the user connects, searches, starts, publishes, retries,
+imports or completes, and the `git clone`/`git push` of remote tasks. Nothing polls. The
+renderer's CSP stays closed. The provider processes above, `git worktree`/`clone`/`add`/
+`commit`/`push` in Mozaik's own task folders, and the read-only `git` queries they need are the
+only new processes.
+
+## Not verified
+
+Recorded in `docs/VALIDATION.md`: real GitLab clone, push and merge requests, JIRA
+transitions, the credential store, OS notifications, provider sessions with real CLIs and
+cleanup on Windows and Linux have not been exercised natively.
