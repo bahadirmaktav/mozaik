@@ -125,6 +125,22 @@ pub struct Approval {
     pub decision: ApprovalDecision,
     pub created_at: String,
     pub resolved_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_request_id: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_method: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Question {
+    pub id: String,
+    pub prompt: String,
+    pub question_id: Option<String>,
+    pub provider_request_id: Option<serde_json::Value>,
+    pub answer: Option<String>,
+    pub created_at: String,
+    pub answered_at: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -139,8 +155,12 @@ pub struct Session {
     pub workspace: Workspace,
     pub messages: Vec<Message>,
     pub approvals: Vec<Approval>,
+    #[serde(default)]
+    pub questions: Vec<Question>,
     pub result_summary: Option<String>,
     pub publish_error: Option<String>,
+    #[serde(default)]
+    pub cleanup_required: bool,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -167,8 +187,10 @@ impl Session {
                 created_at: now.clone(),
             }],
             approvals: Vec::new(),
+            questions: Vec::new(),
             result_summary: None,
             publish_error: None,
+            cleanup_required: false,
             created_at: now.clone(),
             updated_at: now,
         }
@@ -205,6 +227,15 @@ impl Session {
     }
 
     pub fn request_approval(&mut self, description: String) -> Result<String, String> {
+        self.request_provider_approval(description, None, None)
+    }
+
+    pub fn request_provider_approval(
+        &mut self,
+        description: String,
+        provider_request_id: Option<serde_json::Value>,
+        provider_method: Option<String>,
+    ) -> Result<String, String> {
         let description = description.trim();
         if description.is_empty() {
             return Err("An approval needs a description".into());
@@ -216,6 +247,8 @@ impl Session {
             decision: ApprovalDecision::Pending,
             created_at: crate::tasks::now(),
             resolved_at: None,
+            provider_request_id,
+            provider_method,
         });
         self.transition(AgentState::NeedsApproval)?;
         Ok(id)
@@ -235,6 +268,48 @@ impl Session {
         }
         approval.decision = decision;
         approval.resolved_at = Some(crate::tasks::now());
+        self.transition(AgentState::Running)
+    }
+
+    pub fn request_input(
+        &mut self,
+        prompt: String,
+        question_id: Option<String>,
+        provider_request_id: Option<serde_json::Value>,
+    ) -> Result<String, String> {
+        let prompt = prompt.trim();
+        if prompt.is_empty() {
+            return Err("An agent question cannot be empty".into());
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        self.questions.push(Question {
+            id: id.clone(),
+            prompt: prompt.into(),
+            question_id,
+            provider_request_id,
+            answer: None,
+            created_at: crate::tasks::now(),
+            answered_at: None,
+        });
+        self.transition(AgentState::NeedsInput)?;
+        Ok(id)
+    }
+
+    pub fn answer_input(&mut self, id: &str, answer: String) -> Result<(), String> {
+        let answer = answer.trim();
+        if answer.is_empty() {
+            return Err("The answer cannot be empty".into());
+        }
+        let question = self
+            .questions
+            .iter_mut()
+            .find(|question| question.id == id)
+            .ok_or("That question no longer exists")?;
+        if question.answer.is_some() {
+            return Err("That question was already answered".into());
+        }
+        question.answer = Some(answer.into());
+        question.answered_at = Some(crate::tasks::now());
         self.transition(AgentState::Running)
     }
 }
@@ -466,7 +541,7 @@ impl Sessions {
     }
 }
 
-fn check_ref(value: &str, label: &str) -> Result<(), String> {
+pub(crate) fn check_ref(value: &str, label: &str) -> Result<(), String> {
     if value.is_empty()
         || value.starts_with('-')
         || value.chars().any(char::is_control)
@@ -569,6 +644,25 @@ mod tests {
                 .resolve_approval(&approval, ApprovalDecision::Denied)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn questions_are_persisted_and_answered_once_in_the_same_session() {
+        let task = uuid::Uuid::new_v4().to_string();
+        let mut session = Session::new(task, Provider::Codex, local(), "Do it".into());
+        session.transition(AgentState::Running).unwrap();
+        let question = session
+            .request_input(
+                "Which format?".into(),
+                Some("format".into()),
+                Some(serde_json::json!(7)),
+            )
+            .unwrap();
+        assert_eq!(session.state, AgentState::NeedsInput);
+        session.answer_input(&question, "JSON".into()).unwrap();
+        assert_eq!(session.state, AgentState::Running);
+        assert_eq!(session.questions[0].answer.as_deref(), Some("JSON"));
+        assert!(session.answer_input(&question, "YAML".into()).is_err());
     }
 
     #[test]

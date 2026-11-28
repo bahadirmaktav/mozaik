@@ -1,0 +1,666 @@
+//! GitLab remote task work: connection settings, project discovery, clean task clones and
+//! idempotent commit/push/merge-request publishing. Tokens never enter Git or renderer state.
+use crate::{files::atomic_write, task_agents::RemoteWorkspace};
+use reqwest::{StatusCode, Url};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+    sync::Mutex,
+    time::Duration,
+};
+use tauri::Manager;
+
+const SERVICE: &str = "mozaik.tasks.gitlab";
+const MAX_BODY: usize = 8 * 1024 * 1024;
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+struct Config {
+    origin: String,
+    clone_protocol: CloneProtocol,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum CloneProtocol {
+    Ssh,
+    Https,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitLabSettings {
+    origin: Option<String>,
+    clone_protocol: CloneProtocol,
+    has_token: bool,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    id: u64,
+    name: String,
+    path_with_namespace: String,
+    default_branch: Option<String>,
+    web_url: String,
+}
+
+pub struct RemoteCleanup {
+    pub removed: bool,
+    pub cleanup_required: bool,
+    pub warning: Option<String>,
+}
+
+pub struct GitLab {
+    config: PathBuf,
+    cache: PathBuf,
+    gate: Mutex<()>,
+}
+
+impl GitLab {
+    pub fn new(config: PathBuf, cache: PathBuf) -> Self {
+        Self {
+            config: config.join("tasks-gitlab.json"),
+            cache: cache.join("task-repositories"),
+            gate: Mutex::new(()),
+        }
+    }
+    fn load(&self) -> Result<Option<Config>, String> {
+        match fs::read(&self.config) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map(Some)
+                .map_err(|error| format!("GitLab settings are damaged: {error}")),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(format!("GitLab settings could not be read: {error}")),
+        }
+    }
+    fn save(&self, config: &Config) -> Result<(), String> {
+        fs::create_dir_all(self.config.parent().ok_or("Invalid config folder")?)
+            .map_err(|error| error.to_string())?;
+        atomic_write(
+            &self.config,
+            &serde_json::to_vec_pretty(config).map_err(|error| error.to_string())?,
+        )
+        .map_err(|error| format!("GitLab settings were not saved: {error}"))
+    }
+    fn clone_path(&self, task_id: &str) -> Result<PathBuf, String> {
+        uuid::Uuid::parse_str(task_id).map_err(|_| "Invalid task ID")?;
+        Ok(self.cache.join(task_id))
+    }
+    pub fn discard_clone(&self, task_id: &str) {
+        if let Ok(path) = self.clone_path(task_id)
+            && path.starts_with(&self.cache)
+            && path.exists()
+        {
+            let _ = fs::remove_dir_all(path);
+        }
+    }
+}
+
+pub fn storage(app: &tauri::AppHandle) -> Result<GitLab, String> {
+    Ok(GitLab::new(
+        app.path()
+            .app_config_dir()
+            .map_err(|error| error.to_string())?,
+        app.path()
+            .app_cache_dir()
+            .map_err(|error| error.to_string())?,
+    ))
+}
+
+fn credential(origin: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new(SERVICE, origin)
+        .map_err(|error| format!("The credential store is unavailable: {error}"))
+}
+fn token(origin: &str) -> Result<String, String> {
+    credential(origin)?
+        .get_password()
+        .map_err(|error| format!("The GitLab token could not be read: {error}"))
+}
+fn valid_origin(origin: &str) -> Result<String, String> {
+    let mut url = Url::parse(origin.trim()).map_err(|_| "Enter a valid GitLab URL")?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err("Enter an HTTP(S) GitLab origin without credentials, query or fragment".into());
+    }
+    let path = url.path().trim_end_matches('/').to_owned();
+    url.set_path(&path);
+    Ok(url.to_string().trim_end_matches('/').to_owned())
+}
+fn same_origin(a: &Url, b: &Url) -> bool {
+    a.scheme() == b.scheme()
+        && a.host_str() == b.host_str()
+        && a.port_or_known_default() == b.port_or_known_default()
+}
+
+struct Api {
+    origin: String,
+    token: String,
+    client: reqwest::Client,
+}
+impl Api {
+    fn new(config: &Config) -> Result<Self, String> {
+        let origin = Url::parse(&config.origin).map_err(|error| error.to_string())?;
+        let client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(60))
+            .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+                if attempt.previous().len() >= 5 {
+                    attempt.error("too many redirects")
+                } else if same_origin(attempt.url(), &origin) {
+                    attempt.follow()
+                } else {
+                    attempt.stop()
+                }
+            }))
+            .user_agent(concat!("Mozaik/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .map_err(|error| error.to_string())?;
+        Ok(Self {
+            origin: config.origin.clone(),
+            token: token(&config.origin)?,
+            client,
+        })
+    }
+    async fn request(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        query: &[(&str, String)],
+        body: Option<Value>,
+    ) -> Result<Value, String> {
+        let mut url = Url::parse(&format!("{}/api/v4/{path}", self.origin))
+            .map_err(|error| error.to_string())?;
+        url.query_pairs_mut()
+            .extend_pairs(query.iter().map(|(key, value)| (*key, value.as_str())));
+        let mut request = self
+            .client
+            .request(method, url)
+            .header("PRIVATE-TOKEN", &self.token)
+            .header("Accept", "application/json");
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        let mut response = request.send().await.map_err(|error| error.to_string())?;
+        let status = response.status();
+        if status.is_redirection() {
+            return Err("GitLab redirected to another origin; enter that origin directly".into());
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())? {
+            if bytes.len() + chunk.len() > MAX_BODY {
+                return Err("GitLab's response is too large".into());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        if !status.is_success() {
+            let message = serde_json::from_slice::<Value>(&bytes)
+                .ok()
+                .and_then(|value| value.get("message")?.as_str().map(str::to_owned))
+                .unwrap_or_default();
+            return Err(match status {
+                StatusCode::UNAUTHORIZED => "GitLab refused the token (401)".into(),
+                StatusCode::FORBIDDEN => "The GitLab token lacks permission (403)".into(),
+                StatusCode::TOO_MANY_REQUESTS => "GitLab rate-limited the request (429)".into(),
+                _ if message.is_empty() => format!("GitLab answered {status}"),
+                _ => format!("GitLab answered {status}: {message}"),
+            });
+        }
+        if bytes.is_empty() {
+            Ok(Value::Null)
+        } else {
+            serde_json::from_slice(&bytes).map_err(|_| "GitLab returned invalid JSON".into())
+        }
+    }
+    async fn get(&self, path: &str, query: &[(&str, String)]) -> Result<Value, String> {
+        self.request(reqwest::Method::GET, path, query, None).await
+    }
+    async fn post(&self, path: &str, body: Value) -> Result<Value, String> {
+        self.request(reqwest::Method::POST, path, &[], Some(body))
+            .await
+    }
+}
+
+#[tauri::command]
+pub fn task_gitlab_settings(state: tauri::State<'_, GitLab>) -> Result<GitLabSettings, String> {
+    let config = state.load()?;
+    Ok(GitLabSettings {
+        origin: config.as_ref().map(|value| value.origin.clone()),
+        clone_protocol: config
+            .as_ref()
+            .map(|value| value.clone_protocol)
+            .unwrap_or(CloneProtocol::Ssh),
+        has_token: config
+            .as_ref()
+            .is_some_and(|value| token(&value.origin).is_ok()),
+    })
+}
+
+#[tauri::command]
+pub async fn task_gitlab_connect(
+    state: tauri::State<'_, GitLab>,
+    origin: String,
+    token_value: String,
+    clone_protocol: CloneProtocol,
+) -> Result<GitLabSettings, String> {
+    let origin = valid_origin(&origin)?;
+    if token_value.trim().is_empty() {
+        return Err("Enter a GitLab personal access token".into());
+    }
+    let config = Config {
+        origin: origin.clone(),
+        clone_protocol,
+    };
+    let temporary = Api {
+        origin: origin.clone(),
+        token: token_value.clone(),
+        client: Api::new_client(&origin)?,
+    };
+    temporary.get("user", &[]).await?;
+    credential(&origin)?
+        .set_password(&token_value)
+        .map_err(|error| format!("The GitLab token could not be saved: {error}"))?;
+    state.save(&config)?;
+    Ok(GitLabSettings {
+        origin: Some(origin),
+        clone_protocol,
+        has_token: true,
+    })
+}
+
+impl Api {
+    fn new_client(origin: &str) -> Result<reqwest::Client, String> {
+        let parsed = Url::parse(origin).map_err(|error| error.to_string())?;
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(60))
+            .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+                if same_origin(attempt.url(), &parsed) {
+                    attempt.follow()
+                } else {
+                    attempt.stop()
+                }
+            }))
+            .user_agent(concat!("Mozaik/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .map_err(|error| error.to_string())
+    }
+}
+
+fn project(value: &Value) -> Option<Project> {
+    Some(Project {
+        id: value.get("id")?.as_u64()?,
+        name: value.get("name")?.as_str()?.into(),
+        path_with_namespace: value.get("path_with_namespace")?.as_str()?.into(),
+        default_branch: value
+            .get("default_branch")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        web_url: value.get("web_url")?.as_str()?.into(),
+    })
+}
+
+#[tauri::command]
+pub async fn task_gitlab_projects(
+    state: tauri::State<'_, GitLab>,
+    search: String,
+    page: u32,
+) -> Result<Vec<Project>, String> {
+    let api = Api::new(&state.load()?.ok_or("GitLab is not configured")?)?;
+    let mut result = Vec::new();
+    let mut current = page.max(1);
+    loop {
+        let value = api
+            .get(
+                "projects",
+                &[
+                    ("membership", "true".into()),
+                    ("search", search.clone()),
+                    ("simple", "true".into()),
+                    ("per_page", "50".into()),
+                    ("page", current.to_string()),
+                ],
+            )
+            .await?;
+        let items = value.as_array().cloned().unwrap_or_default();
+        let count = items.len();
+        result.extend(items.iter().filter_map(project));
+        if count < 50 || current >= page.max(1) + 19 {
+            break;
+        }
+        current += 1;
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn task_gitlab_branches(
+    state: tauri::State<'_, GitLab>,
+    project_id: u64,
+    search: String,
+) -> Result<Vec<String>, String> {
+    let api = Api::new(&state.load()?.ok_or("GitLab is not configured")?)?;
+    let value = api
+        .get(
+            &format!("projects/{project_id}/repository/branches"),
+            &[("search", search), ("per_page", "100".into())],
+        )
+        .await?;
+    Ok(value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|branch| branch.get("name")?.as_str().map(str::to_owned))
+        .collect())
+}
+
+fn git(directory: &Path, args: &[&str]) -> Result<Output, String> {
+    let output = Command::new("git")
+        .current_dir(directory)
+        .args(args)
+        .output()
+        .map_err(|error| format!("Git could not be started: {error}"))?;
+    if output.status.success() {
+        Ok(output)
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
+    }
+}
+
+fn validate_branch(name: &str, label: &str) -> Result<(), String> {
+    super::task_agents::check_ref(name, label)?;
+    let output = Command::new("git")
+        .args(["check-ref-format", "--branch", name])
+        .output()
+        .map_err(|error| format!("Git could not validate the {label}: {error}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(format!("The {label} is not a valid Git branch name"))
+    }
+}
+
+impl GitLab {
+    pub async fn prepare_remote(
+        &self,
+        task_id: &str,
+        project_id: u64,
+        target_branch: &str,
+        source_branch: &str,
+    ) -> Result<RemoteWorkspace, String> {
+        let config = self.load()?.ok_or("GitLab is not configured")?;
+        let api = Api::new(&config)?;
+        let raw = api.get(&format!("projects/{project_id}"), &[]).await?;
+        let clone_url = match config.clone_protocol {
+            CloneProtocol::Ssh => raw.get("ssh_url_to_repo"),
+            CloneProtocol::Https => raw.get("http_url_to_repo"),
+        }
+        .and_then(Value::as_str)
+        .ok_or("GitLab did not return a clone URL")?;
+        validate_branch(target_branch, "target branch")?;
+        validate_branch(source_branch, "source branch")?;
+        let _guard = self.gate.lock().map_err(|_| "GitLab work is unavailable")?;
+        let path = self.clone_path(task_id)?;
+        if path.exists() {
+            return Err("That task already has a remote clone".into());
+        }
+        fs::create_dir_all(path.parent().ok_or("Invalid clone path")?)
+            .map_err(|error| error.to_string())?;
+        let parent = path.parent().unwrap();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if let Err(error) = git(
+            parent,
+            &["clone", "--branch", target_branch, "--", clone_url, &name],
+        ) {
+            if path.exists() {
+                let _ = fs::remove_dir_all(&path);
+            }
+            return Err(error);
+        }
+        let name_ok = git(&path, &["config", "user.name"])
+            .ok()
+            .is_some_and(|out| !out.stdout.is_empty());
+        let email_ok = git(&path, &["config", "user.email"])
+            .ok()
+            .is_some_and(|out| !out.stdout.is_empty());
+        if !name_ok || !email_ok {
+            let _ = fs::remove_dir_all(&path);
+            return Err(
+                "Remote work requires Git user.name and user.email; Mozaik does not change them"
+                    .into(),
+            );
+        }
+        if let Err(error) = git(&path, &["checkout", "-b", source_branch]) {
+            let _ = fs::remove_dir_all(&path);
+            return Err(error);
+        }
+        Ok(RemoteWorkspace {
+            gitlab_origin: config.origin,
+            project_id,
+            clone_protocol: match config.clone_protocol {
+                CloneProtocol::Ssh => "ssh",
+                CloneProtocol::Https => "https",
+            }
+            .into(),
+            cache_path: path.to_string_lossy().into_owned(),
+            target_branch: target_branch.into(),
+            source_branch: source_branch.into(),
+            pushed_sha: None,
+            merge_request_iid: None,
+            merge_request_url: None,
+            merge_request_state: None,
+        })
+    }
+
+    pub async fn complete_remote(
+        &self,
+        task_id: &str,
+        workspace: &mut RemoteWorkspace,
+        force_unmerged: bool,
+    ) -> Result<RemoteCleanup, String> {
+        let mut warning = None;
+        if let Some(iid) = workspace.merge_request_iid {
+            let api = Api::new(&self.load()?.ok_or("GitLab is not configured")?)?;
+            let mr = api
+                .get(
+                    &format!("projects/{}/merge_requests/{iid}", workspace.project_id),
+                    &[],
+                )
+                .await?;
+            workspace.merge_request_state =
+                mr.get("state").and_then(Value::as_str).map(str::to_owned);
+            if workspace.merge_request_state.as_deref() != Some("merged") {
+                warning = Some("The GitLab merge request has not been merged.".into());
+                if !force_unmerged {
+                    return Ok(RemoteCleanup {
+                        removed: false,
+                        cleanup_required: false,
+                        warning,
+                    });
+                }
+            }
+        }
+        let path = self.clone_path(task_id)?;
+        if path != std::path::Path::new(&workspace.cache_path) || !path.starts_with(&self.cache) {
+            return Err("The remote task clone is outside Mozaik's cache".into());
+        }
+        if !path.exists() {
+            return Ok(RemoteCleanup {
+                removed: true,
+                cleanup_required: false,
+                warning,
+            });
+        }
+        if !git(
+            &path,
+            &["status", "--porcelain=v1", "--untracked-files=all"],
+        )?
+        .stdout
+        .is_empty()
+        {
+            return Ok(RemoteCleanup {
+                removed: false,
+                cleanup_required: true,
+                warning: Some("The task clone has uncommitted changes and was preserved.".into()),
+            });
+        }
+        if workspace.pushed_sha.is_some() {
+            let head = String::from_utf8_lossy(&git(&path, &["rev-parse", "HEAD"])?.stdout)
+                .trim()
+                .to_owned();
+            let upstream = git(&path, &["rev-parse", "@{upstream}"])
+                .ok()
+                .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned());
+            if upstream.as_deref() != Some(&head) {
+                return Ok(RemoteCleanup {
+                    removed: false,
+                    cleanup_required: true,
+                    warning: Some("The task branch is not fully pushed and was preserved.".into()),
+                });
+            }
+        }
+        let _guard = self.gate.lock().map_err(|_| "GitLab work is unavailable")?;
+        fs::remove_dir_all(&path)
+            .map_err(|error| format!("Task clone was not removed: {error}"))?;
+        Ok(RemoteCleanup {
+            removed: true,
+            cleanup_required: false,
+            warning,
+        })
+    }
+}
+
+pub async fn publish(
+    state: &GitLab,
+    workspace: &mut RemoteWorkspace,
+    title: &str,
+    description: &str,
+) -> Result<bool, String> {
+    let path = Path::new(&workspace.cache_path);
+    let status = git(path, &["status", "--porcelain=v1", "--untracked-files=all"])?;
+    if !status.stdout.is_empty() {
+        git(path, &["add", "--all"])?;
+        let message = format!("{}: agent changes", title.trim());
+        git(path, &["commit", "-m", &message])?;
+        git(
+            path,
+            &["push", "--set-upstream", "origin", &workspace.source_branch],
+        )?;
+        workspace.pushed_sha = Some(
+            String::from_utf8_lossy(&git(path, &["rev-parse", "HEAD"])?.stdout)
+                .trim()
+                .to_owned(),
+        );
+    } else if workspace.pushed_sha.is_none() {
+        return Ok(false);
+    }
+    let api = Api::new(&state.load()?.ok_or("GitLab is not configured")?)?;
+    let open = api
+        .get(
+            &format!("projects/{}/merge_requests", workspace.project_id),
+            &[
+                ("state", "opened".into()),
+                ("source_branch", workspace.source_branch.clone()),
+                ("target_branch", workspace.target_branch.clone()),
+            ],
+        )
+        .await?;
+    let mr = if let Some(existing) = open.as_array().and_then(|items| items.first()) {
+        existing.clone()
+    } else {
+        api.post(
+            &format!("projects/{}/merge_requests", workspace.project_id),
+            json!({
+                "source_branch":workspace.source_branch,
+                "target_branch":workspace.target_branch,
+                "title":title,
+                "description":description,
+                "remove_source_branch":false,
+                "squash":false
+            }),
+        )
+        .await?
+    };
+    workspace.merge_request_iid = mr.get("iid").and_then(Value::as_u64);
+    workspace.merge_request_url = mr.get("web_url").and_then(Value::as_str).map(str::to_owned);
+    workspace.merge_request_state = mr.get("state").and_then(Value::as_str).map(str::to_owned);
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+        sync::{Arc, Mutex},
+    };
+
+    fn server(status: &str, body: &str) -> (String, Arc<Mutex<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let seen = Arc::new(Mutex::new(String::new()));
+        let output = seen.clone();
+        let status = status.to_owned();
+        let body = body.to_owned();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut request = [0u8; 8192];
+            let size = stream.read(&mut request).unwrap();
+            *output.lock().unwrap() = String::from_utf8_lossy(&request[..size]).into_owned();
+            write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        });
+        (origin, seen)
+    }
+
+    fn api(origin: &str) -> Api {
+        Api {
+            origin: origin.into(),
+            token: "secret-token".into(),
+            client: Api::new_client(origin).unwrap(),
+        }
+    }
+
+    #[test]
+    fn api_reports_auth_and_rate_limit_without_echoing_the_token() {
+        for (status, message) in [
+            ("401 Unauthorized", "401"),
+            ("403 Forbidden", "403"),
+            ("429 Too Many Requests", "429"),
+        ] {
+            let (origin, seen) = server(status, r#"{"message":"no"}"#);
+            let error =
+                tauri::async_runtime::block_on(api(&origin).get("projects", &[])).unwrap_err();
+            assert!(error.contains(message));
+            assert!(!error.contains("secret-token"));
+            assert!(
+                seen.lock()
+                    .unwrap()
+                    .to_ascii_lowercase()
+                    .contains("private-token: secret-token")
+            );
+        }
+    }
+
+    #[test]
+    fn origins_and_branch_names_are_strictly_validated() {
+        assert_eq!(
+            valid_origin("https://gitlab.example/root/").unwrap(),
+            "https://gitlab.example/root"
+        );
+        assert!(valid_origin("https://token@gitlab.example").is_err());
+        assert!(validate_branch("feature/task-1", "source branch").is_ok());
+        assert!(validate_branch("../main", "source branch").is_err());
+    }
+}

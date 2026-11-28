@@ -25,6 +25,8 @@ mod shortcuts;
 mod sonar;
 mod task_agent_processes;
 pub mod task_agents;
+mod task_gitlab;
+mod task_jira;
 mod tasks;
 mod terminal;
 mod watching;
@@ -192,6 +194,8 @@ pub fn run() {
             app.manage(tasks::storage(app.handle()).map_err(std::io::Error::other)?);
             app.manage(task_agents::storage(app.handle()).map_err(std::io::Error::other)?);
             app.manage(task_agent_processes::AgentProcesses::default());
+            app.manage(task_gitlab::storage(app.handle()).map_err(std::io::Error::other)?);
+            app.manage(task_jira::storage(app.handle()).map_err(std::io::Error::other)?);
             app.manage(panels::PanelOwner::default());
             app.manage(WindowStarts::default());
             app.manage(drawings::storage(app.handle()).map_err(std::io::Error::other)?);
@@ -286,9 +290,26 @@ pub fn run() {
             task_agents::task_agent_session,
             task_agents::task_agent_sessions,
             task_agent_processes::task_agent_start_local,
+            task_agent_processes::task_agent_start_remote,
             task_agent_processes::task_agents_active,
+            task_agent_processes::task_agent_open_merge_request,
+            task_agent_processes::task_agents_stop_all,
             task_agent_processes::task_agent_follow_up,
             task_agent_processes::task_agent_stop,
+            task_agent_processes::task_agent_finish,
+            task_agent_processes::task_agent_complete,
+            task_agent_processes::task_agent_retry_publish,
+            task_agent_processes::task_agent_resolve_approval,
+            task_agent_processes::task_agent_answer_input,
+            task_gitlab::task_gitlab_settings,
+            task_gitlab::task_gitlab_connect,
+            task_gitlab::task_gitlab_projects,
+            task_gitlab::task_gitlab_branches,
+            task_jira::task_jira_settings,
+            task_jira::task_jira_connect,
+            task_jira::task_jira_import_assigned,
+            task_jira::task_jira_transitions,
+            task_jira::task_jira_transition,
             notes::notes_snapshot,
             notes::notes_read,
             notes::notes_write,

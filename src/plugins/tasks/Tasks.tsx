@@ -37,12 +37,26 @@ import {
   step,
 } from "./model";
 import { Markdown } from "../../components/Markdown";
-import { agentStateLabel, useAgentSession } from "./agentSessions";
+import {
+  agentSessionFor,
+  agentStateLabel,
+  useAgentSession,
+  useAgentSessions,
+} from "./agentSessions";
 import { fileBackend } from "../../services/native";
+import { windowBackend } from "../../services/windows";
 import {
   taskAgentsBackend,
   type AgentProvider,
+  type AgentSession,
 } from "../../services/taskAgents";
+import {
+  taskGitlabBackend,
+  type CloneProtocol,
+  type GitLabProject,
+  type GitLabSettings,
+} from "../../services/taskGitlab";
+import { taskJiraBackend, type JiraTransition } from "../../services/taskJira";
 /** A list's color for its label or dot. */
 const tint = (color: string) => ({ "--list-color": color }) as CSSProperties;
 import {
@@ -262,6 +276,10 @@ function ListScreen({
   pendingAdd: RefObject<boolean>;
   addRequest: number;
 }) {
+  const attention = useAgentSessions().filter(
+    (session) =>
+      session.state === "needs_input" || session.state === "needs_approval",
+  );
   const list = selectedList(doc);
   const grouped = useMemo(() => groups(doc, list), [doc, list]);
   const [picker, setPicker] = useState<{ x: number; y: number } | null>(null);
@@ -386,6 +404,14 @@ function ListScreen({
       group.findIndex((t) => t.id === d.id) === index
     )
       return;
+    // Dropping agent work on Done goes through the same checks and cleanup as its menu.
+    const session =
+      d.target.status === "done" && d.from !== "done" && agentSessionFor(d.id);
+    const task = session && doc.tasks.find((t) => t.id === d.id);
+    if (session && task) {
+      void completeAgentTask(task, session);
+      return;
+    }
     const { before, after } = anchors(rest, index);
     void tasks.move(d.id, d.target.status, before, after);
   }
@@ -466,6 +492,34 @@ function ListScreen({
           <span>{label}</span>
           <ChevronIcon />
         </button>
+        <button
+          type="button"
+          title="Import issues assigned to me from the configured JIRA board"
+          onClick={() =>
+            void taskJiraBackend
+              .importAssigned()
+              .catch((error) =>
+                window.alert(String(error).replace(/^Error: /, "")),
+              )
+          }
+        >
+          Import JIRA
+        </button>
+        {attention.length > 0 && (
+          <span
+            className="task-attention"
+            role="status"
+            title={attention
+              .map(
+                (session) =>
+                  `${session.taskId.slice(0, 8)}: ${agentStateLabel(session.state)}`,
+              )
+              .join("\n")}
+          >
+            {attention.length} agent{attention.length === 1 ? "" : "s"} need
+            attention
+          </span>
+        )}
       </div>
       {picker && (
         <Menu
@@ -559,6 +613,14 @@ function ListScreen({
                               </span>
                             )}
                             <span className="task-title">{task.title}</span>
+                            {task.jira && (
+                              <span
+                                className="task-jira"
+                                title={`${task.jira.projectName} · ${task.jira.issueType}${task.jira.priority ? ` · ${task.jira.priority}` : ""}${task.jira.labels.length ? ` · ${task.jira.labels.join(", ")}` : ""}`}
+                              >
+                                {task.jira.key}
+                              </span>
+                            )}
                             <AgentBadge taskId={task.id} />
                             <span
                               className={`task-priority priority-${task.priority}`}
@@ -602,6 +664,49 @@ function ListScreen({
       )}
     </div>
   );
+}
+
+/** Done for a task with an agent session: Rust checks the session stopped, removes a clean
+ * worktree or pushed clone (keeps dirty or unpushed data as Cleanup Required) and moves the
+ * task; an unmerged merge request needs the user's explicit choice. A JIRA issue may follow. */
+async function completeAgentTask(task: Task, agentSession: AgentSession) {
+  try {
+    let result = await taskAgentsBackend.complete(task.id);
+    if (!result.completed && result.warning) {
+      if (!window.confirm(`${result.warning} Mark the task Done anyway?`))
+        return;
+      result = await taskAgentsBackend.complete(task.id, true);
+    }
+    if (result.warning) window.alert(result.warning);
+    if (result.completed && task.jira) {
+      const transitions = await taskJiraBackend.transitions(task.jira.key);
+      const done = transitions.find(
+        (transition) =>
+          transition.category === "done" ||
+          /done|complete|resolve/i.test(transition.name),
+      );
+      if (
+        done &&
+        window.confirm(
+          `Move ${task.jira.key} to ${done.toStatus} and add the agent summary as a comment?`,
+        )
+      ) {
+        const suggested = agentSession.resultSummary ?? "Completed in Mozaik.";
+        const comment = window.prompt("JIRA completion comment", suggested);
+        if (comment !== null) {
+          const worklog = window.prompt("Optional worklog minutes", "");
+          await taskJiraBackend.transition(
+            task.jira.key,
+            done.id,
+            comment,
+            worklog?.trim() ? Number(worklog) : null,
+          );
+        }
+      }
+    }
+  } catch (failure) {
+    window.alert(String(failure).replace(/^Error: /, ""));
+  }
 }
 
 function QuickAdd({
@@ -712,6 +817,13 @@ function TaskDetail({
     ]);
     if (saved.every(Boolean)) back();
   }
+  async function changeStatus(status: Status) {
+    if (status !== "done" || !agentSession) {
+      await tasks.update(task.id, { status });
+      return;
+    }
+    await completeAgentTask(task, agentSession);
+  }
   const saving = !!(title?.saving || description?.saving);
   const state = saving
     ? "Saving…"
@@ -804,8 +916,7 @@ function TaskDetail({
             "Status",
             task.status,
             statuses.map((s) => [s, statusLabel[s]]),
-            (status) =>
-              void tasks.update(task.id, { status: status as Status }),
+            (status) => void changeStatus(status as Status),
           )}
           {select(
             "Priority",
@@ -817,6 +928,18 @@ function TaskDetail({
               }),
           )}
         </div>
+        {task.jira && (
+          <div className="task-jira-detail">
+            <strong>{task.jira.key}</strong>
+            <span>{task.jira.projectName}</span>
+            <span>{task.jira.issueType}</span>
+            {task.jira.priority && <span>{task.jira.priority}</span>}
+            {task.jira.labels.map((label) => (
+              <span key={label}>{label}</span>
+            ))}
+          </div>
+        )}
+        {agentSession && <AgentWork session={agentSession} />}
         <div className="task-description">
           <div className="task-modes" role="group" aria-label="Description">
             <button
@@ -863,41 +986,324 @@ function TaskDetail({
   );
 }
 
-function StartWorkDialog({ task, onClose }: { task: Task; onClose: () => void }) {
+function AgentWork({
+  session,
+}: {
+  session: import("../../services/taskAgents").AgentSession;
+}) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function act(action: () => Promise<unknown>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      setText("");
+    } catch (failure) {
+      setError(String(failure).replace(/^Error: /, ""));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const mr =
+    session.workspace.mode === "remote"
+      ? session.workspace.workspace.mergeRequestUrl
+      : null;
+  const localWorktree =
+    session.workspace.mode === "local"
+      ? session.workspace.workspace.worktree
+      : null;
+  return (
+    <section className="task-agent-work" aria-label="Agent work">
+      <header>
+        <strong>{session.provider}</strong>
+        <span className={`task-agent-state state-${session.state}`}>
+          {agentStateLabel(session.state)}
+          {session.state === "review" &&
+          session.messages.some((message) =>
+            message.text.includes("without repository changes"),
+          )
+            ? " · No changes"
+            : ""}
+        </span>
+        {session.cleanupRequired && (
+          <span className="task-agent-state state-needs_approval">
+            Cleanup Required
+          </span>
+        )}
+        {mr && (
+          <button
+            disabled={busy}
+            title={mr}
+            onClick={() =>
+              void act(() => taskAgentsBackend.openMergeRequest(session.taskId))
+            }
+          >
+            Open merge request
+          </button>
+        )}
+        {session.state === "review" && localWorktree && (
+          <button
+            disabled={busy}
+            onClick={() => void act(() => windowBackend.open(localWorktree))}
+          >
+            Open in IDE
+          </button>
+        )}
+        {session.state === "publish_failed" && (
+          <button
+            disabled={busy}
+            onClick={() =>
+              void act(() => taskAgentsBackend.retryPublish(session.taskId))
+            }
+          >
+            Retry publish
+          </button>
+        )}
+        {["starting", "running", "needs_input", "needs_approval"].includes(
+          session.state,
+        ) && (
+          <button
+            disabled={busy}
+            onClick={() =>
+              void act(() => taskAgentsBackend.stop(session.taskId))
+            }
+          >
+            Stop agent
+          </button>
+        )}
+        {session.state === "review" && (
+          <button
+            disabled={busy}
+            onClick={() =>
+              void act(() => taskAgentsBackend.finish(session.taskId))
+            }
+          >
+            Finish agent
+          </button>
+        )}
+      </header>
+      <div className="task-agent-messages">
+        {session.messages.map((message) => (
+          <p key={message.id} className={`role-${message.role}`}>
+            <strong>{message.role}</strong> {message.text}
+          </p>
+        ))}
+      </div>
+      {session.approvals
+        .filter((approval) => approval.decision === "pending")
+        .map((approval) => (
+          <div className="task-agent-approval" key={approval.id}>
+            <span>{approval.description}</span>
+            <button
+              disabled={busy}
+              onClick={() =>
+                void act(() =>
+                  taskAgentsBackend.resolveApproval(
+                    session.taskId,
+                    approval.id,
+                    false,
+                  ),
+                )
+              }
+            >
+              Deny
+            </button>
+            <button
+              disabled={busy}
+              onClick={() =>
+                void act(() =>
+                  taskAgentsBackend.resolveApproval(
+                    session.taskId,
+                    approval.id,
+                    true,
+                  ),
+                )
+              }
+            >
+              Allow once
+            </button>
+          </div>
+        ))}
+      {(session.questions ?? [])
+        .filter((question) => !question.answer)
+        .map((question) => (
+          <form
+            key={question.id}
+            onSubmit={(event) => {
+              event.preventDefault();
+              void act(() =>
+                taskAgentsBackend.answerInput(
+                  session.taskId,
+                  question.id,
+                  text,
+                ),
+              );
+            }}
+          >
+            <label>
+              <span>{question.prompt}</span>
+              <textarea
+                aria-label="Answer agent question"
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+              />
+            </label>
+            <button disabled={busy || !text.trim()}>Answer</button>
+          </form>
+        ))}
+      {session.state === "review" && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void act(() => taskAgentsBackend.followUp(session.taskId, text));
+          }}
+        >
+          <textarea
+            aria-label="Follow-up instruction"
+            placeholder="Request a correction or another change"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+          />
+          <button disabled={busy || !text.trim()}>Send follow-up</button>
+        </form>
+      )}
+      {session.publishError && (
+        <p className="tasks-error">{session.publishError}</p>
+      )}
+      {error && (
+        <p className="tasks-error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function StartWorkDialog({
+  task,
+  onClose,
+}: {
+  task: Task;
+  onClose: () => void;
+}) {
   const [mode, setMode] = useState<"local" | "remote">("local");
   const [provider, setProvider] = useState<AgentProvider>("codex");
   const [repository, setRepository] = useState("");
   const [baseRef, setBaseRef] = useState("main");
   const [branch, setBranch] = useState(
-    `mozaik/${task.title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "")
-      .slice(0, 48) || task.id.slice(0, 8)}`,
+    `mozaik/${
+      task.title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "")
+        .slice(0, 48) || task.id.slice(0, 8)
+    }`,
   );
   const [existingBranch, setExistingBranch] = useState(false);
+  const [gitlab, setGitlab] = useState<GitLabSettings | null>(null);
+  const [gitlabOrigin, setGitlabOrigin] = useState("https://gitlab.com");
+  const [gitlabToken, setGitlabToken] = useState("");
+  const [cloneProtocol, setCloneProtocol] = useState<CloneProtocol>("ssh");
+  const [projectSearch, setProjectSearch] = useState("");
+  const [projects, setProjects] = useState<GitLabProject[]>([]);
+  const [projectId, setProjectId] = useState(0);
+  const [targetBranch, setTargetBranch] = useState("main");
+  const [sourceBranch, setSourceBranch] = useState(branch);
   const [prompt, setPrompt] = useState(
     `${task.title}\n\n${task.descriptionMarkdown}`.trim(),
   );
+  const [jiraTransitions, setJiraTransitions] = useState<JiraTransition[]>([]);
+  const [jiraTransition, setJiraTransition] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  async function start() {
-    if (mode === "remote") {
-      setError("Configure a GitLab connection in Tasks settings first.");
-      return;
-    }
+  useEffect(() => {
+    if (mode !== "remote") return;
+    void taskGitlabBackend
+      .settings()
+      .then((settings) => {
+        setGitlab(settings);
+        if (settings.origin) setGitlabOrigin(settings.origin);
+        setCloneProtocol(settings.cloneProtocol);
+      })
+      .catch((failure) => setError(String(failure).replace(/^Error: /, "")));
+  }, [mode]);
+  useEffect(() => {
+    if (!task.jira) return;
+    void taskJiraBackend
+      .transitions(task.jira.key)
+      .then((items) => {
+        setJiraTransitions(items);
+        const preferred = items.find(
+          (item) =>
+            item.category === "indeterminate" ||
+            /in progress|start progress/i.test(item.name),
+        );
+        setJiraTransition(preferred?.id ?? "");
+      })
+      .catch((failure) => setError(String(failure).replace(/^Error: /, "")));
+  }, [task.jira]);
+  async function connectGitlab() {
     setBusy(true);
     setError(null);
     try {
-      await taskAgentsBackend.startLocal({
-        taskId: task.id,
-        provider,
-        repository,
-        baseRef,
-        branch,
-        existingBranch,
-        prompt,
-      });
+      setGitlab(
+        await taskGitlabBackend.connect(
+          gitlabOrigin,
+          gitlabToken,
+          cloneProtocol,
+        ),
+      );
+      setGitlabToken("");
+    } catch (failure) {
+      setError(String(failure).replace(/^Error: /, ""));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function searchProjects() {
+    setBusy(true);
+    setError(null);
+    try {
+      const found = await taskGitlabBackend.projects(projectSearch);
+      setProjects(found);
+      if (found[0]) {
+        setProjectId(found[0].id);
+        setTargetBranch(found[0].defaultBranch ?? "main");
+      }
+    } catch (failure) {
+      setError(String(failure).replace(/^Error: /, ""));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function start() {
+    setBusy(true);
+    setError(null);
+    try {
+      if (mode === "local")
+        await taskAgentsBackend.startLocal({
+          taskId: task.id,
+          provider,
+          repository,
+          baseRef,
+          branch,
+          existingBranch,
+          prompt,
+        });
+      else
+        await taskAgentsBackend.startRemote({
+          taskId: task.id,
+          provider,
+          projectId,
+          targetBranch,
+          sourceBranch,
+          prompt,
+        });
+      if (task.jira && jiraTransition) {
+        await taskJiraBackend.transition(task.jira.key, jiraTransition);
+      }
       onClose();
     } catch (failure) {
       setError(String(failure).replace(/^Error: /, ""));
@@ -910,14 +1316,22 @@ function StartWorkDialog({ task, onClose }: { task: Task; onClose: () => void })
       <div className="task-start-form">
         <label>
           <span>Workspace</span>
-          <select value={mode} onChange={(event) => setMode(event.target.value as typeof mode)}>
+          <select
+            value={mode}
+            onChange={(event) => setMode(event.target.value as typeof mode)}
+          >
             <option value="local">Local Repository</option>
             <option value="remote">Remote Repository</option>
           </select>
         </label>
         <label>
           <span>Agent</span>
-          <select value={provider} onChange={(event) => setProvider(event.target.value as AgentProvider)}>
+          <select
+            value={provider}
+            onChange={(event) =>
+              setProvider(event.target.value as AgentProvider)
+            }
+          >
             <option value="codex">Codex</option>
             <option value="claude">Claude</option>
             <option value="opencode">OpenCode</option>
@@ -928,27 +1342,189 @@ function StartWorkDialog({ task, onClose }: { task: Task; onClose: () => void })
             <label>
               <span>Repository</span>
               <span className="task-path-picker">
-                <input readOnly value={repository} placeholder="Choose a Git repository" />
+                <input
+                  readOnly
+                  value={repository}
+                  placeholder="Choose a Git repository"
+                />
                 <button
                   type="button"
-                  onClick={() => void fileBackend.chooseFolder().then((path) => path && setRepository(path))}
+                  onClick={() =>
+                    void fileBackend
+                      .chooseFolder()
+                      .then((path) => path && setRepository(path))
+                  }
                 >
                   Choose…
                 </button>
               </span>
             </label>
-            <label><span>Base ref</span><input value={baseRef} onChange={(event) => setBaseRef(event.target.value)} /></label>
-            <label><span>Branch</span><input value={branch} onChange={(event) => setBranch(event.target.value)} /></label>
-            <label className="task-start-check"><input type="checkbox" checked={existingBranch} onChange={(event) => setExistingBranch(event.target.checked)} /> Use an existing branch</label>
+            <label>
+              <span>Base ref</span>
+              <input
+                value={baseRef}
+                onChange={(event) => setBaseRef(event.target.value)}
+              />
+            </label>
+            <label>
+              <span>Branch</span>
+              <input
+                value={branch}
+                onChange={(event) => setBranch(event.target.value)}
+              />
+            </label>
+            <label className="task-start-check">
+              <input
+                type="checkbox"
+                checked={existingBranch}
+                onChange={(event) => setExistingBranch(event.target.checked)}
+              />{" "}
+              Use an existing branch
+            </label>
           </>
         )}
-        <label><span>Agent prompt</span><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} /></label>
-        {mode === "remote" && <p className="muted">Successful turns will be committed and pushed automatically, then update one merge request.</p>}
-        {error && <p className="tasks-error" role="alert">{error}</p>}
+        {mode === "remote" &&
+          gitlab &&
+          (!gitlab.origin || !gitlab.hasToken) && (
+            <fieldset className="task-remote-settings">
+              <legend>GitLab connection</legend>
+              <label>
+                <span>Origin URL</span>
+                <input
+                  value={gitlabOrigin}
+                  onChange={(event) => setGitlabOrigin(event.target.value)}
+                />
+              </label>
+              <label>
+                <span>Personal access token</span>
+                <input
+                  type="password"
+                  value={gitlabToken}
+                  onChange={(event) => setGitlabToken(event.target.value)}
+                />
+              </label>
+              <label>
+                <span>Clone protocol</span>
+                <select
+                  value={cloneProtocol}
+                  onChange={(event) =>
+                    setCloneProtocol(event.target.value as CloneProtocol)
+                  }
+                >
+                  <option value="ssh">SSH</option>
+                  <option value="https">HTTPS</option>
+                </select>
+              </label>
+              <button
+                type="button"
+                disabled={busy || !gitlabToken}
+                onClick={() => void connectGitlab()}
+              >
+                Connect
+              </button>
+            </fieldset>
+          )}
+        {mode === "remote" && gitlab?.origin && gitlab.hasToken && (
+          <>
+            <label>
+              <span>GitLab project</span>
+              <span className="task-path-picker">
+                <input
+                  value={projectSearch}
+                  placeholder="Search membership projects"
+                  onChange={(event) => setProjectSearch(event.target.value)}
+                />
+                <button type="button" onClick={() => void searchProjects()}>
+                  Search
+                </button>
+              </span>
+            </label>
+            {projects.length > 0 && (
+              <label>
+                <span>Repository</span>
+                <select
+                  value={projectId}
+                  onChange={(event) => {
+                    const id = Number(event.target.value);
+                    setProjectId(id);
+                    const selected = projects.find((item) => item.id === id);
+                    if (selected?.defaultBranch)
+                      setTargetBranch(selected.defaultBranch);
+                  }}
+                >
+                  {projects.map((project) => (
+                    <option key={project.id} value={project.id}>
+                      {project.pathWithNamespace}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label>
+              <span>Target branch</span>
+              <input
+                value={targetBranch}
+                onChange={(event) => setTargetBranch(event.target.value)}
+              />
+            </label>
+            <label>
+              <span>Source branch</span>
+              <input
+                value={sourceBranch}
+                onChange={(event) => setSourceBranch(event.target.value)}
+              />
+            </label>
+          </>
+        )}
+        <label>
+          <span>Agent prompt</span>
+          <textarea
+            value={prompt}
+            onChange={(event) => setPrompt(event.target.value)}
+          />
+        </label>
+        {task.jira && jiraTransitions.length > 0 && (
+          <label>
+            <span>JIRA transition on Start</span>
+            <select
+              value={jiraTransition}
+              onChange={(event) => setJiraTransition(event.target.value)}
+            >
+              <option value="">Do not transition</option>
+              {jiraTransitions.map((transition) => (
+                <option key={transition.id} value={transition.id}>
+                  {transition.name} → {transition.toStatus}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {mode === "remote" && (
+          <p className="muted">
+            Successful turns will be committed and pushed automatically, then
+            update one merge request.
+          </p>
+        )}
+        {error && (
+          <p className="tasks-error" role="alert">
+            {error}
+          </p>
+        )}
       </div>
       <div className="dialog-actions">
-        <button data-autofocus disabled={busy} onClick={onClose}>Cancel</button>
-        <button disabled={busy || !prompt.trim() || (mode === "local" && !repository)} onClick={() => void start()}>{busy ? "Starting…" : "Start"}</button>
+        <button data-autofocus disabled={busy} onClick={onClose}>
+          Cancel
+        </button>
+        <button
+          disabled={
+            busy ||
+            !prompt.trim() ||
+            (mode === "local" ? !repository : !projectId)
+          }
+          onClick={() => void start()}
+        >
+          {busy ? "Starting…" : "Start"}
+        </button>
       </div>
     </Dialog>
   );

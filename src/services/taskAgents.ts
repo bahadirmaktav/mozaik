@@ -51,6 +51,8 @@ export interface AgentApproval {
   decision: "pending" | "allowed" | "denied";
   createdAt: string;
   resolvedAt: string | null;
+  providerRequestId?: unknown;
+  providerMethod?: string;
 }
 
 export interface AgentSession {
@@ -63,8 +65,18 @@ export interface AgentSession {
   workspace: AgentWorkspace;
   messages: AgentMessage[];
   approvals: AgentApproval[];
+  questions?: Array<{
+    id: string;
+    prompt: string;
+    questionId: string | null;
+    providerRequestId: unknown | null;
+    answer: string | null;
+    createdAt: string;
+    answeredAt: string | null;
+  }>;
   resultSummary: string | null;
   publishError: string | null;
+  cleanupRequired?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -78,6 +90,20 @@ export interface StartLocalRequest {
   existingBranch: boolean;
   prompt: string;
 }
+export interface StartRemoteRequest {
+  taskId: string;
+  provider: AgentProvider;
+  projectId: number;
+  targetBranch: string;
+  sourceBranch: string;
+  prompt: string;
+}
+export interface AgentCompletionResult {
+  completed: boolean;
+  cleanupRequired: boolean;
+  workspaceRemoved: boolean;
+  warning: string | null;
+}
 
 export const taskAgentsBackend = {
   sessions: () => native<AgentSession[]>("task_agent_sessions"),
@@ -85,8 +111,34 @@ export const taskAgentsBackend = {
     native<AgentSession | null>("task_agent_session", { taskId }),
   startLocal: (request: StartLocalRequest) =>
     native<AgentSession>("task_agent_start_local", { request }),
+  startRemote: (request: StartRemoteRequest) =>
+    native<AgentSession>("task_agent_start_remote", { request }),
   active: () => native<boolean>("task_agents_active"),
+  openMergeRequest: (taskId: string) =>
+    native<void>("task_agent_open_merge_request", { taskId }),
+  stopAll: () => native<void>("task_agents_stop_all"),
   followUp: (taskId: string, text: string) =>
     native<AgentSession>("task_agent_follow_up", { taskId, text }),
   stop: (taskId: string) => native<AgentSession>("task_agent_stop", { taskId }),
+  finish: (taskId: string) =>
+    native<AgentSession>("task_agent_finish", { taskId }),
+  complete: (taskId: string, forceUnmerged = false) =>
+    native<AgentCompletionResult>("task_agent_complete", {
+      taskId,
+      forceUnmerged,
+    }),
+  retryPublish: (taskId: string) =>
+    native<AgentSession>("task_agent_retry_publish", { taskId }),
+  resolveApproval: (taskId: string, approvalId: string, allow: boolean) =>
+    native<AgentSession>("task_agent_resolve_approval", {
+      taskId,
+      approvalId,
+      allow,
+    }),
+  answerInput: (taskId: string, questionId: string, answer: string) =>
+    native<AgentSession>("task_agent_answer_input", {
+      taskId,
+      questionId,
+      answer,
+    }),
 };

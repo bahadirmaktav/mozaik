@@ -43,6 +43,19 @@ pub struct List {
 }
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
+pub struct JiraIssue {
+    pub origin: String,
+    pub key: String,
+    pub project_key: String,
+    pub project_name: String,
+    pub issue_type: String,
+    pub priority: Option<String>,
+    #[serde(default)]
+    pub labels: Vec<String>,
+    pub url: String,
+}
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct Task {
     pub id: String,
     pub list_id: String,
@@ -55,6 +68,8 @@ pub struct Task {
     pub order_key: u64,
     pub created_at: String,
     pub updated_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jira: Option<JiraIssue>,
 }
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -241,8 +256,27 @@ impl Document {
             order_key: self.next_key(status),
             created_at: now.clone(),
             updated_at: now,
+            jira: None,
         });
         Ok(id)
+    }
+
+    pub(crate) fn import_jira(&mut self, issues: Vec<(JiraIssue, String)>) -> Result<(), String> {
+        for (jira, summary) in issues {
+            if let Some(task) = self.tasks.iter_mut().find(|task| {
+                task.jira
+                    .as_ref()
+                    .is_some_and(|issue| issue.key == jira.key)
+            }) {
+                task.title = check_title(&summary)?;
+                task.jira = Some(jira);
+                task.updated_at = now();
+                continue;
+            }
+            let id = self.create_task(INBOX, Status::Todo, &summary)?;
+            self.task(&id)?.jira = Some(jira);
+        }
+        Ok(())
     }
     pub fn update_task(&mut self, id: &str, patch: TaskPatch) -> Result<(), String> {
         if let Some(list) = &patch.list_id {
@@ -334,6 +368,17 @@ impl Document {
         let task = self.task(id)?;
         if task.status != Status::InProgress {
             task.status = Status::InProgress;
+            task.order_key = key;
+            task.updated_at = now();
+        }
+        Ok(())
+    }
+
+    pub(crate) fn complete_agent_work(&mut self, id: &str) -> Result<(), String> {
+        let key = self.next_key(Status::Done);
+        let task = self.task(id)?;
+        if task.status != Status::Done {
+            task.status = Status::Done;
             task.order_key = key;
             task.updated_at = now();
         }

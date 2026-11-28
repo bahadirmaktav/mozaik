@@ -37,7 +37,7 @@ ignore = "0.4"
 regex = "1"
 # SonarQube requests only (`sonar.rs`): the OS's TLS and certificate store (SChannel on
 # Windows, OpenSSL on Linux), so a company CA the system trusts works; the system proxy too.
-reqwest = { version = "0.13", default-features = false, features = ["native-tls", "system-proxy"] }
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "system-proxy", "json", "blocking"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

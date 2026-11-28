@@ -1378,8 +1378,81 @@ button.danger:hover {
   align-items: center;
   gap: 6px;
 }
+.task-remote-settings {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  border: 1px solid var(--border);
+}
+.task-remote-settings label {
+  display: grid;
+  gap: 4px;
+}
+.task-agent-work {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+.task-agent-work > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.task-agent-work > header > button {
+  margin-left: auto;
+}
+.task-agent-messages {
+  max-height: 180px;
+  overflow: auto;
+}
+.task-agent-messages p {
+  margin: 4px 0;
+  white-space: pre-wrap;
+}
+.task-agent-work form {
+  display: flex;
+  align-items: end;
+  gap: 6px;
+}
+.task-agent-work form textarea {
+  flex: 1;
+  min-height: 54px;
+  resize: vertical;
+}
+.task-agent-approval {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--warning);
+  border-radius: 4px;
+}
+.task-agent-approval > span {
+  flex: 1;
+}
 .task-priority.priority-low {
   --priority-color: var(--success);
+}
+.task-jira {
+  color: var(--accent);
+  font-size: 0.78em;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.task-jira-detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.task-jira-detail > span,
+.task-jira-detail > strong {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 8px;
 }
 .tasks-quick-add {
   display: flex;
@@ -5514,6 +5587,21 @@ button.debug-row:hover,
   flex: 1;
   min-width: 0;
   font-family: var(--mono);
+}
+.task-integration-settings {
+  display: grid;
+  gap: 10px;
+}
+.task-integration-settings fieldset {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(150px, 1fr) auto auto;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px;
+}
+.task-integration-settings legend {
+  padding: 0 5px;
 }
 /* The latest clang-tidy run in the IDE status bar. */
 .ide-status-analysis {

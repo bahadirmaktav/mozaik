@@ -29,6 +29,7 @@ import {
   ServerProgram,
   TodoTags,
 } from "../plugins/ide/IdeSettings";
+import { TaskIntegrationSettings } from "../plugins/tasks/IntegrationSettings";
 import {
   loadSettings,
   saveCMakeSettings,
@@ -1599,6 +1600,16 @@ export function Settings({
         ...d,
         preferences: { ...d.preferences, pinsPlacement: "menu" },
       }),
+    },
+    {
+      tab: "tasks",
+      section: "Integrations",
+      label: "GitLab and JIRA",
+      description:
+        "Connections apply immediately. Tokens are stored separately in the operating system credential store.",
+      keywords: "gitlab jira server data center token board remote repository",
+      control: <TaskIntegrationSettings />,
+      wide: true,
     },
     {
       tab: "tasks",

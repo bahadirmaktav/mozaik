@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import {
+  getAllWebviewWindows,
+  getCurrentWebviewWindow,
+} from "@tauri-apps/api/webviewWindow";
 import { listen } from "@tauri-apps/api/event";
 import {
   allPanels,
@@ -75,6 +78,7 @@ import {
   type BoundFile,
 } from "./plugins/shared/boundFiles";
 import { drawingsBackend } from "./services/drawings";
+import { taskAgentsBackend } from "./services/taskAgents";
 import type { PluginDefinition } from "./plugins/contract";
 import {
   allDocuments,
@@ -2693,7 +2697,22 @@ export default function App() {
           const ids = allPanels(state.current).flatMap((p) =>
             p.tabs.map((t) => t.id),
           );
+          // Task agents belong to the application: only the last window's close ends them,
+          // and only after the user chose so (docs/decisions/036-tasks-agent-board.md).
+          const agents =
+            (await getAllWebviewWindows()).length <= 1 &&
+            (await taskAgentsBackend.active());
+          if (
+            agents &&
+            (await ask(
+              "Coding agents are running",
+              "Task agents are still working. Closing Mozaik stops them.",
+              ["Back to Work", "Stop Agents and Exit"],
+            )) !== "Stop Agents and Exit"
+          )
+            return;
           if (await confirmClose(ids)) {
+            if (agents) await taskAgentsBackend.stopAll();
             await snapshotQueue.current;
             await native("clear_snapshots");
             // Drawings of the last window are reopened by the next session.
