@@ -1452,9 +1452,8 @@ function StartWorkForm({
   const [remoteBranches, setRemoteBranches] = useState<string[] | null>(null);
   const [targetBranch, setTargetBranch] = useState("");
   const [sourceBranch, setSourceBranch] = useState(defaultBranch);
-  const [prompt, setPrompt] = useState(
-    `${task.title}\n\n${task.descriptionMarkdown}`.trim(),
-  );
+  /** The agent is given the task itself: its title and description, as saved. */
+  const prompt = `${task.title}\n\n${task.descriptionMarkdown}`.trim();
   const [jiraTransitions, setJiraTransitions] = useState<JiraTransition[]>([]);
   const [jiraTransition, setJiraTransition] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1848,13 +1847,6 @@ function StartWorkForm({
           </label>
         </>
       )}
-      <label>
-        <span>Agent prompt</span>
-        <textarea
-          value={prompt}
-          onChange={(event) => setPrompt(event.target.value)}
-        />
-      </label>
       {task.jira && jiraTransitions.length > 0 && (
         <label>
           <span>JIRA transition on Start</span>

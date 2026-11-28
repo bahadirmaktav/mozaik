@@ -37,7 +37,8 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   (`/api/session`, `/api/event`, permission replies). The installed CLIs' own logins are used;
   Mozaik keeps no provider key. Different tasks run in parallel, each in its own folder.
 - **Start work** folds open in the task's detail panel (no dialog) and asks for the workspace
-  mode, provider, model, effort and prompt. Model and Effort sit beside Agent; Default keeps
+  mode, provider, model and effort; the prompt is the task's title and description, with no
+  separate field. Model and Effort sit beside Agent; Default keeps
   the provider's own choice. Codex's models and their effort levels come from its app-server's
   `model/list` (asked once per session when the form shows Codex; the server is then ended, a
   watchdog ends it after 20 s), Claude's are its aliases (`fable`, `opus`, `sonnet`, `haiku`)
@@ -89,8 +90,8 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   system's Git credential helper or SSH agent.
 - Start asks for no connection: it lists the projects of the settings' group and its subgroups
   (`/groups/{group}/projects`, unarchived, paged) and, without a group, points to Settings. It
-  offers the chosen project's branches with its default as target, proposes a source branch (checked with `git check-ref-format`), shows the
-  prompt, and says that successful turns commit and push. Start is refused without Git
+  offers the chosen project's branches with its default as target, proposes a source branch (checked with `git check-ref-format`)
+  and says that successful turns commit and push. Start is refused without Git
   `user.name`/`user.email`; Mozaik never changes Git config.
 - The project is cloned into a task folder in the app cache (`task-repositories/<task id>`). A
   failed clone or start leaves the task in Todo and removes the partial clone.
