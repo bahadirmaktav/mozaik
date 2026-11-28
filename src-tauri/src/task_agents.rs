@@ -453,6 +453,19 @@ impl Sessions {
         check_ref(base_ref, "base ref")?;
         check_ref(branch, "branch")?;
         git(&repository, ["check-ref-format", "--branch", branch])?;
+        // Each successful turn is committed in the worktree, under the user's own identity.
+        let configured = |key: &str| {
+            git(&repository, ["config", key])
+                .ok()
+                .and_then(|output| text(&output).ok())
+                .is_some_and(|value| !value.is_empty())
+        };
+        if !configured("user.name") || !configured("user.email") {
+            return Err(
+                "Local work requires Git user.name and user.email; Mozaik does not change them"
+                    .into(),
+            );
+        }
         let commit = format!("{base_ref}^{{commit}}");
         git(
             &repository,
@@ -504,8 +517,8 @@ impl Sessions {
     }
 
     /// Removes a clean managed worktree. `false` means user data is present and was preserved.
-    pub fn cleanup_local_workspace(&self, workspace: &LocalWorkspace) -> Result<bool, String> {
-        let repository = PathBuf::from(&workspace.repository);
+    /// The worktree of a local task, refused unless it is one of Mozaik's own.
+    fn managed_worktree(&self, workspace: &LocalWorkspace) -> Result<PathBuf, String> {
         let worktree = PathBuf::from(&workspace.worktree);
         let root = self.directory.join("worktrees");
         let expected = root.join(
@@ -514,8 +527,38 @@ impl Sessions {
                 .ok_or("Invalid managed worktree path")?,
         );
         if worktree != expected || !worktree.starts_with(&root) {
-            return Err("Refusing to remove a worktree outside Mozaik's task directory".into());
+            return Err("Refusing to use a worktree outside Mozaik's task directory".into());
         }
+        Ok(worktree)
+    }
+
+    /// Commits a successful turn's changes once to the task branch in its worktree (never an
+    /// empty commit, never a push) and returns the new commit's short id.
+    pub fn commit_local_turn(
+        &self,
+        workspace: &LocalWorkspace,
+        title: &str,
+    ) -> Result<Option<String>, String> {
+        let worktree = self.managed_worktree(workspace)?;
+        let status = git(
+            &worktree,
+            ["status", "--porcelain=v1", "--untracked-files=all"],
+        )?;
+        if status.stdout.is_empty() {
+            return Ok(None);
+        }
+        git(&worktree, ["add", "--all"])?;
+        let message = format!("{}: agent changes", title.trim());
+        git(&worktree, ["commit", "-m", &message])?;
+        Ok(Some(text(&git(
+            &worktree,
+            ["rev-parse", "--short", "HEAD"],
+        )?)?))
+    }
+
+    pub fn cleanup_local_workspace(&self, workspace: &LocalWorkspace) -> Result<bool, String> {
+        let repository = PathBuf::from(&workspace.repository);
+        let worktree = self.managed_worktree(workspace)?;
         let status = git(
             &worktree,
             ["status", "--porcelain=v1", "--untracked-files=all"],
@@ -770,21 +813,15 @@ refs/remotes/origin
         let repository_dir = tempfile::tempdir().unwrap();
         let repository = repository_dir.path().canonicalize().unwrap();
         git(&repository, ["init", "-b", "main"]).unwrap();
-        fs::write(repository.join("kept.txt"), "committed\n").unwrap();
-        git(&repository, ["add", "kept.txt"]).unwrap();
+        git(&repository, ["config", "user.name", "Mozaik Test"]).unwrap();
         git(
             &repository,
-            [
-                "-c",
-                "user.name=Mozaik Test",
-                "-c",
-                "user.email=mozaik@example.invalid",
-                "commit",
-                "-m",
-                "initial",
-            ],
+            ["config", "user.email", "mozaik@example.invalid"],
         )
         .unwrap();
+        fs::write(repository.join("kept.txt"), "committed\n").unwrap();
+        git(&repository, ["add", "kept.txt"]).unwrap();
+        git(&repository, ["commit", "-m", "initial"]).unwrap();
         fs::write(repository.join("kept.txt"), "dirty main checkout\n").unwrap();
 
         let data = tempfile::tempdir().unwrap();
@@ -822,5 +859,70 @@ refs/remotes/origin
             )
             .is_ok()
         );
+    }
+
+    #[test]
+    fn a_local_turn_is_committed_to_the_task_branch_the_main_checkout_sees() {
+        let repository_dir = tempfile::tempdir().unwrap();
+        let repository = repository_dir.path().canonicalize().unwrap();
+        git(&repository, ["init", "-b", "main"]).unwrap();
+        fs::write(repository.join("kept.txt"), "committed\n").unwrap();
+        git(&repository, ["add", "kept.txt"]).unwrap();
+        git(
+            &repository,
+            [
+                "-c",
+                "user.name=Mozaik Test",
+                "-c",
+                "user.email=mozaik@example.invalid",
+                "commit",
+                "-m",
+                "initial",
+            ],
+        )
+        .unwrap();
+
+        let data = tempfile::tempdir().unwrap();
+        let sessions = Sessions::new(data.path().join("agents"));
+        let task = uuid::Uuid::new_v4().to_string();
+        let repository_text = repository.to_string_lossy().into_owned();
+        // Without the user's own Git identity Start is refused and no worktree is made. A global
+        // identity of the machine running the test would satisfy it, so only check when unset.
+        if git(&repository, ["config", "user.email"]).is_err() {
+            assert!(
+                sessions
+                    .prepare_local_workspace(&task, &repository_text, "main", "task/x", false)
+                    .unwrap_err()
+                    .contains("user.email")
+            );
+            assert!(!sessions.worktree_path(&task).unwrap().exists());
+        }
+        git(&repository, ["config", "user.name", "Mozaik Test"]).unwrap();
+        git(
+            &repository,
+            ["config", "user.email", "mozaik@example.invalid"],
+        )
+        .unwrap();
+        let workspace = sessions
+            .prepare_local_workspace(&task, &repository_text, "main", "task/x", false)
+            .unwrap();
+        assert_eq!(sessions.commit_local_turn(&workspace, "Fix").unwrap(), None);
+
+        fs::write(Path::new(&workspace.worktree).join("new.txt"), "work\n").unwrap();
+        let sha = sessions
+            .commit_local_turn(&workspace, " Add a file ")
+            .unwrap()
+            .unwrap();
+        let log =
+            text(&git(&repository, ["log", "-1", "--format=%h %s", "task/x"]).unwrap()).unwrap();
+        assert_eq!(log, format!("{sha} Add a file: agent changes"));
+        assert_eq!(
+            fs::read_to_string(repository.join("kept.txt")).unwrap(),
+            "committed\n"
+        );
+        assert!(!repository.join("new.txt").exists());
+        assert_eq!(sessions.commit_local_turn(&workspace, "Fix").unwrap(), None);
+        assert!(sessions.cleanup_local_workspace(&workspace).unwrap());
+        assert!(git(&repository, ["show-ref", "--verify", "refs/heads/task/x"]).is_ok());
     }
 }

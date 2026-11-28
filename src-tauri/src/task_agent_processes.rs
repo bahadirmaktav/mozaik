@@ -690,16 +690,16 @@ fn complete_turn(app: &tauri::AppHandle, task_id: &str, ok: bool, summary: Strin
     let Some(current) = app.state::<Sessions>().load(task_id).ok().flatten() else {
         return;
     };
+    let task = app
+        .state::<Tasks>()
+        .snapshot()
+        .ok()
+        .and_then(|document| document.tasks.into_iter().find(|task| task.id == task_id));
+    let title = task
+        .as_ref()
+        .map(|task| task.title.clone())
+        .unwrap_or_else(|| format!("Task {}", &task_id[..8.min(task_id.len())]));
     if let Workspace::Remote(mut workspace) = current.workspace.clone() {
-        let task = app
-            .state::<Tasks>()
-            .snapshot()
-            .ok()
-            .and_then(|document| document.tasks.into_iter().find(|task| task.id == task_id));
-        let title = task
-            .as_ref()
-            .map(|task| task.title.clone())
-            .unwrap_or_else(|| format!("Task {}", &task_id[..8.min(task_id.len())]));
         let description = if let Some(jira) = task.as_ref().and_then(|task| task.jira.as_ref()) {
             format!("JIRA: [{}]({})\n\n{}", jira.key, jira.url, summary)
         } else {
@@ -732,11 +732,21 @@ fn complete_turn(app: &tauri::AppHandle, task_id: &str, ok: bool, summary: Strin
                 }
             }
         });
-    } else {
+    } else if let Workspace::Local(workspace) = current.workspace.clone() {
+        // A failed commit keeps the changes in the worktree; Done then keeps it too.
+        let note = match app
+            .state::<Sessions>()
+            .commit_local_turn(&workspace, &title)
+        {
+            Ok(Some(sha)) => format!("Committed {sha} to {}.", workspace.branch),
+            Ok(None) => "The agent completed without uncommitted changes.".into(),
+            Err(error) => format!("Commit failed: {error}. The changes are kept in the worktree."),
+        };
         let _ = update(app, task_id, |session| {
             if !summary.trim().is_empty() {
                 session.result_summary = Some(summary);
             }
+            session.add_message(MessageRole::System, note)?;
             session.transition(AgentState::Review)
         });
     }

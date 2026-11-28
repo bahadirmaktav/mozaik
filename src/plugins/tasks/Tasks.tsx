@@ -1860,10 +1860,15 @@ function StartWorkForm({
           </select>
         </label>
       )}
-      {mode === "remote" && (
+      {mode === "remote" ? (
         <p className="muted">
           Successful turns will be committed and pushed automatically, then
           update one merge request.
+        </p>
+      ) : (
+        <p className="muted">
+          Successful turns will be committed to the task branch; merging it is
+          up to you.
         </p>
       )}
       {error && (
