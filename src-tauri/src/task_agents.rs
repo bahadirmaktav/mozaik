@@ -2,7 +2,12 @@
 //! this one lifecycle; workflow status remains in `tasks.json` and is deliberately separate.
 use crate::files::atomic_write;
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf, sync::Mutex};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+    sync::Mutex,
+};
 
 const SESSION_SCHEMA: u32 = 1;
 
@@ -312,6 +317,151 @@ impl Sessions {
         atomic_write(&self.file(&session.task_id)?, &bytes)
             .map_err(|error| format!("The agent session was not saved: {error}"))
     }
+
+    fn worktree_path(&self, task_id: &str) -> Result<PathBuf, String> {
+        uuid::Uuid::parse_str(task_id).map_err(|_| "Invalid task ID")?;
+        Ok(self.directory.join("worktrees").join(task_id))
+    }
+
+    /// Creates the isolated checkout used by a local task. Call this only after the user has
+    /// confirmed the final Start dialog; validation before `git worktree add` has no side effects.
+    pub fn prepare_local_workspace(
+        &self,
+        task_id: &str,
+        repository: &str,
+        base_ref: &str,
+        branch: &str,
+        existing_branch: bool,
+    ) -> Result<LocalWorkspace, String> {
+        let target = self.worktree_path(task_id)?;
+        if target.exists() {
+            return Err("That task already has a managed worktree".into());
+        }
+        let repository = PathBuf::from(repository)
+            .canonicalize()
+            .map_err(|error| format!("The repository could not be opened: {error}"))?;
+        if !repository.is_dir() {
+            return Err("The repository path is not a folder".into());
+        }
+        let top = git(&repository, ["rev-parse", "--show-toplevel"])?;
+        let top = PathBuf::from(text(&top)?)
+            .canonicalize()
+            .map_err(|error| format!("The Git repository could not be resolved: {error}"))?;
+        if top != repository {
+            return Err("Choose the root folder of the Git repository".into());
+        }
+        check_ref(base_ref, "base ref")?;
+        check_ref(branch, "branch")?;
+        git(&repository, ["check-ref-format", "--branch", branch])?;
+        let commit = format!("{base_ref}^{{commit}}");
+        git(
+            &repository,
+            ["rev-parse", "--verify", "--end-of-options", &commit],
+        )?;
+        let branch_ref = format!("refs/heads/{branch}");
+        let branch_exists = Command::new("git")
+            .current_dir(&repository)
+            .args(["show-ref", "--verify", "--quiet", &branch_ref])
+            .status()
+            .map_err(|error| format!("Git could not be started: {error}"))?
+            .success();
+        if existing_branch != branch_exists {
+            return Err(if existing_branch {
+                "The selected existing branch does not exist"
+            } else {
+                "That branch already exists; choose it as an existing branch"
+            }
+            .into());
+        }
+        let parent = target.parent().ok_or("Invalid managed worktree path")?;
+        fs::create_dir_all(parent).map_err(|error| {
+            format!("The managed worktree folder could not be created: {error}")
+        })?;
+        let target_text = target.to_string_lossy().into_owned();
+        let result = if existing_branch {
+            git(&repository, ["worktree", "add", &target_text, branch])
+        } else {
+            git(
+                &repository,
+                ["worktree", "add", "-b", branch, &target_text, base_ref],
+            )
+        };
+        if let Err(error) = result {
+            // `target` is derived from a UUID below our own app-data directory; no user path is
+            // ever removed here. Git can leave it after a partially failed add.
+            if target.exists() {
+                let _ = fs::remove_dir_all(&target);
+            }
+            let _ = git(&repository, ["worktree", "prune"]);
+            return Err(error);
+        }
+        Ok(LocalWorkspace {
+            repository: repository.to_string_lossy().into_owned(),
+            worktree: target_text,
+            base_ref: base_ref.into(),
+            branch: branch.into(),
+        })
+    }
+
+    /// Removes a clean managed worktree. `false` means user data is present and was preserved.
+    pub fn cleanup_local_workspace(&self, workspace: &LocalWorkspace) -> Result<bool, String> {
+        let repository = PathBuf::from(&workspace.repository);
+        let worktree = PathBuf::from(&workspace.worktree);
+        let root = self.directory.join("worktrees");
+        let expected = root.join(
+            worktree
+                .file_name()
+                .ok_or("Invalid managed worktree path")?,
+        );
+        if worktree != expected || !worktree.starts_with(&root) {
+            return Err("Refusing to remove a worktree outside Mozaik's task directory".into());
+        }
+        let status = git(
+            &worktree,
+            ["status", "--porcelain=v1", "--untracked-files=all"],
+        )?;
+        if !status.stdout.is_empty() {
+            return Ok(false);
+        }
+        let path = worktree.to_string_lossy().into_owned();
+        git(&repository, ["worktree", "remove", &path])?;
+        Ok(true)
+    }
+}
+
+fn check_ref(value: &str, label: &str) -> Result<(), String> {
+    if value.is_empty()
+        || value.starts_with('-')
+        || value.chars().any(char::is_control)
+        || value.chars().count() > 255
+    {
+        return Err(format!("Invalid {label}"));
+    }
+    Ok(())
+}
+
+fn git<const N: usize>(directory: &Path, args: [&str; N]) -> Result<Output, String> {
+    let output = Command::new("git")
+        .current_dir(directory)
+        .args(args)
+        .output()
+        .map_err(|error| format!("Git could not be started: {error}"))?;
+    if output.status.success() {
+        Ok(output)
+    } else {
+        let detail = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        Err(if detail.is_empty() {
+            format!("Git exited with {}", output.status)
+        } else {
+            detail
+        })
+    }
+}
+
+fn text(output: &Output) -> Result<String, String> {
+    String::from_utf8(output.stdout.clone())
+        .map(|value| value.trim().to_owned())
+        .map_err(|_| "Git returned text that is not UTF-8".into())
 }
 
 pub fn storage(app: &tauri::AppHandle) -> Result<Sessions, String> {
@@ -403,6 +553,65 @@ mod tests {
         assert_eq!(
             fs::read(directory.path().join(format!("{task}.json"))).unwrap(),
             b"{"
+        );
+    }
+
+    #[test]
+    fn local_worktree_is_isolated_and_dirty_data_blocks_cleanup() {
+        let repository_dir = tempfile::tempdir().unwrap();
+        let repository = repository_dir.path().canonicalize().unwrap();
+        git(&repository, ["init", "-b", "main"]).unwrap();
+        fs::write(repository.join("kept.txt"), "committed\n").unwrap();
+        git(&repository, ["add", "kept.txt"]).unwrap();
+        git(
+            &repository,
+            [
+                "-c",
+                "user.name=Mozaik Test",
+                "-c",
+                "user.email=mozaik@example.invalid",
+                "commit",
+                "-m",
+                "initial",
+            ],
+        )
+        .unwrap();
+        fs::write(repository.join("kept.txt"), "dirty main checkout\n").unwrap();
+
+        let data = tempfile::tempdir().unwrap();
+        let sessions = Sessions::new(data.path().join("agents"));
+        let task = uuid::Uuid::new_v4().to_string();
+        let workspace = sessions
+            .prepare_local_workspace(
+                &task,
+                &repository.to_string_lossy(),
+                "main",
+                "task/test",
+                false,
+            )
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(Path::new(&workspace.worktree).join("kept.txt"))
+                .unwrap()
+                .trim(),
+            "committed"
+        );
+        assert_eq!(
+            fs::read_to_string(repository.join("kept.txt")).unwrap(),
+            "dirty main checkout\n"
+        );
+        fs::write(Path::new(&workspace.worktree).join("new.txt"), "work\n").unwrap();
+        assert!(!sessions.cleanup_local_workspace(&workspace).unwrap());
+        assert!(Path::new(&workspace.worktree).exists());
+        fs::remove_file(Path::new(&workspace.worktree).join("new.txt")).unwrap();
+        assert!(sessions.cleanup_local_workspace(&workspace).unwrap());
+        assert!(!Path::new(&workspace.worktree).exists());
+        assert!(
+            git(
+                &repository,
+                ["show-ref", "--verify", "refs/heads/task/test"]
+            )
+            .is_ok()
         );
     }
 }
