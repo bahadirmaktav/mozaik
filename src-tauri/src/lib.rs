@@ -23,6 +23,7 @@ mod requests;
 mod search;
 mod shortcuts;
 mod sonar;
+pub mod task_agents;
 mod tasks;
 mod terminal;
 mod watching;
@@ -188,6 +189,7 @@ pub fn run() {
             app.manage(file_clipboard::FileClipboard::default());
             app.manage(pins::storage(app.handle()).map_err(std::io::Error::other)?);
             app.manage(tasks::storage(app.handle()).map_err(std::io::Error::other)?);
+            app.manage(task_agents::storage(app.handle()).map_err(std::io::Error::other)?);
             app.manage(panels::PanelOwner::default());
             app.manage(WindowStarts::default());
             app.manage(drawings::storage(app.handle()).map_err(std::io::Error::other)?);
@@ -279,6 +281,7 @@ pub fn run() {
             tasks::tasks_select_list,
             tasks::tasks_claim_panel,
             tasks::tasks_release_panel,
+            task_agents::task_agent_session,
             notes::notes_snapshot,
             notes::notes_read,
             notes::notes_write,
