@@ -767,7 +767,8 @@ Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent s
 3. Local: with uncommitted changes in the chosen clone, start a Codex, a Claude and an OpenCode
    task in parallel. Each runs in its own `task-agents/worktrees/<id>`; the main checkout,
    its branch and its changes are unchanged. Approve and deny a request, answer a question,
-   send a follow-up after Review. Open the worktree in a new IDE window. Each turn with changes
+   send a follow-up after Review. In Review, Open in IDE opens the project folder (merge the task
+   branch there) and Open Worktree the worktree, each in a new IDE window. Each turn with changes
    adds one commit to the task branch (visible with `git log <branch>` in the main checkout), a
    turn without changes none; a failing commit hook keeps the changes and says so. Without Git
    `user.name`/`user.email` Start is refused and no worktree appears.

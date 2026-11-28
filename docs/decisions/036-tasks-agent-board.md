@@ -66,7 +66,9 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   branch is preselected) and a new branch or one of its existing local branches. Mozaik adds a worktree
   under app data (`task-agents/worktrees/<task id>`) with fixed `git` argument vectors; the
   main checkout, its branch and its staged or unstaged changes are untouched. The agent works
-  only there, and the worktree can be opened in a new IDE window.
+  only there. In Review, **Open in IDE** opens the project folder in a new IDE window (the
+  branch is merged there: Git checks a branch out in one worktree only) and **Open Worktree**
+  the worktree.
 - After each successful turn, Mozaik stages all tracked and non-ignored changes in the worktree
   and commits them once to the task branch (`<title>: agent changes`, no empty commit), so the
   user reviews commits and asks for more in the same session. The worktree shares the

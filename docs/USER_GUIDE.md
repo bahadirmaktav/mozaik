@@ -146,8 +146,9 @@ panel to hand the task to a coding agent: pick the agent and, beside it, its mod
 remote one offers the projects of the GitLab group set in Workspace Settings → Tasks and their
 branches. A local task works in its own Git worktree of that repository, on the task's branch:
 each successful turn is committed there (never pushed), so the main checkout sees the branch at
-once. Review it with **Open in IDE**, send a follow-up for more changes, and merge the branch
-yourself (`git merge <branch>` in your checkout) when you like it; Done removes the worktree
+once. **Open Worktree** shows the agent's folder; send a follow-up for more changes. **Open in IDE** opens your project folder, where you
+merge the branch yourself (`git merge <branch>`) when you like it (the branch cannot be checked
+out there while its worktree exists, and the worktree cannot check out your project's branch); Done removes the worktree
 and keeps the branch. Start needs Git `user.name` and `user.email` set. Cancel folds it again without doing anything. **Delete** on a focused task and the Delete button ask first. Every
 change is saved automatically to a local `tasks.json`; the selected list survives a restart.
 Priorities are colored (High red, Medium amber, Low green); under **All Lists** each task
