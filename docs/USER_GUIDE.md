@@ -141,12 +141,16 @@ handle to reorder or change status, or use **Ctrl+Up/Down** on a focused task. A
 details in a panel that slides in from the right beside the board (close it with its ×,
 **Escape** or by clicking the card again; another card replaces it): its title, list, status, priority (Medium by default)
 and Markdown description, with explicit Edit and Preview. **Start work** folds open in the same
-panel to hand the task to a coding agent; Cancel folds it again without doing anything. **Delete** on a focused task and the Delete button ask first. Every
+panel to hand the task to a coding agent: pick the agent and, beside it, its model and effort
+(Default keeps the agent's own). A local repository offers its branches as the base ref; a
+remote one offers the projects of the GitLab group set in Workspace Settings → Tasks and their
+branches. Cancel folds it again without doing anything. **Delete** on a focused task and the Delete button ask first. Every
 change is saved automatically to a local `tasks.json`; the selected list survives a restart.
 Priorities are colored (High red, Medium amber, Low green); under **All Lists** each task
 starts with its list as a colored label (Inbox gray, other lists a fixed color each).
 
-**Import from JIRA** (with a JIRA connection in Workspace Settings → Tasks) adds the unresolved
+The toolbar's right side shows whether GitLab and JIRA are connected (a filled dot) and
+**Import Tasks from JIRA** (with a JIRA connection in Workspace Settings → Tasks), which adds the unresolved
 issues of your board that are assigned to you to the Inbox. Every task is labeled **JIRA** (with
 its issue key) or **Local**. A JIRA task's title and description come from JIRA and are
 read-only; importing again refreshes them. Its first column follows the issue's status in JIRA;

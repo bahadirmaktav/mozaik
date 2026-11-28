@@ -113,7 +113,9 @@ These invariants must remain true:
   user chose in Workspace Settings, after their profile (`docs/decisions/020-powershell-prompt.md`);
   Mozaik ships no prompt itself. A Tasks agent (`task_agent_processes.rs`, decision 036) runs
   the user's `codex app-server`, `claude` stream-json or `opencode serve` (loopback, random
-  password) in the task's own worktree or cache clone, started by the user's Start work; Git
+  password) in the task's own worktree or cache clone, started by the user's Start work (whose
+  form lists models through `codex app-server`'s `model/list` or `opencode models`, and a chosen
+  repository's branches through `git for-each-ref`); Git
   writes (worktree add/remove, clone, add, commit, push) happen only in those Mozaik-owned task
   folders, with fixed argument vectors. Do not add background command runners, shell integration,
   terminal path/Git indicators, session persistence, SSH management, custom drawing tools,

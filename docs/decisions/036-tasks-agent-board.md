@@ -15,6 +15,9 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
 - A card opens its details in a panel that slides in from the right over the board (the whole
   width of a narrow panel), not a separate page: the board stays, the open card is marked,
   another card replaces the panel after its edits saved, and ×, Escape or pressing the open card again closes it.
+- The toolbar's right side shows the GitLab and JIRA connections Workspace Settings → Tasks
+  saved (a filled dot for a connection with a token, read from local settings only: nothing
+  asks either server) and **Import Tasks from JIRA**, enabled once JIRA is connected.
 - Local tasks need no GitLab or JIRA connection.
 
 ## Agent sessions
@@ -34,7 +37,14 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   (`/api/session`, `/api/event`, permission replies). The installed CLIs' own logins are used;
   Mozaik keeps no provider key. Different tasks run in parallel, each in its own folder.
 - **Start work** folds open in the task's detail panel (no dialog) and asks for the workspace
-  mode, provider and prompt. Cancel before Start has no
+  mode, provider, model, effort and prompt. Model and Effort sit beside Agent; Default keeps
+  the provider's own choice. Codex's models and their effort levels come from its app-server's
+  `model/list` (asked once per session when the form shows Codex; the server is then ended, a
+  watchdog ends it after 20 s), Claude's are its aliases (`fable`, `opus`, `sonnet`, `haiku`)
+  with `low`–`max`, OpenCode's from `opencode models` without effort. Rust checks the names
+  (no leading `-`, a small character set) and passes them as Codex's `thread/start` `model`
+  and first `turn/start` `effort`, Claude's `--model`/`--effort` and OpenCode's
+  `OPENCODE_CONFIG_CONTENT` model. Cancel before Start has no
   side effect: no Git, clone, worktree, branch, process or service call. The task moves to
   In Progress only after the folder is ready and the provider's session started.
 - A successful turn leaves the task In Progress with **Review**; a follow-up in the same session
@@ -51,7 +61,9 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
 
 ## Local repository
 
-- The user picks a Git clone, a base ref and a new or existing branch. Mozaik adds a worktree
+- The user picks a Git clone, then a base ref from its local and remote-tracking branches
+  (`git for-each-ref refs/heads refs/remotes`, read when the folder is chosen; the checked-out
+  branch is preselected) and a new branch or one of its existing local branches. Mozaik adds a worktree
   under app data (`task-agents/worktrees/<task id>`) with fixed `git` argument vectors; the
   main checkout, its branch and its staged or unstaged changes are untouched. The agent works
   only there, and the worktree can be opened in a new IDE window.
@@ -61,14 +73,15 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
 
 ## Remote repository (GitLab)
 
-- Workspace Settings → Tasks → Integrations holds the GitLab origin (GitLab.com or self-managed) and
-  the default SSH/HTTPS clone protocol (`tasks-gitlab.json` in app config). The personal
+- Workspace Settings → Tasks → Integrations holds the GitLab origin (GitLab.com or self-managed),
+  the default SSH/HTTPS clone protocol and a group (an ID or a path) (`tasks-gitlab.json` in app config). The personal
   access token is in the OS credential store (`mozaik.tasks.gitlab`), read only by Rust, sent
   as `PRIVATE-TOKEN` to that origin only (redirects to another origin are refused) and never
   written into a clone URL, log, environment or renderer state. Clone and push use the
   system's Git credential helper or SSH agent.
-- Start searches the user's member projects (paged), offers the project's branches with its
-  default as target, proposes a source branch (checked with `git check-ref-format`), shows the
+- Start asks for no connection: it lists the projects of the settings' group and its subgroups
+  (`/groups/{group}/projects`, unarchived, paged) and, without a group, points to Settings. It
+  offers the chosen project's branches with its default as target, proposes a source branch (checked with `git check-ref-format`), shows the
   prompt, and says that successful turns commit and push. Start is refused without Git
   `user.name`/`user.email`; Mozaik never changes Git config.
 - The project is cloned into a task folder in the app cache (`task-repositories/<task id>`). A
