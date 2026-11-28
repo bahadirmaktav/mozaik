@@ -46,13 +46,15 @@ pub struct List {
 pub struct JiraIssue {
     pub origin: String,
     pub key: String,
-    pub project_key: String,
-    pub project_name: String,
-    pub issue_type: String,
-    pub priority: Option<String>,
-    #[serde(default)]
-    pub labels: Vec<String>,
     pub url: String,
+}
+/// One issue read by an import: its title and description belong to JIRA, the status only
+/// places a new task.
+pub(crate) struct ImportedIssue {
+    pub jira: JiraIssue,
+    pub summary: String,
+    pub description: String,
+    pub status: Status,
 }
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -261,26 +263,44 @@ impl Document {
         Ok(id)
     }
 
-    pub(crate) fn import_jira(&mut self, issues: Vec<(JiraIssue, String)>) -> Result<(), String> {
-        for (jira, summary) in issues {
-            if let Some(task) = self.tasks.iter_mut().find(|task| {
+    /// A JIRA task's title and description are JIRA's and refreshed here; its status, order,
+    /// list and priority are Mozaik's, so only a new issue takes JIRA's status.
+    pub(crate) fn import_jira(&mut self, issues: Vec<ImportedIssue>) -> Result<(), String> {
+        for issue in issues {
+            let title = check_title(&issue.summary)?;
+            let description = fit_description(issue.description);
+            let existing = self.tasks.iter().position(|task| {
                 task.jira
                     .as_ref()
-                    .is_some_and(|issue| issue.key == jira.key)
-            }) {
-                task.title = check_title(&summary)?;
-                task.jira = Some(jira);
-                task.updated_at = now();
+                    .is_some_and(|jira| jira.key == issue.jira.key)
+            });
+            let id = match existing {
+                Some(index) => self.tasks[index].id.clone(),
+                None => self.create_task(INBOX, issue.status, &title)?,
+            };
+            let task = self.task(&id)?;
+            if existing.is_some()
+                && task.title == title
+                && task.description_markdown == description
+                && task.jira.as_ref() == Some(&issue.jira)
+            {
                 continue;
             }
-            let id = self.create_task(INBOX, Status::Todo, &summary)?;
-            self.task(&id)?.jira = Some(jira);
+            task.title = title;
+            task.description_markdown = description;
+            task.jira = Some(issue.jira);
+            task.updated_at = now();
         }
         Ok(())
     }
     pub fn update_task(&mut self, id: &str, patch: TaskPatch) -> Result<(), String> {
         if let Some(list) = &patch.list_id {
             self.list(list)?;
+        }
+        if (patch.title.is_some() || patch.description_markdown.is_some())
+            && self.task(id)?.jira.is_some()
+        {
+            return Err("A JIRA task's title and description come from JIRA".into());
         }
         let title = patch.title.as_deref().map(check_title).transpose()?;
         if let Some(text) = &patch.description_markdown
@@ -394,6 +414,17 @@ fn check_title(title: &str) -> Result<String, String> {
         return Err(format!("Titles can have at most {MAX_TITLE} characters"));
     }
     Ok(title.into())
+}
+/// An imported description longer than a task allows is cut, and says so.
+fn fit_description(text: String) -> String {
+    const NOTE: &str = "\n\n_The description was shortened; the full text is in JIRA._";
+    if text.chars().count() <= MAX_DESCRIPTION {
+        return text;
+    }
+    let keep = MAX_DESCRIPTION - NOTE.chars().count();
+    let mut cut: String = text.chars().take(keep).collect();
+    cut.push_str(NOTE);
+    cut
 }
 /// UTC timestamp in RFC 3339 form, without a date-time dependency.
 pub(crate) fn now() -> String {
@@ -868,6 +899,113 @@ mod tests {
         #[allow(clippy::permissions_set_readonly_false)]
         permissions.set_readonly(false);
         fs::set_permissions(&file, permissions).unwrap();
+    }
+
+    fn issue(key: &str, summary: &str, description: &str, status: Status) -> ImportedIssue {
+        ImportedIssue {
+            jira: JiraIssue {
+                origin: "https://jira.example.com".into(),
+                key: key.into(),
+                url: format!("https://jira.example.com/browse/{key}"),
+            },
+            summary: summary.into(),
+            description: description.into(),
+            status,
+        }
+    }
+
+    #[test]
+    fn jira_imports_own_title_and_description_and_leave_the_rest_to_mozaik() {
+        let (_dir, tasks) = store();
+        let (document, _) = tasks
+            .update(|d| {
+                d.create_list("Work")?;
+                d.import_jira(vec![
+                    issue("MOZ-1", "First", "Body *one*", Status::InProgress),
+                    issue("MOZ-2", "Second", "", Status::Todo),
+                ])
+            })
+            .unwrap();
+        let work = document.lists[1].id.clone();
+        let first = document.tasks.iter().find(|t| t.title == "First").unwrap();
+        assert_eq!(
+            first.status,
+            Status::InProgress,
+            "first import places by JIRA"
+        );
+        assert_eq!(first.list_id, INBOX);
+        assert_eq!(first.priority, Priority::Medium);
+        assert_eq!(first.description_markdown, "Body *one*");
+        let first = first.id.clone();
+
+        let (f, w) = (first.clone(), work.clone());
+        tasks
+            .update(move |d| {
+                d.update_task(
+                    &f,
+                    TaskPatch {
+                        status: Some(Status::Todo),
+                        priority: Some(Priority::High),
+                        list_id: Some(w),
+                        ..Default::default()
+                    },
+                )
+            })
+            .unwrap();
+        for patch in [
+            TaskPatch {
+                title: Some("Mine".into()),
+                ..Default::default()
+            },
+            TaskPatch {
+                description_markdown: Some("Mine".into()),
+                ..Default::default()
+            },
+        ] {
+            let f = first.clone();
+            let error = tasks.update(move |d| d.update_task(&f, patch)).unwrap_err();
+            assert!(error.contains("come from JIRA"), "{error}");
+        }
+
+        let (document, _) = tasks
+            .update(|d| d.import_jira(vec![issue("MOZ-1", "Renamed", "New body", Status::Done)]))
+            .unwrap();
+        assert_eq!(document.tasks.len(), 2, "matched by key");
+        let first = document.tasks.iter().find(|t| t.id == first).unwrap();
+        assert_eq!(first.title, "Renamed");
+        assert_eq!(first.description_markdown, "New body");
+        assert_eq!(first.status, Status::Todo, "the column stays Mozaik's");
+        assert_eq!(first.priority, Priority::High);
+        assert_eq!(first.list_id, work);
+    }
+
+    #[test]
+    fn overlong_jira_descriptions_are_cut_with_a_note() {
+        let (_dir, tasks) = store();
+        let long = "x".repeat(MAX_DESCRIPTION + 10);
+        let (document, _) = tasks
+            .update(move |d| d.import_jira(vec![issue("MOZ-9", "Long", &long, Status::Todo)]))
+            .unwrap();
+        let text = &document.tasks[0].description_markdown;
+        assert_eq!(text.chars().count(), MAX_DESCRIPTION);
+        assert!(text.ends_with("the full text is in JIRA._"));
+    }
+
+    #[test]
+    fn old_jira_fields_are_ignored_on_load() {
+        let (dir, tasks) = store();
+        fs::write(
+            dir.path().join("tasks.json"),
+            br#"{"schemaVersion":1,"revision":1,"lists":[],
+            "tasks":[{"id":"t","listId":"inbox","title":"x","descriptionMarkdown":"","status":"todo",
+            "priority":"low","orderKey":0,"createdAt":"","updatedAt":"",
+            "jira":{"origin":"o","key":"A-1","projectKey":"A","projectName":"A","issueType":"Bug",
+            "priority":"High","labels":["l"],"url":"u"}}],
+            "preferences":{"selectedListId":"all"}}"#,
+        )
+        .unwrap();
+        let document = tasks.snapshot().unwrap();
+        assert_eq!(document.tasks[0].jira.as_ref().unwrap().key, "A-1");
     }
 
     #[test]

@@ -33,16 +33,8 @@ export interface Task {
   orderKey: number;
   createdAt: string;
   updatedAt: string;
-  jira?: {
-    origin: string;
-    key: string;
-    projectKey: string;
-    projectName: string;
-    issueType: string;
-    priority: string | null;
-    labels: string[];
-    url: string;
-  };
+  /** Set on a task imported from JIRA, which owns its title and description. */
+  jira?: { origin: string; key: string; url: string };
 }
 export interface TasksDocument {
   schemaVersion: number;

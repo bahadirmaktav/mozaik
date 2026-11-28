@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 
 // Browser runs have no native backend. This replaces the typed tasks adapter with an
 // in-memory document that follows the Rust rules, so it covers the panel, not JSON storage.
-async function installFakeBackend(page: Page, seed = false) {
+async function installFakeBackend(page: Page, seed: boolean | "jira" = false) {
   await page.evaluate(async (seed) => {
     const loaded = (path: string) =>
       performance
@@ -45,6 +45,17 @@ async function installFakeBackend(page: Page, seed = false) {
         task("Delta", "work", "in_progress", 0),
       );
     }
+    if (seed === "jira")
+      doc.tasks.push({
+        ...task("Issue", "inbox", "todo", 3),
+        title: "Imported issue",
+        descriptionMarkdown: "## Why\n\nBecause **JIRA** says so",
+        jira: {
+          origin: "https://jira.example.com",
+          key: "MOZ-7",
+          url: "https://jira.example.com/browse/MOZ-7",
+        },
+      });
     const ordered = (status: string) =>
       doc.tasks
         .filter((t) => t.status === status)
@@ -108,6 +119,11 @@ async function installFakeBackend(page: Page, seed = false) {
     b.updateTask = (id: string, patch: Task) =>
       save("updateTask", () => {
         const t = find(id);
+        if (
+          t.jira &&
+          (patch.title !== undefined || patch.descriptionMarkdown !== undefined)
+        )
+          throw new Error("A JIRA task's title and description come from JIRA");
         if (patch.title !== undefined && !patch.title.trim())
           throw new Error("A task needs a title");
         if (patch.status && patch.status !== t.status)
@@ -152,7 +168,7 @@ async function openTasks(page: Page) {
   await page.getByRole("combobox", { name: "Search tools" }).fill("tasks");
   await page.keyboard.press("Enter");
 }
-async function start(page: Page, seed = false) {
+async function start(page: Page, seed: boolean | "jira" = false) {
   await page.goto("/");
   await expect(page.locator(".titlebar")).toBeVisible();
   await installFakeBackend(page, seed);
@@ -599,4 +615,50 @@ test("a card opens its details in a side panel beside the board", async ({
   await expect(
     section(page, "Todo").getByRole("button", { name: /^Gamma/ }),
   ).toBeFocused();
+});
+
+test("JIRA tasks keep JIRA's title and description, the rest stays editable", async ({
+  page,
+}) => {
+  await start(page, "jira");
+  const todo = section(page, "Todo");
+  await expect(
+    todo.getByRole("button", { name: /^Alpha, Local,/ }),
+  ).toBeVisible();
+  const issue = todo.getByRole("button", {
+    name: /^Imported issue, JIRA MOZ-7,/,
+  });
+  await expect(issue.locator(".task-jira")).toHaveText("JIRAMOZ-7");
+  await expect(todo.locator(".task-local").first()).toHaveText("Local");
+  await issue.click();
+  const details = page.getByRole("complementary", { name: "Task details" });
+  await expect(details.locator(".task-detail-key")).toHaveText("JIRA · MOZ-7");
+  const title = page.getByRole("textbox", { name: "Task title" });
+  await expect(title).toHaveAttribute("readonly", "");
+  await expect(title).toHaveValue("Imported issue");
+  // The description is JIRA's Markdown, shown and never edited.
+  await expect(details.getByRole("button", { name: "Edit" })).toHaveCount(0);
+  await expect(
+    details.getByRole("textbox", { name: "Description (Markdown)" }),
+  ).toHaveCount(0);
+  await expect(details.locator(".task-preview strong")).toHaveText("JIRA");
+  // List and priority are Mozaik's for every task.
+  await page.getByRole("combobox", { name: "Priority" }).selectOption("high");
+  await page.getByRole("combobox", { name: "List" }).selectOption("work");
+  await expect
+    .poll(async () =>
+      (await fake(page)).tasks.find((t: any) => t.id === "Issue"),
+    )
+    .toMatchObject({
+      priority: "high",
+      listId: "work",
+      title: "Imported issue",
+    });
+  await page.keyboard.press("Escape");
+  await expect(details).toHaveCount(0);
+  expect(
+    (await page.evaluate(() => (window as any).__tasks.calls)).filter(
+      (c: string) => c === "updateTask",
+    ),
+  ).toHaveLength(2);
 });

@@ -27,6 +27,7 @@ mod task_agent_processes;
 pub mod task_agents;
 mod task_gitlab;
 mod task_jira;
+mod task_jira_markup;
 mod tasks;
 mod terminal;
 mod watching;

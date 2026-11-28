@@ -97,6 +97,11 @@ interface Drag {
   stop: () => void;
 }
 
+const jiraOwned = "From JIRA · read-only, updated on import";
+/** Where a task comes from: imported from JIRA or created in Mozaik. */
+const sourceLabel = (task: Task) =>
+  task.jira ? `JIRA ${task.jira.key}` : "Local";
+
 export default function TasksPanel({ instanceId, focused }: ViewProps) {
   const {
     document: doc,
@@ -494,12 +499,14 @@ function ListScreen({
         </span>
       )}
       <span className="task-title">{task.title}</span>
-      {task.jira && (
-        <span
-          className="task-jira"
-          title={`${task.jira.projectName} · ${task.jira.issueType}${task.jira.priority ? ` · ${task.jira.priority}` : ""}${task.jira.labels.length ? ` · ${task.jira.labels.join(", ")}` : ""}`}
-        >
+      {task.jira ? (
+        <span className="task-source task-jira" title="Imported from JIRA">
+          <span className="task-source-name">JIRA</span>
           {task.jira.key}
+        </span>
+      ) : (
+        <span className="task-source task-local" title="Created in Mozaik">
+          Local
         </span>
       )}
       <AgentBadge taskId={task.id} />
@@ -632,7 +639,7 @@ function ListScreen({
                             className="task-open"
                             title={task.title}
                             // The title first, although the list label leads visually.
-                            aria-label={`${task.title}, ${priorityLabel[task.priority]}${
+                            aria-label={`${task.title}, ${sourceLabel(task)}, ${priorityLabel[task.priority]}${
                               list === ALL
                                 ? `, ${listName(doc, task.listId)}`
                                 : ""
@@ -825,6 +832,7 @@ function TaskDetail({
   remove: () => void;
 }) {
   const agentSession = useAgentSession(task.id);
+  const fromJira = !!task.jira;
   const title = draftOf(task.id, "title"),
     description = draftOf(task.id, "descriptionMarkdown");
   const [mode, setMode] = useState<"edit" | "preview">(
@@ -896,7 +904,9 @@ function TaskDetail({
     >
       <div className="tasks-toolbar">
         <span className="task-detail-key">
-          {task.jira?.key ?? listName(doc, task.listId)}
+          {task.jira
+            ? `JIRA · ${task.jira.key}`
+            : `Local · ${listName(doc, task.listId)}`}
         </span>
         <span className="task-save-state" role="status">
           {state}
@@ -924,26 +934,38 @@ function TaskDetail({
         </button>
       </div>
       <div className="task-body">
-        <input
-          ref={titleField}
-          className="task-title-input"
-          aria-label="Task title"
-          aria-invalid={!!title?.error}
-          maxLength={500}
-          value={title?.value ?? task.title}
-          onChange={(event) => setDraft(task.id, "title", event.target.value)}
-          onBlur={() => void commit(task.id, "title")}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
-            if (event.key === "Enter") {
-              event.preventDefault();
-              void commit(task.id, "title");
-            } else if (event.key === "Escape") {
-              event.preventDefault();
-              discardDraft(task.id, "title");
-            }
-          }}
-        />
+        {fromJira ? (
+          // JIRA owns the title and description; an import refreshes them.
+          <input
+            ref={titleField}
+            className="task-title-input"
+            aria-label="Task title"
+            title={jiraOwned}
+            readOnly
+            value={task.title}
+          />
+        ) : (
+          <input
+            ref={titleField}
+            className="task-title-input"
+            aria-label="Task title"
+            aria-invalid={!!title?.error}
+            maxLength={500}
+            value={title?.value ?? task.title}
+            onChange={(event) => setDraft(task.id, "title", event.target.value)}
+            onBlur={() => void commit(task.id, "title")}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "Enter") {
+                event.preventDefault();
+                void commit(task.id, "title");
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                discardDraft(task.id, "title");
+              }
+            }}
+          />
+        )}
         {title?.error && (
           <p className="tasks-error" role="alert">
             {title.error}
@@ -972,17 +994,6 @@ function TaskDetail({
               }),
           )}
         </div>
-        {task.jira && (
-          <div className="task-jira-detail">
-            <strong>{task.jira.key}</strong>
-            <span>{task.jira.projectName}</span>
-            <span>{task.jira.issueType}</span>
-            {task.jira.priority && <span>{task.jira.priority}</span>}
-            {task.jira.labels.map((label) => (
-              <span key={label}>{label}</span>
-            ))}
-          </div>
-        )}
         {agentSession ? (
           <AgentWork session={agentSession} />
         ) : (
@@ -1006,47 +1017,59 @@ function TaskDetail({
             )}
           </section>
         )}
-        <div className="task-description">
-          <div className="task-modes" role="group" aria-label="Description">
-            <button
-              aria-pressed={mode === "edit"}
-              onClick={() => setMode("edit")}
-            >
-              Edit
-            </button>
-            <button
-              aria-pressed={mode === "preview"}
-              onClick={() => setMode("preview")}
-            >
-              Preview
-            </button>
-          </div>
-          {mode === "edit" ? (
-            <textarea
-              className="task-markdown"
-              aria-label="Description (Markdown)"
-              placeholder="Add a description in Markdown"
-              spellCheck={false}
-              value={description?.value ?? task.descriptionMarkdown}
-              onChange={(event) =>
-                setDraft(task.id, "descriptionMarkdown", event.target.value)
-              }
-              onBlur={() => void commit(task.id, "descriptionMarkdown")}
-            />
-          ) : (
+        {fromJira ? (
+          <div className="task-description">
+            <p className="task-owned muted">{jiraOwned}</p>
             <Markdown
-              source={description?.value ?? task.descriptionMarkdown}
+              source={task.descriptionMarkdown}
               className="task-preview"
               label="Description preview"
               empty="No description"
             />
-          )}
-          {description?.error && (
-            <p className="tasks-error" role="alert">
-              {description.error}
-            </p>
-          )}
-        </div>
+          </div>
+        ) : (
+          <div className="task-description">
+            <div className="task-modes" role="group" aria-label="Description">
+              <button
+                aria-pressed={mode === "edit"}
+                onClick={() => setMode("edit")}
+              >
+                Edit
+              </button>
+              <button
+                aria-pressed={mode === "preview"}
+                onClick={() => setMode("preview")}
+              >
+                Preview
+              </button>
+            </div>
+            {mode === "edit" ? (
+              <textarea
+                className="task-markdown"
+                aria-label="Description (Markdown)"
+                placeholder="Add a description in Markdown"
+                spellCheck={false}
+                value={description?.value ?? task.descriptionMarkdown}
+                onChange={(event) =>
+                  setDraft(task.id, "descriptionMarkdown", event.target.value)
+                }
+                onBlur={() => void commit(task.id, "descriptionMarkdown")}
+              />
+            ) : (
+              <Markdown
+                source={description?.value ?? task.descriptionMarkdown}
+                className="task-preview"
+                label="Description preview"
+                empty="No description"
+              />
+            )}
+            {description?.error && (
+              <p className="tasks-error" role="alert">
+                {description.error}
+              </p>
+            )}
+          </div>
+        )}
       </div>
     </aside>
   );

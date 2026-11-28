@@ -1481,23 +1481,29 @@ button.danger:hover {
 .task-priority.priority-low {
   --priority-color: var(--success);
 }
-.task-jira {
-  color: var(--accent);
+/* Where a task comes from: imported from JIRA or created in Mozaik. */
+.task-source {
+  display: inline-flex;
+  gap: 4px;
+  align-items: baseline;
   font-size: 0.78em;
   font-weight: 650;
   white-space: nowrap;
 }
-.task-jira-detail {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
+.task-jira {
+  color: var(--accent);
 }
-.task-jira-detail > span,
-.task-jira-detail > strong {
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 2px 8px;
+.task-source-name {
+  font-size: 0.85em;
+  letter-spacing: 0.04em;
+  opacity: 0.75;
+}
+.task-local {
+  color: var(--muted);
+}
+.task-owned {
+  margin: 0;
+  font-size: 0.85em;
 }
 .tasks-quick-add {
   display: flex;
@@ -1610,7 +1616,7 @@ button.danger:hover {
     order: 1;
     max-width: 50%;
   }
-  .task-jira {
+  .task-source {
     order: 2;
   }
   .task-open .task-agent-state {

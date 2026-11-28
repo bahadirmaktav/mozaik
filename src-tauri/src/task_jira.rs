@@ -2,7 +2,8 @@
 //! The PAT remains in the OS credential store and is never serialized for the renderer.
 use crate::{
     files::atomic_write,
-    tasks::{Document, JiraIssue, Tasks},
+    task_jira_markup::wiki_to_markdown,
+    tasks::{Document, ImportedIssue, JiraIssue, Status, Tasks},
 };
 use reqwest::{StatusCode, Url};
 use serde::{Deserialize, Serialize};
@@ -252,33 +253,34 @@ pub async fn task_jira_connect(
     })
 }
 
-fn parse_issue(origin: &str, value: &Value) -> Option<(JiraIssue, String)> {
-    let key = value.get("key")?.as_str()?.to_owned();
+fn parse_issue(origin: &str, value: &Value) -> Option<ImportedIssue> {
+    let key = issue_key(value.get("key")?.as_str()?).ok()?.to_owned();
     let fields = value.get("fields")?;
-    let project = fields.get("project")?;
     let summary = fields.get("summary")?.as_str()?.to_owned();
-    Some((
-        JiraIssue {
+    let description = fields
+        .get("description")
+        .and_then(Value::as_str)
+        .map(wiki_to_markdown)
+        .unwrap_or_default();
+    // JIRA's status category places a new task; the column is Mozaik's afterwards.
+    let status = match fields
+        .pointer("/status/statusCategory/key")
+        .and_then(Value::as_str)
+    {
+        Some("indeterminate") => Status::InProgress,
+        Some("done") => Status::Done,
+        _ => Status::Todo,
+    };
+    Some(ImportedIssue {
+        jira: JiraIssue {
             origin: origin.into(),
             url: format!("{origin}/browse/{key}"),
             key,
-            project_key: project.get("key")?.as_str()?.into(),
-            project_name: project.get("name")?.as_str()?.into(),
-            issue_type: fields.pointer("/issuetype/name")?.as_str()?.into(),
-            priority: fields
-                .pointer("/priority/name")
-                .and_then(Value::as_str)
-                .map(str::to_owned),
-            labels: fields
-                .get("labels")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(|label| label.as_str().map(str::to_owned))
-                .collect(),
         },
         summary,
-    ))
+        description,
+        status,
+    })
 }
 
 #[tauri::command]
@@ -300,7 +302,7 @@ pub async fn task_jira_import_assigned(
                         "jql",
                         "assignee = currentUser() AND resolution = Unresolved".into(),
                     ),
-                    ("fields", "summary,project,issuetype,priority,labels".into()),
+                    ("fields", "summary,description,status".into()),
                     ("startAt", start.to_string()),
                     ("maxResults", "100".into()),
                 ],
@@ -406,5 +408,28 @@ mod tests {
         assert!(valid_origin("https://user:token@jira.example.com").is_err());
         assert_eq!(issue_key("MOZ-123").unwrap(), "MOZ-123");
         assert!(issue_key("../MOZ-1").is_err());
+    }
+
+    #[test]
+    fn issues_take_summary_description_and_status_category() {
+        let issue = parse_issue(
+            "https://jira.example.com",
+            &json!({"key":"MOZ-7","fields":{"summary":"Fix it","description":"h2. Why\n*now*",
+                "status":{"name":"In Review","statusCategory":{"key":"indeterminate"}}}}),
+        )
+        .unwrap();
+        assert_eq!(issue.jira.url, "https://jira.example.com/browse/MOZ-7");
+        assert_eq!(issue.summary, "Fix it");
+        assert_eq!(issue.description, "## Why\n**now**");
+        assert_eq!(issue.status, Status::InProgress);
+        let bare = parse_issue(
+            "https://j",
+            &json!({"key":"A-1","fields":{"summary":"x","description":null}}),
+        )
+        .unwrap();
+        assert_eq!((bare.description.as_str(), bare.status), ("", Status::Todo));
+        assert!(
+            parse_issue("https://j", &json!({"key":"../A","fields":{"summary":"x"}})).is_none()
+        );
     }
 }
