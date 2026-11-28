@@ -577,6 +577,154 @@ test("Start work can switch modes and Cancel has no task side effects", async ({
   expect(await fake(page)).toEqual(before);
 });
 
+/** Fake GitLab, JIRA and agent adapters: GitLab connected with a group, JIRA not connected. */
+async function installIntegrationFakes(page: Page) {
+  await page.evaluate(async () => {
+    const load = (path: string) =>
+      import(
+        performance
+          .getEntriesByType("resource")
+          .map((e) => e.name)
+          .find((url) => new URL(url).pathname === path) ?? path
+      );
+    const gitlab = (await load("/src/services/taskGitlab.ts"))
+      .taskGitlabBackend;
+    const jira = (await load("/src/services/taskJira.ts")).taskJiraBackend;
+    const agents = (await load("/src/services/taskAgents.ts"))
+      .taskAgentsBackend;
+    const seen = { started: null as unknown, projects: 0 };
+    (window as any).__integrations = seen;
+    gitlab.settings = async () => ({
+      origin: "https://gitlab.example",
+      cloneProtocol: "ssh",
+      hasToken: true,
+      group: "team",
+    });
+    gitlab.projects = async () => {
+      seen.projects++;
+      return [
+        {
+          id: 1,
+          name: "api",
+          pathWithNamespace: "team/api",
+          defaultBranch: "develop",
+          webUrl: "",
+        },
+        {
+          id: 2,
+          name: "web",
+          pathWithNamespace: "team/web",
+          defaultBranch: "main",
+          webUrl: "",
+        },
+      ];
+    };
+    gitlab.branches = async (id: number) =>
+      id === 1 ? ["develop", "main", "release"] : ["main"];
+    jira.settings = async () => ({
+      origin: null,
+      boardId: null,
+      hasToken: false,
+    });
+    agents.models = async (provider: string) =>
+      provider === "codex"
+        ? [
+            {
+              id: "gpt-a",
+              label: "GPT A",
+              efforts: ["low", "high"],
+              defaultEffort: "low",
+              isDefault: true,
+            },
+            {
+              id: "gpt-b",
+              label: "GPT B",
+              efforts: ["medium"],
+              defaultEffort: "medium",
+              isDefault: false,
+            },
+          ]
+        : [];
+    agents.startRemote = async (request: unknown) => {
+      seen.started = request;
+      return {};
+    };
+  });
+}
+
+test("the toolbar shows the connections and Start work picks model, effort and a group project", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".titlebar")).toBeVisible();
+  await installFakeBackend(page, true);
+  await installIntegrationFakes(page);
+  await openTasks(page);
+  const connections = page.locator(".tasks-connections");
+  await expect(connections.locator(".task-connection.connected")).toHaveText(
+    "GitLab connected",
+  );
+  await expect(
+    connections.locator(".task-connection:not(.connected)"),
+  ).toHaveText("JIRA not connected");
+  // The import needs JIRA's connection.
+  await expect(
+    connections.getByRole("button", { name: "Import Tasks from JIRA" }),
+  ).toBeDisabled();
+
+  await page
+    .locator(".task-row", { hasText: "Alpha" })
+    .getByRole("button")
+    .click();
+  await page.getByRole("button", { name: /^Start work/ }).click();
+  const form = page.getByRole("region", { name: "Start work" });
+  const model = form.getByLabel("Model");
+  const effort = form.getByLabel("Effort");
+  // Without a picked model the default model's effort levels are offered.
+  await expect(model.locator("option")).toHaveText([
+    "Default (GPT A)",
+    "GPT A",
+    "GPT B",
+  ]);
+  await expect(effort.locator("option")).toHaveText([
+    "Default (low)",
+    "low",
+    "high",
+  ]);
+  await effort.selectOption("high");
+  // Another model's levels replace them; a level it lacks goes back to Default.
+  await model.selectOption("gpt-b");
+  await expect(effort.locator("option")).toHaveText(["Default", "medium"]);
+  await expect(effort).toHaveValue("");
+  await effort.selectOption("medium");
+
+  // Remote work picks a project of the group from Settings; no connection form here.
+  await form.getByLabel("Workspace").selectOption("remote");
+  await expect(form.getByLabel("Personal access token")).toHaveCount(0);
+  const project = form.getByLabel("Project");
+  await expect(project.locator("option")).toHaveText(["team/api", "team/web"]);
+  const target = form.getByLabel("Target branch");
+  await expect(target.locator("option")).toHaveText([
+    "develop",
+    "main",
+    "release",
+  ]);
+  await expect(target).toHaveValue("develop");
+  await project.selectOption("2");
+  await expect(target.locator("option")).toHaveText(["main"]);
+  await form.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  expect(
+    await page.evaluate(() => (window as any).__integrations.started),
+  ).toMatchObject({
+    provider: "codex",
+    model: "gpt-b",
+    effort: "medium",
+    projectId: 2,
+    targetBranch: "main",
+  });
+});
+
 test("a card opens its details in a side panel beside the board", async ({
   page,
 }) => {

@@ -89,6 +89,8 @@ export interface StartLocalRequest {
   branch: string;
   existingBranch: boolean;
   prompt: string;
+  model: string | null;
+  effort: string | null;
 }
 export interface StartRemoteRequest {
   taskId: string;
@@ -97,6 +99,21 @@ export interface StartRemoteRequest {
   targetBranch: string;
   sourceBranch: string;
   prompt: string;
+  model: string | null;
+  effort: string | null;
+}
+/** A model the provider offers, with the effort levels it takes. */
+export interface AgentModel {
+  id: string;
+  label: string;
+  efforts: string[];
+  defaultEffort: string | null;
+  isDefault: boolean;
+}
+export interface LocalBranches {
+  current: string | null;
+  local: string[];
+  remote: string[];
 }
 export interface AgentCompletionResult {
   completed: boolean;
@@ -106,6 +123,10 @@ export interface AgentCompletionResult {
 }
 
 export const taskAgentsBackend = {
+  models: (provider: AgentProvider) =>
+    native<AgentModel[]>("task_agent_models", { provider }),
+  localBranches: (repository: string) =>
+    native<LocalBranches>("task_local_branches", { repository }),
   sessions: () => native<AgentSession[]>("task_agent_sessions"),
   session: (taskId: string) =>
     native<AgentSession | null>("task_agent_session", { taskId }),

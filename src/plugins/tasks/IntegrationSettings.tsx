@@ -4,11 +4,13 @@ import {
   type CloneProtocol,
 } from "../../services/taskGitlab";
 import { taskJiraBackend } from "../../services/taskJira";
+import { setGitlabSettings, setJiraSettings } from "./integrations";
 
 export function TaskIntegrationSettings() {
   const [gitlabOrigin, setGitlabOrigin] = useState("https://gitlab.com");
   const [gitlabToken, setGitlabToken] = useState("");
   const [protocol, setProtocol] = useState<CloneProtocol>("ssh");
+  const [gitlabGroup, setGitlabGroup] = useState("");
   const [jiraOrigin, setJiraOrigin] = useState("");
   const [jiraBoard, setJiraBoard] = useState("");
   const [jiraToken, setJiraToken] = useState("");
@@ -21,15 +23,20 @@ export function TaskIntegrationSettings() {
     ]).then(([gitlab, jira]) => {
       if (gitlab.origin) setGitlabOrigin(gitlab.origin);
       setProtocol(gitlab.cloneProtocol);
+      setGitlabGroup(gitlab.group ?? "");
       if (jira.origin) setJiraOrigin(jira.origin);
       if (jira.boardId) setJiraBoard(String(jira.boardId));
     });
   }, []);
-  async function run(action: () => Promise<unknown>, success: string) {
+  async function run<T>(
+    action: () => Promise<T>,
+    success: string,
+    done?: (result: T) => void,
+  ) {
     setBusy(true);
     setStatus(null);
     try {
-      await action();
+      done?.(await action());
       setStatus(success);
       setGitlabToken("");
       setJiraToken("");
@@ -71,10 +78,37 @@ export function TaskIntegrationSettings() {
               () =>
                 taskGitlabBackend.connect(gitlabOrigin, gitlabToken, protocol),
               "GitLab connected",
+              setGitlabSettings,
             )
           }
         >
           Connect GitLab
+        </button>
+        <input
+          className="task-gitlab-group"
+          aria-label="GitLab group"
+          placeholder="Group ID or path (team/subgroup)"
+          value={gitlabGroup}
+          onChange={(event) => setGitlabGroup(event.target.value)}
+        />
+        <button
+          type="button"
+          disabled={busy}
+          title="Remote tasks pick a project of this group and its subgroups"
+          onClick={() =>
+            void run(
+              () => taskGitlabBackend.setGroup(gitlabGroup),
+              gitlabGroup.trim()
+                ? "GitLab group saved"
+                : "GitLab group cleared",
+              (settings) => {
+                setGitlabSettings(settings);
+                setGitlabGroup(settings.group ?? "");
+              },
+            )
+          }
+        >
+          Save Group
         </button>
       </fieldset>
       <fieldset>
@@ -111,6 +145,7 @@ export function TaskIntegrationSettings() {
                   jiraToken,
                 ),
               "JIRA connected",
+              setJiraSettings,
             )
           }
         >

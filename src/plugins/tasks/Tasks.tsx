@@ -47,15 +47,20 @@ import { fileBackend } from "../../services/native";
 import { windowBackend } from "../../services/windows";
 import {
   taskAgentsBackend,
+  type AgentModel,
   type AgentProvider,
   type AgentSession,
+  type LocalBranches,
 } from "../../services/taskAgents";
 import {
   taskGitlabBackend,
-  type CloneProtocol,
   type GitLabProject,
-  type GitLabSettings,
 } from "../../services/taskGitlab";
+import {
+  gitlabConnected,
+  jiraConnected,
+  useIntegrations,
+} from "./integrations";
 import { taskJiraBackend, type JiraTransition } from "../../services/taskJira";
 /** A list's color for its label or dot. */
 const tint = (color: string) => ({ "--list-color": color }) as CSSProperties;
@@ -544,19 +549,6 @@ function ListScreen({
           <span>{label}</span>
           <ChevronIcon />
         </button>
-        <button
-          type="button"
-          title="Import issues assigned to me from the configured JIRA board"
-          onClick={() =>
-            void taskJiraBackend
-              .importAssigned()
-              .catch((error) =>
-                window.alert(String(error).replace(/^Error: /, "")),
-              )
-          }
-        >
-          Import from JIRA
-        </button>
         {attention.length > 0 && (
           <span
             className="task-attention"
@@ -572,6 +564,7 @@ function ListScreen({
             attention
           </span>
         )}
+        <Connections />
       </div>
       {picker && (
         <Menu
@@ -1283,6 +1276,81 @@ function AgentWork({
   );
 }
 
+/** The toolbar's right side: the connections Settings → Tasks saved, and the JIRA import. */
+function Connections() {
+  const { gitlab, jira } = useIntegrations();
+  const gitlabOn = gitlabConnected(gitlab);
+  const jiraOn = jiraConnected(jira);
+  const [importing, setImporting] = useState(false);
+  return (
+    <div className="tasks-connections">
+      <span
+        className={`task-connection${gitlabOn ? " connected" : ""}`}
+        title={
+          gitlabOn
+            ? `${gitlab!.origin}${gitlab!.group ? ` · group ${gitlab!.group}` : " · no group set"}`
+            : "Not connected · Settings → Tasks"
+        }
+      >
+        <span className="task-connection-dot" aria-hidden="true" />
+        GitLab
+        <span className="visually-hidden">
+          {gitlabOn ? " connected" : " not connected"}
+        </span>
+      </span>
+      <span
+        className={`task-connection${jiraOn ? " connected" : ""}`}
+        title={
+          jiraOn
+            ? `${jira!.origin} · board ${jira!.boardId}`
+            : "Not connected · Settings → Tasks"
+        }
+      >
+        <span className="task-connection-dot" aria-hidden="true" />
+        JIRA
+        <span className="visually-hidden">
+          {jiraOn ? " connected" : " not connected"}
+        </span>
+      </span>
+      <button
+        type="button"
+        disabled={!jiraOn || importing}
+        title={
+          jiraOn
+            ? "Import issues assigned to me from the configured JIRA board"
+            : "Connect JIRA in Settings → Tasks first"
+        }
+        onClick={() => {
+          setImporting(true);
+          void taskJiraBackend
+            .importAssigned()
+            .catch((error) =>
+              window.alert(String(error).replace(/^Error: /, "")),
+            )
+            .finally(() => setImporting(false));
+        }}
+      >
+        {importing ? "Importing…" : "Import Tasks from JIRA"}
+      </button>
+    </div>
+  );
+}
+
+/** Models per provider, asked once per session: listing Codex's starts its app-server. */
+const agentModels = new Map<AgentProvider, Promise<AgentModel[]>>();
+function loadModels(provider: AgentProvider) {
+  let models = agentModels.get(provider);
+  if (!models) {
+    models = taskAgentsBackend.models(provider);
+    agentModels.set(provider, models);
+    models.catch(() => agentModels.delete(provider));
+  }
+  return models;
+}
+
+const failureText = (failure: unknown) =>
+  String(failure).replace(/^Error: /, "");
+
 /** Start work, folded into the task's panel. Cancel only folds it: nothing has happened yet. */
 function StartWorkForm({
   id,
@@ -1293,29 +1361,30 @@ function StartWorkForm({
   task: Task;
   onClose: () => void;
 }) {
+  const { gitlab } = useIntegrations();
   const [mode, setMode] = useState<"local" | "remote">("local");
   const [provider, setProvider] = useState<AgentProvider>("codex");
+  const [models, setModels] = useState<AgentModel[] | null>(null);
+  const [modelsError, setModelsError] = useState<string | null>(null);
+  const [model, setModel] = useState("");
+  const [effort, setEffort] = useState("");
   const [repository, setRepository] = useState("");
-  const [baseRef, setBaseRef] = useState("main");
-  const [branch, setBranch] = useState(
-    `mozaik/${
-      task.title
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "")
-        .slice(0, 48) || task.id.slice(0, 8)
-    }`,
-  );
+  const [branches, setBranches] = useState<LocalBranches | null>(null);
+  const [baseRef, setBaseRef] = useState("");
+  const defaultBranch = `mozaik/${
+    task.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 48) || task.id.slice(0, 8)
+  }`;
+  const [branch, setBranch] = useState(defaultBranch);
   const [existingBranch, setExistingBranch] = useState(false);
-  const [gitlab, setGitlab] = useState<GitLabSettings | null>(null);
-  const [gitlabOrigin, setGitlabOrigin] = useState("https://gitlab.com");
-  const [gitlabToken, setGitlabToken] = useState("");
-  const [cloneProtocol, setCloneProtocol] = useState<CloneProtocol>("ssh");
-  const [projectSearch, setProjectSearch] = useState("");
-  const [projects, setProjects] = useState<GitLabProject[]>([]);
+  const [projects, setProjects] = useState<GitLabProject[] | null>(null);
   const [projectId, setProjectId] = useState(0);
-  const [targetBranch, setTargetBranch] = useState("main");
-  const [sourceBranch, setSourceBranch] = useState(branch);
+  const [remoteBranches, setRemoteBranches] = useState<string[] | null>(null);
+  const [targetBranch, setTargetBranch] = useState("");
+  const [sourceBranch, setSourceBranch] = useState(defaultBranch);
   const [prompt, setPrompt] = useState(
     `${task.title}\n\n${task.descriptionMarkdown}`.trim(),
   );
@@ -1323,17 +1392,108 @@ function StartWorkForm({
   const [jiraTransition, setJiraTransition] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const gitlabReady = gitlabConnected(gitlab) && !!gitlab?.group;
+
   useEffect(() => {
-    if (mode !== "remote") return;
-    void taskGitlabBackend
-      .settings()
-      .then((settings) => {
-        setGitlab(settings);
-        if (settings.origin) setGitlabOrigin(settings.origin);
-        setCloneProtocol(settings.cloneProtocol);
-      })
-      .catch((failure) => setError(String(failure).replace(/^Error: /, "")));
-  }, [mode]);
+    let live = true;
+    setModels(null);
+    setModelsError(null);
+    setModel("");
+    setEffort("");
+    loadModels(provider).then(
+      (found) => live && setModels(found),
+      (failure) => {
+        if (!live) return;
+        setModels([]);
+        setModelsError(failureText(failure));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [provider]);
+  /** Without a picked model the effort levels are the provider's default model's. */
+  const effortModel =
+    models?.find((item) => item.id === model) ??
+    (model
+      ? undefined
+      : (models?.find((item) => item.isDefault) ?? models?.[0]));
+  const efforts = provider === "opencode" ? [] : (effortModel?.efforts ?? []);
+  useEffect(() => {
+    if (effort && !efforts.includes(effort)) setEffort("");
+  }, [effort, efforts]);
+
+  useEffect(() => {
+    setBranches(null);
+    if (!repository) return;
+    let live = true;
+    void taskAgentsBackend.localBranches(repository).then(
+      (found) => {
+        if (!live) return;
+        setBranches(found);
+        const all = [...found.local, ...found.remote];
+        setBaseRef(
+          found.current ??
+            ["main", "master", "origin/main", "origin/master"].find((name) =>
+              all.includes(name),
+            ) ??
+            all[0] ??
+            "",
+        );
+      },
+      (failure) => live && setError(failureText(failure)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [repository]);
+
+  useEffect(() => {
+    if (mode !== "remote" || !gitlabReady || projects) return;
+    let live = true;
+    void taskGitlabBackend.projects().then(
+      (found) => {
+        if (!live) return;
+        setProjects(found);
+        if (found[0]) setProjectId(found[0].id);
+      },
+      (failure) => {
+        if (!live) return;
+        setProjects([]);
+        setError(failureText(failure));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [mode, gitlabReady, projects]);
+  useEffect(() => {
+    setRemoteBranches(null);
+    setTargetBranch("");
+    if (!projectId) return;
+    let live = true;
+    const project = projects?.find((item) => item.id === projectId);
+    void taskGitlabBackend.branches(projectId).then(
+      (found) => {
+        if (!live) return;
+        setRemoteBranches(found);
+        setTargetBranch(
+          project?.defaultBranch && found.includes(project.defaultBranch)
+            ? project.defaultBranch
+            : (found[0] ?? ""),
+        );
+      },
+      (failure) => {
+        if (!live) return;
+        setRemoteBranches([]);
+        setError(failureText(failure));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [projectId, projects]);
+
   useEffect(() => {
     if (!task.jira) return;
     void taskJiraBackend
@@ -1347,45 +1507,12 @@ function StartWorkForm({
         );
         setJiraTransition(preferred?.id ?? "");
       })
-      .catch((failure) => setError(String(failure).replace(/^Error: /, "")));
+      .catch((failure) => setError(failureText(failure)));
   }, [task.jira]);
-  async function connectGitlab() {
-    setBusy(true);
-    setError(null);
-    try {
-      setGitlab(
-        await taskGitlabBackend.connect(
-          gitlabOrigin,
-          gitlabToken,
-          cloneProtocol,
-        ),
-      );
-      setGitlabToken("");
-    } catch (failure) {
-      setError(String(failure).replace(/^Error: /, ""));
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function searchProjects() {
-    setBusy(true);
-    setError(null);
-    try {
-      const found = await taskGitlabBackend.projects(projectSearch);
-      setProjects(found);
-      if (found[0]) {
-        setProjectId(found[0].id);
-        setTargetBranch(found[0].defaultBranch ?? "main");
-      }
-    } catch (failure) {
-      setError(String(failure).replace(/^Error: /, ""));
-    } finally {
-      setBusy(false);
-    }
-  }
   async function start() {
     setBusy(true);
     setError(null);
+    const picked = { model: model || null, effort: effort || null };
     try {
       if (mode === "local")
         await taskAgentsBackend.startLocal({
@@ -1396,6 +1523,7 @@ function StartWorkForm({
           branch,
           existingBranch,
           prompt,
+          ...picked,
         });
       else
         await taskAgentsBackend.startRemote({
@@ -1405,17 +1533,20 @@ function StartWorkForm({
           targetBranch,
           sourceBranch,
           prompt,
+          ...picked,
         });
       if (task.jira && jiraTransition) {
         await taskJiraBackend.transition(task.jira.key, jiraTransition);
       }
       onClose();
     } catch (failure) {
-      setError(String(failure).replace(/^Error: /, ""));
+      setError(failureText(failure));
     } finally {
       setBusy(false);
     }
   }
+  const defaultModel = models?.find((item) => item.isDefault);
+  const defaultEffort = model ? undefined : effortModel?.defaultEffort;
   return (
     <div
       id={id}
@@ -1433,17 +1564,64 @@ function StartWorkForm({
           <option value="remote">Remote Repository</option>
         </select>
       </label>
-      <label>
-        <span>Agent</span>
-        <select
-          value={provider}
-          onChange={(event) => setProvider(event.target.value as AgentProvider)}
-        >
-          <option value="codex">Codex</option>
-          <option value="claude">Claude</option>
-          <option value="opencode">OpenCode</option>
-        </select>
-      </label>
+      <div className="task-start-row">
+        <label>
+          <span>Agent</span>
+          <select
+            value={provider}
+            onChange={(event) =>
+              setProvider(event.target.value as AgentProvider)
+            }
+          >
+            <option value="codex">Codex</option>
+            <option value="claude">Claude</option>
+            <option value="opencode">OpenCode</option>
+          </select>
+        </label>
+        <label>
+          <span>Model</span>
+          <select
+            value={model}
+            disabled={!models}
+            title={modelsError ?? undefined}
+            onChange={(event) => setModel(event.target.value)}
+          >
+            <option value="">
+              {models
+                ? `Default${defaultModel ? ` (${defaultModel.label})` : ""}`
+                : "Loading…"}
+            </option>
+            {models?.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span>Effort</span>
+          <select
+            value={effort}
+            disabled={efforts.length === 0}
+            title={
+              provider === "opencode"
+                ? "OpenCode takes its effort from its own configuration"
+                : undefined
+            }
+            onChange={(event) => setEffort(event.target.value)}
+          >
+            <option value="">
+              {`Default${defaultEffort ? ` (${defaultEffort})` : ""}`}
+            </option>
+            {efforts.map((level) => (
+              <option key={level} value={level}>
+                {level}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {modelsError && <p className="muted">{modelsError}</p>}
       {mode === "local" && (
         <>
           <label>
@@ -1457,9 +1635,11 @@ function StartWorkForm({
               <button
                 type="button"
                 onClick={() =>
-                  void fileBackend
-                    .chooseFolder()
-                    .then((path) => path && setRepository(path))
+                  void fileBackend.chooseFolder().then((path) => {
+                    if (!path) return;
+                    setError(null);
+                    setRepository(path);
+                  })
                 }
               >
                 Choose…
@@ -1468,109 +1648,129 @@ function StartWorkForm({
           </label>
           <label>
             <span>Base ref</span>
-            <input
+            <select
               value={baseRef}
+              disabled={!branches || existingBranch}
               onChange={(event) => setBaseRef(event.target.value)}
-            />
+            >
+              {!branches && (
+                <option value="">
+                  {repository
+                    ? "Loading branches…"
+                    : "Choose a repository first"}
+                </option>
+              )}
+              {branches && branches.local.length > 0 && (
+                <optgroup label="Local branches">
+                  {branches.local.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {branches && branches.remote.length > 0 && (
+                <optgroup label="Remote branches">
+                  {branches.remote.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
           </label>
           <label>
             <span>Branch</span>
-            <input
-              value={branch}
-              onChange={(event) => setBranch(event.target.value)}
-            />
+            {existingBranch ? (
+              <select
+                value={branch}
+                disabled={!branches}
+                onChange={(event) => setBranch(event.target.value)}
+              >
+                {branches?.local.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                value={branch}
+                onChange={(event) => setBranch(event.target.value)}
+              />
+            )}
           </label>
           <label className="task-start-check">
             <input
               type="checkbox"
               checked={existingBranch}
-              onChange={(event) => setExistingBranch(event.target.checked)}
+              disabled={!branches}
+              onChange={(event) => {
+                setExistingBranch(event.target.checked);
+                setBranch(
+                  event.target.checked
+                    ? (branches?.local[0] ?? "")
+                    : defaultBranch,
+                );
+              }}
             />{" "}
             Use an existing branch
           </label>
         </>
       )}
-      {mode === "remote" && gitlab && (!gitlab.origin || !gitlab.hasToken) && (
-        <fieldset className="task-remote-settings">
-          <legend>GitLab connection</legend>
-          <label>
-            <span>Origin URL</span>
-            <input
-              value={gitlabOrigin}
-              onChange={(event) => setGitlabOrigin(event.target.value)}
-            />
-          </label>
-          <label>
-            <span>Personal access token</span>
-            <input
-              type="password"
-              value={gitlabToken}
-              onChange={(event) => setGitlabToken(event.target.value)}
-            />
-          </label>
-          <label>
-            <span>Clone protocol</span>
-            <select
-              value={cloneProtocol}
-              onChange={(event) =>
-                setCloneProtocol(event.target.value as CloneProtocol)
-              }
-            >
-              <option value="ssh">SSH</option>
-              <option value="https">HTTPS</option>
-            </select>
-          </label>
-          <button
-            type="button"
-            disabled={busy || !gitlabToken}
-            onClick={() => void connectGitlab()}
-          >
-            Connect
-          </button>
-        </fieldset>
+      {mode === "remote" && !gitlabReady && (
+        <p className="muted" role="status">
+          {gitlabConnected(gitlab)
+            ? "Set a GitLab group in Settings → Tasks to pick one of its projects."
+            : "Connect GitLab and set its group in Settings → Tasks."}
+        </p>
       )}
-      {mode === "remote" && gitlab?.origin && gitlab.hasToken && (
+      {mode === "remote" && gitlabReady && (
         <>
           <label>
-            <span>GitLab project</span>
-            <span className="task-path-picker">
-              <input
-                value={projectSearch}
-                placeholder="Search membership projects"
-                onChange={(event) => setProjectSearch(event.target.value)}
-              />
-              <button type="button" onClick={() => void searchProjects()}>
-                Search
-              </button>
-            </span>
+            <span>Project</span>
+            <select
+              value={projectId}
+              disabled={!projects?.length}
+              onChange={(event) => setProjectId(Number(event.target.value))}
+            >
+              {!projects?.length && (
+                <option value={0}>
+                  {projects
+                    ? `No projects in ${gitlab?.group}`
+                    : "Loading projects…"}
+                </option>
+              )}
+              {projects?.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.pathWithNamespace}
+                </option>
+              ))}
+            </select>
           </label>
-          {projects.length > 0 && (
-            <label>
-              <span>Repository</span>
-              <select
-                value={projectId}
-                onChange={(event) => {
-                  const id = Number(event.target.value);
-                  setProjectId(id);
-                  const selected = projects.find((item) => item.id === id);
-                  if (selected?.defaultBranch)
-                    setTargetBranch(selected.defaultBranch);
-                }}
-              >
-                {projects.map((project) => (
-                  <option key={project.id} value={project.id}>
-                    {project.pathWithNamespace}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
           <label>
             <span>Target branch</span>
-            <input
+            <select
               value={targetBranch}
+              disabled={!remoteBranches?.length}
               onChange={(event) => setTargetBranch(event.target.value)}
-            />
+            >
+              {!remoteBranches?.length && (
+                <option value="">
+                  {!projectId
+                    ? "Choose a project first"
+                    : remoteBranches
+                      ? "No branches"
+                      : "Loading branches…"}
+                </option>
+              )}
+              {remoteBranches?.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
           </label>
           <label>
             <span>Source branch</span>
@@ -1623,7 +1823,9 @@ function StartWorkForm({
           disabled={
             busy ||
             !prompt.trim() ||
-            (mode === "local" ? !repository : !projectId)
+            (mode === "local"
+              ? !repository || !branch || (!existingBranch && !baseRef)
+              : !projectId || !targetBranch || !sourceBranch)
           }
           onClick={() => void start()}
         >

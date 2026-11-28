@@ -1120,8 +1120,46 @@ button.danger:hover {
   padding: 4px 6px;
   border-bottom: 1px solid var(--border);
 }
-.tasks-toolbar > button {
+.tasks-toolbar > button,
+.tasks-connections > button {
   padding: 3px 8px;
+}
+/* The toolbar's right side: the saved GitLab and JIRA connections and the JIRA import. */
+.tasks-connections {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.task-connection {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: calc(11px * var(--ide-zoom));
+}
+.task-connection.connected {
+  color: var(--text);
+}
+.task-connection-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border: 1px solid var(--muted);
+  border-radius: 50%;
+}
+.task-connection.connected .task-connection-dot {
+  border-color: var(--success);
+  background: var(--success);
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .tasks-picker {
   display: flex;
@@ -1400,9 +1438,19 @@ button.danger:hover {
   justify-content: flex-end;
   gap: 6px;
 }
-.task-start-form > label {
+.task-start-form > label,
+.task-start-row > label {
   display: grid;
   gap: 4px;
+}
+/* Agent, Model and Effort side by side. */
+.task-start-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.task-start-row select {
+  min-width: 0;
 }
 .task-start-form textarea {
   min-height: 120px;
@@ -1422,16 +1470,6 @@ button.danger:hover {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-.task-remote-settings {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  border: 1px solid var(--border);
-}
-.task-remote-settings label {
-  display: grid;
-  gap: 4px;
 }
 .task-agent-work {
   display: grid;
@@ -5768,6 +5806,9 @@ button.debug-row:hover,
 }
 .task-integration-settings legend {
   padding: 0 5px;
+}
+.task-integration-settings .task-gitlab-group {
+  grid-column: 1 / 4;
 }
 /* The latest clang-tidy run in the IDE status bar. */
 .ide-status-analysis {

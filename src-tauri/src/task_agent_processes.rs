@@ -9,10 +9,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, Read, Write},
     net::TcpListener,
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 use tauri::{Emitter, Manager, State};
 
@@ -26,6 +29,10 @@ pub struct StartLocalRequest {
     branch: String,
     existing_branch: bool,
     prompt: String,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    effort: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -37,6 +44,248 @@ pub struct StartRemoteRequest {
     target_branch: String,
     source_branch: String,
     prompt: String,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    effort: Option<String>,
+}
+
+/// The model and effort level the user picked for a session; `None` keeps the provider's own.
+#[derive(Default, Debug, PartialEq, Eq)]
+struct AgentOptions {
+    model: Option<String>,
+    effort: Option<String>,
+}
+
+/// Checks the picked names before they reach a command line or a protocol request: a model is
+/// a provider's name such as `gpt-5.5`, `opus` or `anthropic/claude-sonnet`, an effort a word.
+fn agent_options(
+    provider: Provider,
+    model: Option<String>,
+    effort: Option<String>,
+) -> Result<AgentOptions, String> {
+    let model = model
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    let effort = effort
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    if let Some(model) = &model
+        && (model.len() > 128
+            || !model.starts_with(|c: char| c.is_ascii_alphanumeric())
+            || !model.chars().all(|c| {
+                c.is_ascii_alphanumeric()
+                    || matches!(c, '-' | '_' | '.' | ':' | '/' | '[' | ']' | '@')
+            }))
+    {
+        return Err("Invalid model name".into());
+    }
+    if let Some(effort) = &effort {
+        if provider == Provider::Opencode {
+            return Err("OpenCode takes no effort level".into());
+        }
+        if effort.len() > 16 || !effort.chars().all(|c| c.is_ascii_lowercase()) {
+            return Err("Invalid effort level".into());
+        }
+    }
+    Ok(AgentOptions { model, effort })
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentModel {
+    id: String,
+    label: String,
+    efforts: Vec<String>,
+    default_effort: Option<String>,
+    is_default: bool,
+}
+
+const CLAUDE_EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+/// Claude Code's model aliases, which always name the latest model of each family.
+fn claude_models() -> Vec<AgentModel> {
+    [
+        ("fable", "Fable"),
+        ("opus", "Opus"),
+        ("sonnet", "Sonnet"),
+        ("haiku", "Haiku"),
+    ]
+    .into_iter()
+    .map(|(id, label)| AgentModel {
+        id: id.into(),
+        label: label.into(),
+        efforts: CLAUDE_EFFORTS.map(str::to_owned).to_vec(),
+        default_effort: None,
+        is_default: false,
+    })
+    .collect()
+}
+
+/// The models of Codex's `model/list` answer that its own picker shows.
+fn codex_model_list(result: &Value) -> Vec<AgentModel> {
+    result
+        .get("data")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|model| {
+            !model
+                .get("hidden")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+        })
+        .filter_map(|model| {
+            let id = model
+                .get("model")
+                .or_else(|| model.get("id"))?
+                .as_str()?
+                .to_owned();
+            Some(AgentModel {
+                label: model
+                    .get("displayName")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&id)
+                    .to_owned(),
+                efforts: model
+                    .get("supportedReasoningEfforts")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|option| option.get("reasoningEffort")?.as_str().map(str::to_owned))
+                    .collect(),
+                default_effort: model
+                    .get("defaultReasoningEffort")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                is_default: model
+                    .get("isDefault")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                id,
+            })
+        })
+        .collect()
+}
+
+/// Asks the user's `codex app-server` for its models, then ends it. A watchdog ends a server
+/// that does not answer, so the read below returns.
+fn codex_models() -> Result<Vec<AgentModel>, String> {
+    let mut child = Command::new("codex")
+        .args(["app-server", "--stdio"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| format!("Codex app-server could not be started: {error}"))?;
+    let stdin = Mutex::new(child.stdin.take().ok_or("Codex input is unavailable")?);
+    let mut reader = BufReader::new(child.stdout.take().ok_or("Codex output is unavailable")?);
+    let child = Arc::new(Mutex::new(child));
+    let done = Arc::new(AtomicBool::new(false));
+    let (watched, finished) = (child.clone(), done.clone());
+    std::thread::spawn(move || {
+        for _ in 0..200 {
+            if finished.load(Ordering::Relaxed) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        if let Ok(mut child) = watched.lock() {
+            let _ = child.kill();
+        }
+    });
+    let result = (|| {
+        send(
+            &stdin,
+            &json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+                "clientInfo":{"name":"mozaik","title":"Mozaik Tasks","version":env!("CARGO_PKG_VERSION")},
+                "capabilities":{"experimentalApi":true}
+            }}),
+        )?;
+        response(&mut reader, 1)?;
+        send(
+            &stdin,
+            &json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+        )?;
+        send(
+            &stdin,
+            &json!({"jsonrpc":"2.0","id":2,"method":"model/list","params":{"limit":100}}),
+        )?;
+        response(&mut reader, 2)
+    })();
+    done.store(true, Ordering::Relaxed);
+    if let Ok(mut child) = child.lock() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    result
+        .map(|value| codex_model_list(&value))
+        .map_err(|error| format!("Codex did not list its models: {error}"))
+}
+
+/// `opencode models` prints one `provider/model` per line.
+fn opencode_model_list(output: &str) -> Vec<AgentModel> {
+    output
+        .lines()
+        .map(str::trim)
+        .filter(|line| {
+            !line.contains(char::is_whitespace)
+                && line
+                    .split_once('/')
+                    .is_some_and(|(provider, model)| !provider.is_empty() && !model.is_empty())
+        })
+        .map(|line| AgentModel {
+            id: line.into(),
+            label: line.into(),
+            efforts: Vec::new(),
+            default_effort: None,
+            is_default: false,
+        })
+        .collect()
+}
+
+fn opencode_models() -> Result<Vec<AgentModel>, String> {
+    let mut child = Command::new("opencode")
+        .arg("models")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| format!("OpenCode could not be started: {error}"))?;
+    let mut stdout = child
+        .stdout
+        .take()
+        .ok_or("OpenCode output is unavailable")?;
+    let output = std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = stdout.read_to_string(&mut text);
+        text
+    });
+    for _ in 0..200 {
+        if child
+            .try_wait()
+            .map_err(|error| error.to_string())?
+            .is_some()
+        {
+            let text = output.join().map_err(|_| "OpenCode output was lost")?;
+            return Ok(opencode_model_list(&text));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    Err("OpenCode did not list its models in time".into())
+}
+
+/// The models (and their effort levels) the Start work form offers for a provider.
+#[tauri::command]
+pub async fn task_agent_models(provider: Provider) -> Result<Vec<AgentModel>, String> {
+    blocking(move || match provider {
+        Provider::Claude => Ok(claude_models()),
+        Provider::Codex => codex_models(),
+        Provider::Opencode => opencode_models(),
+    })
+    .await
 }
 
 #[derive(Serialize)]
@@ -81,10 +330,15 @@ enum Started {
     },
 }
 
-fn start_provider(provider: Provider, directory: &str, prompt: &str) -> Result<Started, String> {
+fn start_provider(
+    provider: Provider,
+    directory: &str,
+    prompt: &str,
+    options: &AgentOptions,
+) -> Result<Started, String> {
     match provider {
         Provider::Codex => {
-            start_codex(directory, prompt).map(|(child, stdin, reader, provider_id)| {
+            start_codex(directory, prompt, options).map(|(child, stdin, reader, provider_id)| {
                 Started::Lines {
                     child,
                     stdin,
@@ -94,7 +348,7 @@ fn start_provider(provider: Provider, directory: &str, prompt: &str) -> Result<S
             })
         }
         Provider::Claude => {
-            start_claude(directory, prompt).map(|(child, stdin, reader, provider_id)| {
+            start_claude(directory, prompt, options).map(|(child, stdin, reader, provider_id)| {
                 Started::Lines {
                     child,
                     stdin,
@@ -104,7 +358,7 @@ fn start_provider(provider: Provider, directory: &str, prompt: &str) -> Result<S
             })
         }
         Provider::Opencode => {
-            start_opencode(directory, prompt).map(|(child, reader, api, provider_id)| {
+            start_opencode(directory, prompt, options).map(|(child, reader, api, provider_id)| {
                 Started::OpenCode {
                     child,
                     reader,
@@ -198,6 +452,7 @@ fn response(reader: &mut BufReader<ChildStdout>, id: u64) -> Result<Value, Strin
 fn start_codex(
     directory: &str,
     prompt: &str,
+    options: &AgentOptions,
 ) -> Result<(Child, ChildStdin, BufReader<ChildStdout>, String), String> {
     let mut child = Command::new("codex")
         .args(["app-server", "--stdio"])
@@ -221,23 +476,30 @@ fn start_codex(
         &stdin,
         &json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
     )?;
+    let mut thread_params = json!({
+        "cwd":directory,"approvalPolicy":"on-request","approvalsReviewer":"user",
+        "sandbox":"workspace-write","ephemeral":false
+    });
+    if let Some(model) = &options.model {
+        thread_params["model"] = json!(model);
+    }
     send(
         &stdin,
-        &json!({"jsonrpc":"2.0","id":2,"method":"thread/start","params":{
-            "cwd":directory,"approvalPolicy":"on-request","approvalsReviewer":"user",
-            "sandbox":"workspace-write","ephemeral":false
-        }}),
+        &json!({"jsonrpc":"2.0","id":2,"method":"thread/start","params":thread_params}),
     )?;
     let thread = response(&mut reader, 2)?
         .pointer("/thread/id")
         .and_then(Value::as_str)
         .ok_or("Codex did not return a thread ID")?
         .to_owned();
+    // The effort set on the first turn stays for the thread's later turns.
+    let mut turn_params = json!({"threadId":thread,"input":[{"type":"text","text":prompt}]});
+    if let Some(effort) = &options.effort {
+        turn_params["effort"] = json!(effort);
+    }
     send(
         &stdin,
-        &json!({"jsonrpc":"2.0","id":3,"method":"turn/start","params":{
-            "threadId":thread,"input":[{"type":"text","text":prompt}]
-        }}),
+        &json!({"jsonrpc":"2.0","id":3,"method":"turn/start","params":turn_params}),
     )?;
     response(&mut reader, 3)?;
     Ok((child, stdin.into_inner().unwrap(), reader, thread))
@@ -251,26 +513,41 @@ fn claude_message(text: &str) -> Value {
     })
 }
 
+/// Claude Code's arguments: fixed, plus the picked model and effort as separate values.
+fn claude_args(session_id: &str, options: &AgentOptions) -> Vec<String> {
+    let mut args: Vec<String> = [
+        "-p",
+        "--verbose",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--permission-mode",
+        "manual",
+        "--permission-prompts",
+        "host",
+        "--session-id",
+        session_id,
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    if let Some(model) = &options.model {
+        args.extend(["--model".into(), model.clone()]);
+    }
+    if let Some(effort) = &options.effort {
+        args.extend(["--effort".into(), effort.clone()]);
+    }
+    args
+}
+
 fn start_claude(
     directory: &str,
     prompt: &str,
+    options: &AgentOptions,
 ) -> Result<(Child, ChildStdin, BufReader<ChildStdout>, String), String> {
     let session_id = uuid::Uuid::new_v4().to_string();
     let mut child = Command::new("claude")
-        .args([
-            "-p",
-            "--verbose",
-            "--input-format",
-            "stream-json",
-            "--output-format",
-            "stream-json",
-            "--permission-mode",
-            "manual",
-            "--permission-prompts",
-            "host",
-            "--session-id",
-            &session_id,
-        ])
+        .args(claude_args(&session_id, options))
         .current_dir(directory)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -291,6 +568,7 @@ fn start_claude(
 fn start_opencode(
     directory: &str,
     prompt: &str,
+    options: &AgentOptions,
 ) -> Result<
     (
         Child,
@@ -308,7 +586,8 @@ fn start_opencode(
         .port();
     drop(listener);
     let password = uuid::Uuid::new_v4().to_string();
-    let mut child = Command::new("opencode")
+    let mut command = Command::new("opencode");
+    command
         .args([
             "serve",
             "--hostname",
@@ -316,7 +595,15 @@ fn start_opencode(
             "--port",
             &port.to_string(),
         ])
-        .env("OPENCODE_PASSWORD", &password)
+        .env("OPENCODE_PASSWORD", &password);
+    if let Some(model) = &options.model {
+        // OpenCode merges this inline configuration over the user's own.
+        command.env(
+            "OPENCODE_CONFIG_CONTENT",
+            json!({ "model": model }).to_string(),
+        );
+    }
+    let mut child = command
         .current_dir(directory)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -744,7 +1031,7 @@ fn read_opencode(
 #[tauri::command]
 pub async fn task_agent_start_local(
     app: tauri::AppHandle,
-    request: StartLocalRequest,
+    mut request: StartLocalRequest,
 ) -> Result<Session, String> {
     blocking(move || {
         if request.prompt.trim().is_empty() {
@@ -753,6 +1040,11 @@ pub async fn task_agent_start_local(
         if app.state::<Sessions>().load(&request.task_id)?.is_some() {
             return Err("That task already has an agent session".into());
         }
+        let options = agent_options(
+            request.provider,
+            request.model.take(),
+            request.effort.take(),
+        )?;
         let workspace = app.state::<Sessions>().prepare_local_workspace(
             &request.task_id,
             &request.repository,
@@ -760,14 +1052,18 @@ pub async fn task_agent_start_local(
             &request.branch,
             request.existing_branch,
         )?;
-        let started =
-            match start_provider(request.provider, &workspace.worktree, request.prompt.trim()) {
-                Ok(value) => value,
-                Err(error) => {
-                    let _ = app.state::<Sessions>().cleanup_local_workspace(&workspace);
-                    return Err(error);
-                }
-            };
+        let started = match start_provider(
+            request.provider,
+            &workspace.worktree,
+            request.prompt.trim(),
+            &options,
+        ) {
+            Ok(value) => value,
+            Err(error) => {
+                let _ = app.state::<Sessions>().cleanup_local_workspace(&workspace);
+                return Err(error);
+            }
+        };
         let thread = match &started {
             Started::Lines { provider_id, .. } | Started::OpenCode { provider_id, .. } => {
                 provider_id.clone()
@@ -843,7 +1139,7 @@ pub async fn task_agent_start_local(
 #[tauri::command]
 pub async fn task_agent_start_remote(
     app: tauri::AppHandle,
-    request: StartRemoteRequest,
+    mut request: StartRemoteRequest,
 ) -> Result<Session, String> {
     if request.prompt.trim().is_empty() {
         return Err("The agent prompt cannot be empty".into());
@@ -851,6 +1147,11 @@ pub async fn task_agent_start_remote(
     if app.state::<Sessions>().load(&request.task_id)?.is_some() {
         return Err("That task already has an agent session".into());
     }
+    let options = agent_options(
+        request.provider,
+        request.model.take(),
+        request.effort.take(),
+    )?;
     let workspace = app
         .state::<GitLab>()
         .prepare_remote(
@@ -864,6 +1165,7 @@ pub async fn task_agent_start_remote(
         request.provider,
         &workspace.cache_path,
         request.prompt.trim(),
+        &options,
     ) {
         Ok(value) => value,
         Err(error) => {
@@ -1333,6 +1635,70 @@ pub fn task_agent_answer_input(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_and_effort_are_names_and_empty_keeps_the_provider_default() {
+        assert_eq!(
+            agent_options(Provider::Codex, Some(" ".into()), Some(String::new())).unwrap(),
+            AgentOptions::default()
+        );
+        let picked = agent_options(
+            Provider::Claude,
+            Some("opus[1m]".into()),
+            Some("high".into()),
+        )
+        .unwrap();
+        assert_eq!(picked.model.as_deref(), Some("opus[1m]"));
+        assert_eq!(picked.effort.as_deref(), Some("high"));
+        assert!(agent_options(Provider::Opencode, Some("anthropic/claude".into()), None).is_ok());
+        for model in ["--dangerous", "a b", "x;rm", "-m"] {
+            assert!(
+                agent_options(Provider::Claude, Some(model.into()), None).is_err(),
+                "{model}"
+            );
+        }
+        assert!(agent_options(Provider::Claude, None, Some("--max".into())).is_err());
+        assert!(agent_options(Provider::Opencode, None, Some("high".into())).is_err());
+    }
+
+    #[test]
+    fn claude_gets_the_model_and_effort_as_separate_arguments() {
+        let options = AgentOptions {
+            model: Some("sonnet".into()),
+            effort: Some("max".into()),
+        };
+        let args = claude_args("id", &options);
+        assert_eq!(
+            args[args.len() - 4..],
+            ["--model", "sonnet", "--effort", "max"]
+        );
+        assert!(!claude_args("id", &AgentOptions::default()).contains(&"--model".to_owned()));
+    }
+
+    #[test]
+    fn provider_model_lists_keep_what_their_pickers_show() {
+        let codex = codex_model_list(&json!({"data":[
+            {"id":"a","model":"gpt-a","displayName":"GPT A","hidden":false,"isDefault":true,
+             "defaultReasoningEffort":"medium",
+             "supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}]},
+            {"id":"h","model":"hidden","displayName":"H","hidden":true}
+        ]}));
+        assert_eq!(
+            codex,
+            [AgentModel {
+                id: "gpt-a".into(),
+                label: "GPT A".into(),
+                efforts: vec!["low".into(), "high".into()],
+                default_effort: Some("medium".into()),
+                is_default: true,
+            }]
+        );
+        let opencode = opencode_model_list("anthropic/claude-x\nnot a model\nopenai/gpt-y\n\n");
+        assert_eq!(
+            opencode.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            ["anthropic/claude-x", "openai/gpt-y"]
+        );
+    }
 
     #[test]
     fn open_code_event_fields_accept_documented_and_wrapped_shapes() {

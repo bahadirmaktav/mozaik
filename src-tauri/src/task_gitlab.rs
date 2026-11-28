@@ -21,6 +21,9 @@ const MAX_BODY: usize = 8 * 1024 * 1024;
 struct Config {
     origin: String,
     clone_protocol: CloneProtocol,
+    /// The group whose projects remote tasks pick from (an ID or a full path).
+    #[serde(default)]
+    group: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug)]
@@ -36,6 +39,7 @@ pub struct GitLabSettings {
     origin: Option<String>,
     clone_protocol: CloneProtocol,
     has_token: bool,
+    group: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -241,6 +245,48 @@ pub fn task_gitlab_settings(state: tauri::State<'_, GitLab>) -> Result<GitLabSet
         has_token: config
             .as_ref()
             .is_some_and(|value| token(&value.origin).is_ok()),
+        group: config.and_then(|value| value.group),
+    })
+}
+
+/// A GitLab group ID or full path (`team/subgroup`); empty clears it.
+fn valid_group(group: &str) -> Result<Option<String>, String> {
+    let group = group.trim().trim_matches('/');
+    if group.is_empty() {
+        return Ok(None);
+    }
+    let valid = group.len() <= 255
+        && group.split('/').all(|part| {
+            !part.is_empty()
+                && part != "."
+                && part != ".."
+                && !part.starts_with('-')
+                && part
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        });
+    if valid {
+        Ok(Some(group.to_owned()))
+    } else {
+        Err("Enter a GitLab group ID or path such as team/subgroup".into())
+    }
+}
+
+#[tauri::command]
+pub fn task_gitlab_set_group(
+    state: tauri::State<'_, GitLab>,
+    group: String,
+) -> Result<GitLabSettings, String> {
+    let group = valid_group(&group)?;
+    let mut config = state.load()?.ok_or("Connect GitLab first")?;
+    config.group = group;
+    state.save(&config)?;
+    let has_token = token(&config.origin).is_ok();
+    Ok(GitLabSettings {
+        origin: Some(config.origin),
+        clone_protocol: config.clone_protocol,
+        has_token,
+        group: config.group,
     })
 }
 
@@ -255,9 +301,11 @@ pub async fn task_gitlab_connect(
     if token_value.trim().is_empty() {
         return Err("Enter a GitLab personal access token".into());
     }
+    let group = state.load().ok().flatten().and_then(|value| value.group);
     let config = Config {
         origin: origin.clone(),
         clone_protocol,
+        group: group.clone(),
     };
     let temporary = Api {
         origin: origin.clone(),
@@ -273,6 +321,7 @@ pub async fn task_gitlab_connect(
         origin: Some(origin),
         clone_protocol,
         has_token: true,
+        group,
     })
 }
 
@@ -308,36 +357,39 @@ fn project(value: &Value) -> Option<Project> {
     })
 }
 
+/// The projects of the group set in Tasks settings, its subgroups' included.
 #[tauri::command]
-pub async fn task_gitlab_projects(
-    state: tauri::State<'_, GitLab>,
-    search: String,
-    page: u32,
-) -> Result<Vec<Project>, String> {
-    let api = Api::new(&state.load()?.ok_or("GitLab is not configured")?)?;
+pub async fn task_gitlab_projects(state: tauri::State<'_, GitLab>) -> Result<Vec<Project>, String> {
+    let config = state.load()?.ok_or("GitLab is not configured")?;
+    let group = config
+        .group
+        .clone()
+        .ok_or("Set a GitLab group in Settings → Tasks")?;
+    let api = Api::new(&config)?;
+    let path = format!("groups/{}/projects", group.replace('/', "%2F"));
     let mut result = Vec::new();
-    let mut current = page.max(1);
-    loop {
+    for page in 1..=20u32 {
         let value = api
             .get(
-                "projects",
+                &path,
                 &[
-                    ("membership", "true".into()),
-                    ("search", search.clone()),
+                    ("include_subgroups", "true".into()),
+                    ("archived", "false".into()),
                     ("simple", "true".into()),
-                    ("per_page", "50".into()),
-                    ("page", current.to_string()),
+                    ("order_by", "path".into()),
+                    ("sort", "asc".into()),
+                    ("per_page", "100".into()),
+                    ("page", page.to_string()),
                 ],
             )
             .await?;
         let items = value.as_array().cloned().unwrap_or_default();
-        let count = items.len();
         result.extend(items.iter().filter_map(project));
-        if count < 50 || current >= page.max(1) + 19 {
+        if items.len() < 100 {
             break;
         }
-        current += 1;
     }
+    result.sort_by(|a, b| a.path_with_namespace.cmp(&b.path_with_namespace));
     Ok(result)
 }
 
@@ -348,18 +400,29 @@ pub async fn task_gitlab_branches(
     search: String,
 ) -> Result<Vec<String>, String> {
     let api = Api::new(&state.load()?.ok_or("GitLab is not configured")?)?;
-    let value = api
-        .get(
-            &format!("projects/{project_id}/repository/branches"),
-            &[("search", search), ("per_page", "100".into())],
-        )
-        .await?;
-    Ok(value
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|branch| branch.get("name")?.as_str().map(str::to_owned))
-        .collect())
+    let mut names = Vec::new();
+    for page in 1..=10u32 {
+        let value = api
+            .get(
+                &format!("projects/{project_id}/repository/branches"),
+                &[
+                    ("search", search.clone()),
+                    ("per_page", "100".into()),
+                    ("page", page.to_string()),
+                ],
+            )
+            .await?;
+        let items = value.as_array().cloned().unwrap_or_default();
+        names.extend(
+            items
+                .iter()
+                .filter_map(|branch| branch.get("name")?.as_str().map(str::to_owned)),
+        );
+        if items.len() < 100 {
+            break;
+        }
+    }
+    Ok(names)
 }
 
 fn git(directory: &Path, args: &[&str]) -> Result<Output, String> {
@@ -662,5 +725,18 @@ mod tests {
         assert!(valid_origin("https://token@gitlab.example").is_err());
         assert!(validate_branch("feature/task-1", "source branch").is_ok());
         assert!(validate_branch("../main", "source branch").is_err());
+    }
+
+    #[test]
+    fn groups_are_an_id_or_a_path() {
+        assert_eq!(valid_group(" 42 ").unwrap().as_deref(), Some("42"));
+        assert_eq!(
+            valid_group("/team/sub-group.x/").unwrap().as_deref(),
+            Some("team/sub-group.x")
+        );
+        assert_eq!(valid_group("").unwrap(), None);
+        for bad in ["team/../x", "team//x", "-x", "a b", "team?x=1", "a%2Fb"] {
+            assert!(valid_group(bad).is_err(), "{bad}");
+        }
     }
 }

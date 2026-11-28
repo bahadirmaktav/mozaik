@@ -5,6 +5,8 @@ export interface GitLabSettings {
   origin: string | null;
   cloneProtocol: CloneProtocol;
   hasToken: boolean;
+  /** The group whose projects remote tasks pick from. */
+  group: string | null;
 }
 export interface GitLabProject {
   id: number;
@@ -21,8 +23,10 @@ export const taskGitlabBackend = {
       tokenValue: token,
       cloneProtocol,
     }),
-  projects: (search: string, page = 1) =>
-    native<GitLabProject[]>("task_gitlab_projects", { search, page }),
+  setGroup: (group: string) =>
+    native<GitLabSettings>("task_gitlab_set_group", { group }),
+  /** The projects of the group set in Tasks settings. */
+  projects: () => native<GitLabProject[]>("task_gitlab_projects"),
   branches: (projectId: number, search = "") =>
     native<string[]>("task_gitlab_branches", { projectId, search }),
 };

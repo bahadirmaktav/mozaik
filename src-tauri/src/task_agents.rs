@@ -449,19 +449,7 @@ impl Sessions {
         if target.exists() {
             return Err("That task already has a managed worktree".into());
         }
-        let repository = PathBuf::from(repository)
-            .canonicalize()
-            .map_err(|error| format!("The repository could not be opened: {error}"))?;
-        if !repository.is_dir() {
-            return Err("The repository path is not a folder".into());
-        }
-        let top = git(&repository, ["rev-parse", "--show-toplevel"])?;
-        let top = PathBuf::from(text(&top)?)
-            .canonicalize()
-            .map_err(|error| format!("The Git repository could not be resolved: {error}"))?;
-        if top != repository {
-            return Err("Choose the root folder of the Git repository".into());
-        }
+        let repository = repository_root(repository)?;
         check_ref(base_ref, "base ref")?;
         check_ref(branch, "branch")?;
         git(&repository, ["check-ref-format", "--branch", branch])?;
@@ -541,6 +529,77 @@ impl Sessions {
     }
 }
 
+/// The root folder of a Git repository the user chose; any other folder is refused.
+fn repository_root(repository: &str) -> Result<PathBuf, String> {
+    let repository = PathBuf::from(repository)
+        .canonicalize()
+        .map_err(|error| format!("The repository could not be opened: {error}"))?;
+    if !repository.is_dir() {
+        return Err("The repository path is not a folder".into());
+    }
+    let top = git(&repository, ["rev-parse", "--show-toplevel"])?;
+    let top = PathBuf::from(text(&top)?)
+        .canonicalize()
+        .map_err(|error| format!("The Git repository could not be resolved: {error}"))?;
+    if top != repository {
+        return Err("Choose the root folder of the Git repository".into());
+    }
+    Ok(repository)
+}
+
+#[derive(Serialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalBranches {
+    current: Option<String>,
+    local: Vec<String>,
+    remote: Vec<String>,
+}
+
+/// Splits `git for-each-ref --format=%(refname)` into local and remote-tracking branch names;
+/// a remote's `HEAD` alias is left out.
+fn branch_names(refs: &str) -> (Vec<String>, Vec<String>) {
+    let (mut local, mut remote) = (Vec::new(), Vec::new());
+    for line in refs.lines().map(str::trim) {
+        if let Some(name) = line.strip_prefix("refs/heads/") {
+            local.push(name.to_owned());
+        } else if let Some(name) = line.strip_prefix("refs/remotes/")
+            && !name.ends_with("/HEAD")
+            && name.contains('/')
+        {
+            remote.push(name.to_owned());
+        }
+    }
+    (local, remote)
+}
+
+/// The branches a local task can start from, read from the repository the user chose.
+#[tauri::command]
+pub async fn task_local_branches(repository: String) -> Result<LocalBranches, String> {
+    crate::directory::blocking(move || {
+        let root = repository_root(&repository)?;
+        let refs = git(
+            &root,
+            [
+                "for-each-ref",
+                "--format=%(refname)",
+                "refs/heads",
+                "refs/remotes",
+            ],
+        )?;
+        let (local, remote) = branch_names(&text(&refs)?);
+        let current = git(&root, ["symbolic-ref", "--quiet", "--short", "HEAD"])
+            .ok()
+            .and_then(|output| text(&output).ok())
+            .filter(|name| !name.is_empty());
+        Ok(LocalBranches {
+            current,
+            local,
+            remote,
+        })
+    })
+    .await
+}
+
 pub(crate) fn check_ref(value: &str, label: &str) -> Result<(), String> {
     if value.is_empty()
         || value.starts_with('-')
@@ -611,6 +670,20 @@ mod tests {
             base_ref: "main".into(),
             branch: "task/one".into(),
         })
+    }
+
+    #[test]
+    fn branch_lists_split_local_and_remote_without_head_aliases() {
+        let (local, remote) = branch_names(
+            "refs/heads/main
+refs/heads/feature/x
+refs/remotes/origin/HEAD
+refs/remotes/origin/main
+refs/remotes/origin
+",
+        );
+        assert_eq!(local, ["main", "feature/x"]);
+        assert_eq!(remote, ["origin/main"]);
     }
 
     #[test]
