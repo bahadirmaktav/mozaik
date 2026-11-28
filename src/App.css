@@ -1031,6 +1031,7 @@ button.danger:hover {
   height: 100%;
   display: flex;
   flex-direction: column;
+  container-type: inline-size;
   background: var(--editor);
   font-size: calc(12px * var(--ide-zoom));
   outline: none;
@@ -1111,6 +1112,73 @@ button.danger:hover {
 .tasks-section {
   border-bottom: 1px solid transparent;
   padding-bottom: 4px;
+}
+
+/* At board width the same status groups become Kanban columns. Keeping the existing rows,
+   anchors and pointer model means resizing a panel never changes task data or drag semantics. */
+@container (min-width: 900px) {
+  .tasks-sections {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    overflow: hidden;
+    padding: 10px;
+  }
+  .tasks-section {
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+  }
+  .tasks-section.drop-end {
+    border-color: var(--accent);
+  }
+  .tasks-section-header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 6px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .tasks-rows {
+    padding: 6px;
+  }
+  .task-row {
+    height: auto;
+    min-height: 58px;
+    margin-bottom: 6px;
+    padding: 6px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--editor);
+  }
+  .task-open {
+    height: auto;
+    min-height: 44px;
+    flex-wrap: wrap;
+    align-content: center;
+  }
+  .task-title {
+    flex-basis: calc(100% - 34px);
+  }
+  .task-list-name {
+    order: 2;
+    max-width: 60%;
+  }
+  .task-priority {
+    order: 3;
+    margin-left: auto;
+  }
+  .task-slot {
+    height: 58px;
+    margin: 0 6px 6px;
+  }
+  .tasks-quick-add {
+    margin: 6px;
+  }
 }
 .tasks-section.drop-end {
   border-bottom-color: var(--accent);
