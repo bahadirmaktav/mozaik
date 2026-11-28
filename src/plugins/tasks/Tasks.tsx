@@ -436,7 +436,12 @@ function ListScreen({
       return;
     }
     const { before, after } = anchors(rest, index);
-    void tasks.move(d.id, d.target.status, before, after);
+    const status = d.target.status;
+    const moved = doc.tasks.find((t) => t.id === d.id);
+    void tasks.move(d.id, status, before, after).then((ok) => {
+      if (ok && moved?.jira && status !== d.from)
+        void offerJiraTransition(moved, status);
+    });
   }
   function rowKey(event: KeyboardEvent<HTMLButtonElement>, task: Task) {
     const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
@@ -697,32 +702,79 @@ async function completeAgentTask(task: Task, agentSession: AgentSession) {
       result = await taskAgentsBackend.complete(task.id, true);
     }
     if (result.warning) window.alert(result.warning);
-    if (result.completed && task.jira) {
-      const transitions = await taskJiraBackend.transitions(task.jira.key);
-      const done = transitions.find(
-        (transition) =>
-          transition.category === "done" ||
-          /done|complete|resolve/i.test(transition.name),
+    if (result.completed && task.jira)
+      await offerJiraDone(
+        task.jira.key,
+        agentSession.resultSummary ?? "Completed in Mozaik.",
       );
-      if (
-        done &&
-        window.confirm(
-          `Move ${task.jira.key} to ${done.toStatus} and add the agent summary as a comment?`,
-        )
-      ) {
-        const suggested = agentSession.resultSummary ?? "Completed in Mozaik.";
-        const comment = window.prompt("JIRA completion comment", suggested);
-        if (comment !== null) {
-          const worklog = window.prompt("Optional worklog minutes", "");
-          await taskJiraBackend.transition(
-            task.jira.key,
-            done.id,
-            comment,
-            worklog?.trim() ? Number(worklog) : null,
-          );
-        }
-      }
+  } catch (failure) {
+    window.alert(String(failure).replace(/^Error: /, ""));
+  }
+}
+
+const columnNames: Record<Status, string> = {
+  todo: "Todo",
+  in_progress: "In Progress",
+  done: "Done",
+};
+
+/** Offers the issue's Done transition, then an optional comment and worklog. */
+async function offerJiraDone(key: string, suggestedComment: string) {
+  const transitions = await taskJiraBackend.transitions(key);
+  const done = transitions.find(
+    (transition) =>
+      transition.category === "done" ||
+      /done|complete|resolve/i.test(transition.name),
+  );
+  if (!done) {
+    window.alert(`JIRA has no transition from this status to Done for ${key}.`);
+    return;
+  }
+  if (!window.confirm(`Move ${key} to ${done.toStatus} in JIRA?`)) return;
+  const comment = window.prompt(
+    "Optional JIRA comment (leave empty for none)",
+    suggestedComment,
+  );
+  if (comment === null) return;
+  const worklog = window.prompt("Optional worklog minutes", "");
+  if (worklog === null) return;
+  const minutes = Number(worklog.trim());
+  await taskJiraBackend.transition(
+    key,
+    done.id,
+    comment,
+    worklog.trim() && Number.isFinite(minutes) && minutes > 0
+      ? Math.round(minutes)
+      : null,
+  );
+}
+
+/** After the user moved a JIRA task to another column by hand, asks whether JIRA follows.
+ * Nothing is sent without a yes; the Mozaik move stays whatever JIRA answers. */
+async function offerJiraTransition(task: Task, status: Status) {
+  if (!task.jira) return;
+  const key = task.jira.key;
+  try {
+    if (status === "done") {
+      await offerJiraDone(key, "");
+      return;
     }
+    const transitions = await taskJiraBackend.transitions(key);
+    const [category, name] =
+      status === "in_progress"
+        ? ["indeterminate", /in progress|start progress/i]
+        : ["new", /to do|todo|open|reopen|backlog|stop progress/i];
+    const match =
+      transitions.find((transition) => transition.category === category) ??
+      transitions.find((transition) => name.test(transition.name));
+    if (!match) {
+      window.alert(
+        `JIRA has no transition from this status to ${columnNames[status]} for ${key}.`,
+      );
+      return;
+    }
+    if (window.confirm(`Move ${key} to ${match.toStatus} in JIRA?`))
+      await taskJiraBackend.transition(key, match.id);
   } catch (failure) {
     window.alert(String(failure).replace(/^Error: /, ""));
   }
@@ -858,7 +910,11 @@ function TaskDetail({
   });
   async function changeStatus(status: Status) {
     if (status !== "done" || !agentSession) {
-      await tasks.update(task.id, { status });
+      const previous = task.status;
+      if (await tasks.update(task.id, { status })) {
+        if (task.jira && status !== previous)
+          await offerJiraTransition(task, status);
+      }
       return;
     }
     await completeAgentTask(task, agentSession);

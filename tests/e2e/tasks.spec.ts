@@ -814,3 +814,96 @@ test("JIRA tasks keep JIRA's title and description, the rest stays editable", as
     ),
   ).toHaveLength(2);
 });
+
+test("moving a JIRA task by hand asks before JIRA follows", async ({
+  page,
+}) => {
+  await start(page, "jira");
+  await page.evaluate(async () => {
+    const jira = (
+      await import(
+        performance
+          .getEntriesByType("resource")
+          .map((e) => e.name)
+          .find(
+            (url) => new URL(url).pathname === "/src/services/taskJira.ts",
+          ) ?? "/src/services/taskJira.ts"
+      )
+    ).taskJiraBackend;
+    const sent: unknown[] = [];
+    (window as any).__jira = sent;
+    jira.transitions = async () => [
+      { id: "11", name: "Stop Progress", toStatus: "To Do", category: "new" },
+      {
+        id: "21",
+        name: "Start Progress",
+        toStatus: "In Progress",
+        category: "indeterminate",
+      },
+      { id: "31", name: "Resolve", toStatus: "Resolved", category: "done" },
+    ];
+    jira.transition = async (...args: unknown[]) => {
+      sent.push(args);
+    };
+  });
+  const answers: (string | boolean)[] = [];
+  const asked: string[] = [];
+  page.on("dialog", (dialog) => {
+    asked.push(dialog.message());
+    const answer = answers.shift();
+    if (answer === false) void dialog.dismiss();
+    else void dialog.accept(typeof answer === "string" ? answer : undefined);
+  });
+  const sent = () => page.evaluate(() => (window as any).__jira);
+  const status = (id: string) =>
+    fake(page).then((doc) => doc.tasks.find((t: any) => t.id === id).status);
+
+  // Dragging the card to In Progress, then accepting, sends the In Progress transition.
+  answers.push(true);
+  const handle = page
+    .locator(".task-row", { hasText: "Imported issue" })
+    .locator(".task-handle");
+  const box = (await handle.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 10, box.y + box.height / 2, {
+    steps: 3,
+  });
+  const delta = (await page
+    .locator(".tasks-section .task-row", { hasText: "Delta" })
+    .boundingBox())!;
+  await page.mouse.move(delta.x + 40, delta.y + delta.height - 3, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(sent).toEqual([["MOZ-7", "21"]]);
+  expect(asked).toEqual(["Move MOZ-7 to In Progress in JIRA?"]);
+  expect(await status("Issue")).toBe("in_progress");
+
+  // Dismissing sends nothing; the Mozaik column stays as moved.
+  answers.push(false);
+  await page
+    .getByRole("button", { name: /^Imported issue, JIRA MOZ-7,/ })
+    .click();
+  await page.getByRole("combobox", { name: "Status" }).selectOption("todo");
+  await expect.poll(() => asked.length).toBe(2);
+  expect(asked[1]).toBe("Move MOZ-7 to To Do in JIRA?");
+  expect(await status("Issue")).toBe("todo");
+  expect(await sent()).toHaveLength(1);
+
+  // Done asks for the transition, a comment and a worklog.
+  answers.push(true, "Fixed by hand", "45");
+  await page.getByRole("combobox", { name: "Status" }).selectOption("done");
+  await expect.poll(sent).toEqual([
+    ["MOZ-7", "21"],
+    ["MOZ-7", "31", "Fixed by hand", 45],
+  ]);
+
+  // A local task's move asks nothing.
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /^Alpha, Local,/ }).click();
+  await page
+    .getByRole("combobox", { name: "Status" })
+    .selectOption("in_progress");
+  await expect.poll(() => status("Alpha")).toBe("in_progress");
+  expect(asked).toHaveLength(5);
+  expect(await sent()).toHaveLength(2);
+});
