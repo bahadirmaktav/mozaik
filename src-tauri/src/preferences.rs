@@ -88,6 +88,10 @@ pub struct Preferences {
     /// in their project folder.
     #[serde(rename = "terminalFolder")]
     pub terminal_folder: Option<String>,
+    /// The lines a terminal keeps above its screen. Each line costs memory in every terminal
+    /// (12 bytes a cell), so the default is VS Code's 1000.
+    #[serde(rename = "terminalScrollback")]
+    pub terminal_scrollback: u32,
     /// The folder a new File Manager panel shows; `None` is the home folder.
     #[serde(rename = "fileManagerFolder")]
     pub file_manager_folder: Option<String>,
@@ -143,6 +147,7 @@ pub const IDE_FONT_SIZES: std::ops::RangeInclusive<u32> = 8..=32;
 pub const PALETTE_SIZES: std::ops::RangeInclusive<u32> = 80..=200;
 pub const MINIMAP_WIDTHS: std::ops::RangeInclusive<u32> = 40..=240;
 pub const MINIMAP_SCALES: std::ops::RangeInclusive<u32> = 1..=3;
+pub const SCROLLBACK_LINES: std::ops::RangeInclusive<u32> = 100..=50_000;
 pub const DEFAULT_TODO_TAGS: [&str; 7] = ["TODO", "FIXME", "BUG", "HACK", "XXX", "NOTE", "INFO"];
 impl Default for Preferences {
     fn default() -> Self {
@@ -152,6 +157,7 @@ impl Default for Preferences {
             todo_tags: DEFAULT_TODO_TAGS.iter().map(|t| t.to_string()).collect(),
             word_wrap: true,
             terminal_folder: None,
+            terminal_scrollback: 1000,
             file_manager_folder: None,
             notes_folder: None,
             fonts: Fonts::default(),
@@ -204,6 +210,13 @@ impl Preferences {
                 "The minimap width must be between {} and {} pixels",
                 MINIMAP_WIDTHS.start(),
                 MINIMAP_WIDTHS.end()
+            ));
+        }
+        if !SCROLLBACK_LINES.contains(&self.terminal_scrollback) {
+            return Err(format!(
+                "Terminal scrollback must be between {} and {} lines",
+                SCROLLBACK_LINES.start(),
+                SCROLLBACK_LINES.end()
             ));
         }
         if !MINIMAP_SCALES.contains(&self.ide_minimap_scale) {
@@ -487,7 +500,11 @@ mod tests {
         );
         assert!(load(&file).unwrap().word_wrap);
         assert_eq!(load(&file).unwrap().ide_minimap_width, 72);
+        assert_eq!(load(&file).unwrap().terminal_scrollback, 1000);
         preferences.keybindings.clear();
+        preferences.terminal_scrollback = 50;
+        assert!(preferences.validate().is_err());
+        preferences.terminal_scrollback = 5000;
         preferences.ide_minimap_width = 20;
         assert!(preferences.validate().is_err());
         preferences.ide_minimap_width = 120;

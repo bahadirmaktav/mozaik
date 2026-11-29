@@ -53,6 +53,8 @@ export interface Preferences {
   wordWrap: boolean;
   /** The folder new terminals start in; null is the home folder. */
   terminalFolder: string | null;
+  /** The lines a terminal keeps above its screen (each costs memory in every terminal). */
+  terminalScrollback: number;
   /** The folder a new File Manager panel shows; null is the home folder. */
   fileManagerFolder: string | null;
   /** The notes folder: notes are its Markdown files, groups its subfolders. */
@@ -89,6 +91,11 @@ export const IDE_FONT_SIZE = { default: 13, min: 8, max: 32 };
 export const MINIMAP_WIDTH = { default: 72, min: 40, max: 240, step: 8 };
 export const MINIMAP_SCALES = [1, 2, 3];
 export const PALETTE_SIZE = { default: 100, min: 80, max: 200, step: 10 };
+/** The scrollback choices; Rust accepts 100 to 50000 lines. */
+export const SCROLLBACK = {
+  default: 1000,
+  choices: [500, 1000, 2000, 5000, 10000, 25000, 50000],
+};
 export const DEFAULT_TODO_TAGS = [
   "TODO",
   "FIXME",
@@ -104,6 +111,7 @@ export const defaultPreferences: Preferences = {
   todoTags: DEFAULT_TODO_TAGS,
   wordWrap: true,
   terminalFolder: null,
+  terminalScrollback: SCROLLBACK.default,
   fileManagerFolder: null,
   notesFolder: null,
   fonts: defaultFonts,

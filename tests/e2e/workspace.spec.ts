@@ -1319,6 +1319,10 @@ test("terminals and file managers start in the folder chosen in settings", async
   await settings.getByRole("button", { name: "Save", exact: true }).click();
   await expect(settings.getByRole("alert")).toContainText("a .ps1 file");
   await prompt.fill(" /home/me/prompt.ps1 ");
+  // Scrollback costs memory in every terminal: VS Code's 1000 lines unless raised.
+  const scrollback = settings.getByRole("combobox", { name: "Scrollback" });
+  await expect(scrollback).toHaveValue("1000");
+  await scrollback.selectOption("5000");
   await settings.getByRole("tab", { name: "File Manager" }).click();
   await settings
     .getByRole("textbox", { name: "File Manager start folder" })
@@ -1335,11 +1339,25 @@ test("terminals and file managers start in the folder chosen in settings", async
           (url) => new URL(url).pathname === "/src/services/preferences.ts",
         ) ?? "/src/services/preferences.ts";
     const { preferencesBackend } = await import(loaded);
-    return preferencesBackend.get();
+    const terminals =
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find(
+          (url) => new URL(url).pathname === "/src/terminal-core/scrollback.ts",
+        ) ?? "/src/terminal-core/scrollback.ts";
+    const { currentScrollback } = await import(terminals);
+    return {
+      ...(await preferencesBackend.get()),
+      applied: currentScrollback(),
+    };
   });
   expect(saved.terminalFolder).toBe("/home/me/projects");
   expect(saved.fileManagerFolder).toBe("/home/me");
   expect(saved.powershellPrompt).toBe("/home/me/prompt.ps1");
+  expect(saved.terminalScrollback).toBe(5000);
+  // The open terminals follow at once (new ones start with it).
+  expect(saved.applied).toBe(5000);
 });
 test("layout templates save the modules and their places, and open after asking", async ({
   page,

@@ -124,8 +124,10 @@ import {
   IDE_FONT_SIZE,
   MINIMAP_WIDTH,
   preferencesBackend,
+  SCROLLBACK,
   type Preferences,
 } from "./services/preferences";
+import { setScrollback } from "./terminal-core/scrollback";
 import { applyTheme, THEMES } from "./workspace/themes";
 import { setPinsPlacement } from "./services/pins";
 import { setMinimap } from "./plugins/ide/minimap";
@@ -2697,6 +2699,7 @@ export default function App() {
     });
     setCppTheme(next.ideCppTheme);
     setDiffChangesOnly(next.ideDiffChangesOnly ?? false);
+    setScrollback(next.terminalScrollback ?? SCROLLBACK.default);
     document.documentElement.style.setProperty(
       "--palette-zoom",
       String((next.paletteSize ?? 100) / 100),

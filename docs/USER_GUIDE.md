@@ -95,6 +95,8 @@ While a terminal has focus, Ctrl+N/O/S/W go to the shell. The **+** in a Termina
 lists the shells found on your system (the default one marked) and adds the one you pick as a
 new tab; a double click on the tab strip adds one with the default shell. Right-click a
 terminal tab and choose **Rename** to name it (an empty name gives back the shell's).
+A terminal keeps 1,000 lines above its screen; Settings → Terminal → **Scrollback** keeps more
+(up to 50,000), at the cost of memory in every terminal.
 
 ## File Manager
 

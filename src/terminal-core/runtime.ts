@@ -15,6 +15,7 @@ import { currentTerminalFont, onTerminalFont } from "../workspace/fonts";
 import { currentTheme, onTheme, type Theme } from "../workspace/themes";
 import { onIdeZoom } from "../workspace/ideZoom";
 import { onModuleZoom } from "../workspace/moduleZoom";
+import { currentScrollback, onScrollback } from "./scrollback";
 
 type TerminalEvent =
   | { kind: "data"; data: string }
@@ -37,7 +38,6 @@ interface Runtime {
 }
 // Must stay below the native high-water mark so a blocked reader is always released.
 const ACK_BATCH = 32 * 1024;
-const SCROLLBACK = 5000;
 // Windows terminals paste with Ctrl+V; on Linux Ctrl+V stays the shell's quoted insert.
 const windows = navigator.userAgent.includes("Windows");
 const runtimes: Map<string, Runtime> =
@@ -104,7 +104,7 @@ function create(id: string): Runtime {
   const term = new Terminal({
     fontFamily: currentTerminalFont(),
     fontSize: 13,
-    scrollback: SCROLLBACK,
+    scrollback: currentScrollback(),
     cursorBlink: !reducedMotion,
     windowsPty: windows ? { backend: "conpty" } : undefined,
     theme: colors(currentTheme()),
@@ -270,6 +270,11 @@ onTerminalFont((font) => {
     runtime.term.options.fontFamily = font;
     fitNow(runtime);
   }
+});
+// Fewer scrollback lines drop the oldest of every open terminal at once.
+onScrollback((lines) => {
+  for (const runtime of runtimes.values())
+    runtime.term.options.scrollback = lines;
 });
 // So does a theme, also while the palette previews it.
 onTheme((theme) => {

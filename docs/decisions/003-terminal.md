@@ -27,7 +27,12 @@ Specification: local `.plans/Tessera_V0.2_Plan.md` (gitignored like the V0.1 pla
   512 Ki units; the renderer acknowledges in 32 Ki batches from xterm.js write callbacks.
   A flooding program blocks on its own PTY instead of freezing the UI. Hidden tabs keep
   processing output into their scrollback, so nothing is dropped beyond the scrollback.
-- Scrollback is 5,000 lines per terminal. This is a provisional bound, not a measurement.
+- Scrollback is a Terminal setting (Scrollback, 500 to 50,000 lines; Rust accepts 100 to
+  50,000), 1,000 by default as in VS Code. It was a fixed 5,000 until v0.20.0: xterm.js keeps
+  12 bytes a cell, so a full 200-column terminal held about 12 MB, and IDE terminals and
+  coding agent panels fill theirs quickly. A smaller value drops the oldest lines of every
+  open terminal at once. `terminal-core/scrollback.ts` keeps the value outside the lazy
+  xterm.js runtime.
 - Input is serialized per session in the renderer (one IPC write in flight, later keystrokes
   batched) and written by a dedicated Rust thread, so typing order is preserved.
 - xterm.js fits locally on every resize frame; the PTY resize IPC is debounced by 80 ms so

@@ -10,6 +10,7 @@ import {
   MINIMAP_SCALES,
   MINIMAP_WIDTH,
   preferencesBackend,
+  SCROLLBACK,
   type FontPreferences,
   type FontSizes,
   type Preferences,
@@ -1527,6 +1528,43 @@ export function Settings({
       reset: (d) => ({
         ...d,
         preferences: { ...d.preferences, terminalFolder: null },
+      }),
+    },
+    {
+      tab: "terminal",
+      section: "Shell",
+      label: "Scrollback",
+      description:
+        "How many lines a terminal keeps above its screen. Every terminal holds its lines in memory, so more lines cost more memory; fewer drop the oldest at once.",
+      keywords: "scrollback history lines buffer memory",
+      control: (
+        <select
+          aria-label="Scrollback"
+          value={draft.preferences.terminalScrollback ?? SCROLLBACK.default}
+          onChange={(e) =>
+            setDraft({
+              ...draft,
+              preferences: {
+                ...draft.preferences,
+                terminalScrollback: Number(e.target.value),
+              },
+            })
+          }
+        >
+          {SCROLLBACK.choices.map((lines) => (
+            <option key={lines} value={lines}>
+              {lines.toLocaleString("en-US")} lines
+              {lines === SCROLLBACK.default ? " (default)" : ""}
+            </option>
+          ))}
+        </select>
+      ),
+      reset: (d) => ({
+        ...d,
+        preferences: {
+          ...d.preferences,
+          terminalScrollback: SCROLLBACK.default,
+        },
       }),
     },
     {
