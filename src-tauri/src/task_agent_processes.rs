@@ -452,8 +452,15 @@ fn start_codex(
     options: &AgentOptions,
     resume: Option<&str>,
 ) -> Result<(Child, ChildStdin, BufReader<ChildStdout>, String), String> {
+    // Codex asks its questions through request_user_input (answered in the task's details)
+    // only with this feature; otherwise it ends the turn with the question as text.
     let mut child = Command::new("codex")
-        .args(["app-server", "--stdio"])
+        .args([
+            "app-server",
+            "--stdio",
+            "-c",
+            "features.default_mode_request_user_input=true",
+        ])
         .current_dir(directory)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -530,11 +537,12 @@ fn claude_args(session_id: &str, resume: bool, options: &AgentOptions) -> Vec<St
         "--output-format",
         "stream-json",
         // Auto mode: Claude's classifier allows or blocks each action; what it still asks
-        // comes to the host (the session view).
+        // comes to Mozaik as control requests on stdio (the task's details). The stdio prompt
+        // tool also makes AskUserQuestion available, which `--permission-prompts host` does not.
         "--permission-mode",
         "auto",
-        "--permission-prompts",
-        "host",
+        "--permission-prompt-tool",
+        "stdio",
         if resume { "--resume" } else { "--session-id" },
         session_id,
     ]
@@ -934,29 +942,22 @@ fn read_codex(
                         });
                     }
                     Some("item/tool/requestUserInput") => {
-                        let question = value
-                            .pointer("/params/questions/0/question")
-                            .and_then(Value::as_str)
-                            .unwrap_or("The agent needs input")
-                            .to_owned();
-                        let question_id = value
-                            .pointer("/params/questions/0/id")
-                            .and_then(Value::as_str)
-                            .map(str::to_owned);
+                        // Each question is answered in the task's details; the answers return
+                        // together, by question id, once each has one.
                         let request_id = value.get("id").cloned();
+                        let questions =
+                            codex_questions(value.pointer("/params").unwrap_or(&Value::Null));
                         let _ = update(&app, &task_id, |session| {
-                            session.add_message(MessageRole::System, question)?;
-                            session
-                                .request_input(
-                                    value
-                                        .pointer("/params/questions/0/question")
-                                        .and_then(Value::as_str)
-                                        .unwrap_or("The agent needs input")
-                                        .to_owned(),
-                                    question_id,
-                                    request_id,
-                                )
-                                .map(|_| ())
+                            for (id, text, options) in questions {
+                                session.request_choice(
+                                    text,
+                                    Some(id),
+                                    request_id.clone(),
+                                    options,
+                                    None,
+                                )?;
+                            }
+                            Ok(())
                         });
                     }
                     _ => {}
@@ -1123,6 +1124,49 @@ fn read_claude(
         }
         drop(running);
     });
+}
+
+/// The questions of Codex's request_user_input: each id, text and its options' labels.
+fn codex_questions(params: &Value) -> Vec<(String, String, Vec<String>)> {
+    params
+        .get("questions")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|question| {
+            let id = question.get("id").and_then(Value::as_str)?.to_owned();
+            let text = question
+                .get("question")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .unwrap_or("The agent needs input")
+                .to_owned();
+            let options = question
+                .get("options")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|option| option.get("label").and_then(Value::as_str))
+                .map(str::to_owned)
+                .collect();
+            Some((id, text, options))
+        })
+        .collect()
+}
+
+/// Codex's request_user_input answered: question id → its answers.
+fn codex_answers(questions: &[crate::task_agents::Question]) -> Value {
+    let answers: serde_json::Map<String, Value> = questions
+        .iter()
+        .filter_map(|question| {
+            Some((
+                question.question_id.clone()?,
+                json!({"answers":[question.answer.clone()?]}),
+            ))
+        })
+        .collect();
+    json!({"answers":answers})
 }
 
 /// The questions of Claude's AskUserQuestion input: each text and its options' labels.
@@ -1934,27 +1978,13 @@ pub fn task_agent_answer_input(
         .find(|question| question.id == question_id)
         .ok_or("That question no longer exists")?;
     match running.provider {
-        Provider::Codex => {
-            let request_id = question
-                .provider_request_id
-                .clone()
-                .ok_or("That Codex question cannot be answered")?;
-            let provider_question = question
-                .question_id
-                .as_deref()
-                .ok_or("Codex did not identify its question")?;
-            send(
-                stdio(&running)?,
-                &json!({
-                    "jsonrpc":"2.0","id":request_id,"result":{
-                        "answers":{(provider_question):{"answers":[answer]}}
-                    }
-                }),
-            )?;
-        }
-        Provider::Claude if question.provider_input.is_some() => {
-            // AskUserQuestion: its answers return together once each question has one.
+        _ if running.provider == Provider::Codex || question.provider_input.is_some() => {
+            // Codex's request_user_input and Claude's AskUserQuestion: the answers of one
+            // request return together once each of its questions has one.
             let request_id = question.provider_request_id.clone();
+            if running.provider == Provider::Codex && request_id.is_none() {
+                return Err("That Codex question cannot be answered".into());
+            }
             let session = update(&app, &task_id, |session| {
                 session.add_message(MessageRole::User, answer.into())?;
                 session.answer_input(&question_id, answer.into())
@@ -1966,20 +1996,23 @@ pub fn task_agent_answer_input(
                 .cloned()
                 .collect();
             if asked.iter().all(|question| question.answer.is_some()) {
-                let input = asked
-                    .first()
-                    .and_then(|question| question.provider_input.clone())
-                    .unwrap_or(Value::Null);
-                send(
-                    stdio(&running)?,
-                    &json!({"type":"control_response","response":{
+                let reply = if running.provider == Provider::Codex {
+                    json!({"jsonrpc":"2.0","id":request_id,"result":codex_answers(&asked)})
+                } else {
+                    let input = asked
+                        .first()
+                        .and_then(|question| question.provider_input.clone())
+                        .unwrap_or(Value::Null);
+                    json!({"type":"control_response","response":{
                         "subtype":"success","request_id":request_id,
                         "response":{"behavior":"allow","updatedInput":claude_answers(&input, &asked)}
-                    }}),
-                )?;
+                    }})
+                };
+                send(stdio(&running)?, &reply)?;
             }
             return Ok(session);
         }
+        Provider::Codex => return Err("That Codex question cannot be answered".into()),
         Provider::Claude => send(stdio(&running)?, &claude_message(answer))?,
         Provider::Opencode => running
             .opencode
@@ -2056,6 +2089,54 @@ mod tests {
             json!({"Which database?":"Postgres","Add tests?":"Yes"})
         );
         assert_eq!(updated["questions"], input["questions"]);
+    }
+
+    #[test]
+    fn codex_questions_keep_their_ids_and_options_and_answer_by_id() {
+        let params = json!({"threadId":"t","turnId":"u","itemId":"i","isBlocking":true,
+        "questions":[
+            {"id":"module","header":"Module","question":"Which module?","isOther":true,
+             "isSecret":false,"options":[{"label":"Existing","description":""}]},
+            {"id":"name","header":"Name","question":"","isOther":true,"isSecret":false,
+             "options":null}
+        ]});
+        let asked = codex_questions(&params);
+        assert_eq!(
+            asked,
+            [
+                (
+                    "module".to_owned(),
+                    "Which module?".to_owned(),
+                    vec!["Existing".to_owned()]
+                ),
+                (
+                    "name".to_owned(),
+                    "The agent needs input".to_owned(),
+                    vec![]
+                )
+            ]
+        );
+        let questions: Vec<_> = asked
+            .into_iter()
+            .map(|(id, prompt, options)| crate::task_agents::Question {
+                id: id.clone(),
+                prompt,
+                question_id: Some(id.clone()),
+                provider_request_id: Some(json!(7)),
+                answer: Some(format!("{id} answer")),
+                created_at: String::new(),
+                answered_at: None,
+                options,
+                provider_input: None,
+            })
+            .collect();
+        assert_eq!(
+            codex_answers(&questions),
+            json!({"answers":{
+                "module":{"answers":["module answer"]},
+                "name":{"answers":["name answer"]}
+            }})
+        );
     }
 
     #[test]

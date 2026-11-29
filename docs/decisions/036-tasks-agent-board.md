@@ -30,9 +30,10 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   file per task in app data (`task-agents/<task id>.json`), validated ids, atomic saves; a
   damaged file is kept, not replaced.
 - Providers are driven by their structured protocols, never by reading a terminal
-  (`task_agent_processes.rs`): `codex app-server --stdio` (JSON-RPC `thread/start`,
+  (`task_agent_processes.rs`): `codex app-server --stdio -c
+features.default_mode_request_user_input=true` (JSON-RPC `thread/start`,
   `turn/start`, approvals and `requestUserInput`), `claude -p --input-format stream-json
---output-format stream-json --permission-mode auto --permission-prompts host` with its own
+--output-format stream-json --permission-mode auto --permission-prompt-tool stdio` with its own
   `--session-id`, and `opencode serve` on a free loopback port with a random password
   (`/api/session`, `/api/event`, permission replies). The installed CLIs' own logins are used;
   Mozaik keeps no provider key. Different tasks run in parallel, each in its own folder.
@@ -59,8 +60,10 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   (the conversation is kept, but one output reads better than a growing log): the agent's last
   message and, under it, the newest note after it (a commit, for example) or step line, one per action: Codex's commands, file changes, tool calls and
   web searches when they finish, Claude's tool calls as it makes them; OpenCode shows text
-  only; the user's own instructions are not repeated), while it runs what it is doing now (a running command, for example), pending approvals and questions answered in place (Codex's `requestUserInput`; Claude's
-  AskUserQuestion, a `can_use_tool` request answered with its input plus `answers`, question
+  only; the user's own instructions are not repeated), while it runs what it is doing now (a running command, for example), pending approvals and questions answered in place, with the choices the agent offered or a
+  written answer (Codex's `requestUserInput`, which Codex offers outside Plan mode only with
+  that feature, its answers keyed by question id; Claude's AskUserQuestion, which `-p` offers
+  only with the stdio prompt tool (`--permission-prompts host` leaves it out), a `can_use_tool` request answered with its input plus `answers`, question
   text → the chosen option or a written answer, once each of its questions has one; an agent
   may also simply end its turn with a question, answered with the next message), and a message field enabled
   in Review. A successful turn leaves the task In Progress with **Review**; a message sent

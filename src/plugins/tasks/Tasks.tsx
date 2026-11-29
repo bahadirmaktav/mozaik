@@ -1514,7 +1514,7 @@ function AgentWork({
             disabled={!canSend}
             placeholder={
               canSend
-                ? "Ask for a correction or another change"
+                ? "Reply to the agent or ask for another change"
                 : activeStates.includes(session.state)
                   ? "The agent is working; you can write when its turn ends"
                   : "This session has ended"
