@@ -470,14 +470,55 @@ const AUTONOMY: &str = "You run inside Mozaik's task board, in the background, w
 const NO_ANSWER: &str = "No answer: the user is not available. Make the most reasonable \
     choice, continue, and list it among your assumptions at the end.";
 
+/// A task's Codex works in its folder only: no computer use or browsers (it moved to driving
+/// the desktop when its commands failed). Each pair is one `-c` override.
+const CODEX_TASK_CONFIG: [&str; 8] = [
+    "-c",
+    "features.computer_use=false",
+    "-c",
+    "features.browser_use=false",
+    "-c",
+    "features.browser_use_external=false",
+    "-c",
+    "features.in_app_browser=false",
+];
+
+/// PATH for Codex's Windows sandbox, without the Store's app execution aliases
+/// (`%LOCALAPPDATA%\Microsoft\WindowsApps`): its restricted token cannot start them, so
+/// Codex, which prefers the Store's `pwsh` alias found there, failed every command with
+/// "CreateProcessAsUserW failed: 5". Without them it uses Windows PowerShell.
+fn sandbox_path() -> Option<std::ffi::OsString> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let path = std::env::var_os("PATH")?;
+    std::env::join_paths(without_app_aliases(std::env::split_paths(&path))).ok()
+}
+
+fn without_app_aliases(paths: impl Iterator<Item = std::path::PathBuf>) -> Vec<std::path::PathBuf> {
+    paths
+        .filter(|path| {
+            !path
+                .components()
+                .any(|part| part.as_os_str().eq_ignore_ascii_case("WindowsApps"))
+        })
+        .collect()
+}
+
 fn start_codex(
     directory: &str,
     prompt: &str,
     options: &AgentOptions,
     resume: Option<&str>,
 ) -> Result<(Child, ChildStdin, BufReader<ChildStdout>, String), String> {
-    let mut child = Command::new("codex")
+    let mut command = Command::new("codex");
+    command
         .args(["app-server", "--stdio"])
+        .args(CODEX_TASK_CONFIG);
+    if let Some(path) = sandbox_path() {
+        command.env("PATH", path);
+    }
+    let mut child = command
         .current_dir(directory)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1931,6 +1972,25 @@ mod tests {
             }})
         );
         assert_eq!(codex_no_answers(&json!({})), json!({"answers":{}}));
+    }
+
+    #[test]
+    fn codex_paths_leave_out_the_store_aliases_only() {
+        let kept = without_app_aliases(
+            [
+                r"C:\Windows\System32",
+                r"C:\Users\me\AppData\Local\Microsoft\WindowsApps",
+                r"C:\Users\me\AppData\Local\Microsoft\windowsapps\Microsoft.PowerShell_x",
+                r"C:\Program Files\Git\cmd",
+            ]
+            .map(std::path::PathBuf::from)
+            .into_iter(),
+        );
+        assert_eq!(
+            kept,
+            [r"C:\Windows\System32", r"C:\Program Files\Git\cmd"].map(std::path::PathBuf::from)
+        );
+        assert!(CODEX_TASK_CONFIG.contains(&"features.computer_use=false"));
     }
 
     #[test]

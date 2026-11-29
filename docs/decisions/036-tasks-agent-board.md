@@ -43,6 +43,14 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   and OpenCode with `edit`, `bash` and `webfetch` allowed in `OPENCODE_CONFIG_CONTENT` (no
   sandbox: the task folder is a worktree or a cache clone). What they still ask appears in the
   task's details.
+- Codex works in the task folder only: its computer use and browser features are turned off
+  (`-c features.computer_use=false`, `browser_use`, `browser_use_external`, `in_app_browser`;
+  when its commands failed it moved to driving the desktop). On Windows its PATH leaves out the
+  Store's app execution aliases (`…\Microsoft\WindowsApps`): the sandbox's restricted token
+  cannot start them (`CreateProcessAsUserW failed: 5`), and Codex preferred the Store `pwsh`
+  found there; without them it uses Windows PowerShell. Task agents never use Mozaik's
+  terminal or its default shell: they are hidden provider processes, and each runs its
+  commands in the shell it chooses.
 - Agents never ask the user a question and wait: work in the background must not stop for an
   answer the user may give hours later, and no agent reliably asks through its question tool.
   Every agent is told (Codex's `developerInstructions`, Claude's `--append-system-prompt`,
