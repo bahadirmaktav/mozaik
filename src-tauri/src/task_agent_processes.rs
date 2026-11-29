@@ -476,8 +476,10 @@ fn start_codex(
         &stdin,
         &json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
     )?;
+    // Auto mode: the sandbox keeps writes in the worktree, and Codex's own reviewer decides
+    // what would leave it, instead of asking the user each time.
     let mut thread_params = json!({
-        "cwd":directory,"approvalPolicy":"on-request","approvalsReviewer":"user",
+        "cwd":directory,"approvalPolicy":"on-request","approvalsReviewer":"auto_review",
         "sandbox":"workspace-write","ephemeral":false
     });
     if let Some(model) = &options.model {
@@ -522,8 +524,10 @@ fn claude_args(session_id: &str, options: &AgentOptions) -> Vec<String> {
         "stream-json",
         "--output-format",
         "stream-json",
+        // Auto mode: Claude's classifier allows or blocks each action; what it still asks
+        // comes to the host (the session view).
         "--permission-mode",
-        "manual",
+        "auto",
         "--permission-prompts",
         "host",
         "--session-id",
@@ -596,13 +600,15 @@ fn start_opencode(
             &port.to_string(),
         ])
         .env("OPENCODE_PASSWORD", &password);
+    // OpenCode merges this inline configuration over the user's own. Edits, commands and
+    // fetches run without asking in the task's folder; anything else still asks.
+    let mut config = json!({
+        "permission": {"edit": "allow", "bash": "allow", "webfetch": "allow"}
+    });
     if let Some(model) = &options.model {
-        // OpenCode merges this inline configuration over the user's own.
-        command.env(
-            "OPENCODE_CONFIG_CONTENT",
-            json!({ "model": model }).to_string(),
-        );
+        config["model"] = json!(model);
     }
+    command.env("OPENCODE_CONFIG_CONTENT", config.to_string());
     let mut child = command
         .current_dir(directory)
         .stdin(Stdio::null())
@@ -1662,6 +1668,11 @@ mod tests {
             ["--model", "sonnet", "--effort", "max"]
         );
         assert!(!claude_args("id", &AgentOptions::default()).contains(&"--model".to_owned()));
+        let mode = args
+            .iter()
+            .position(|arg| arg == "--permission-mode")
+            .unwrap();
+        assert_eq!(args[mode + 1], "auto");
     }
 
     #[test]
