@@ -35,6 +35,9 @@ pub enum AgentState {
     /// Kept to read sessions saved while agents could ask; no session enters it now.
     NeedsInput,
     NeedsApproval,
+    /// `in_terminal` was written by a reverted build that continued a reviewed task in a
+    /// terminal; such a session is read as waiting in Review.
+    #[serde(alias = "in_terminal")]
     Review,
     PublishFailed,
     Failed,
@@ -324,12 +327,34 @@ impl Sessions {
             if uuid::Uuid::parse_str(task_id).is_err() {
                 continue;
             }
-            if let Some(session) = self.load_unlocked(task_id)? {
-                sessions.push(session);
+            // A damaged session stays unchanged on disk and out of the list; it no longer
+            // hides every other session.
+            match self.load_unlocked(task_id) {
+                Ok(Some(session)) => sessions.push(session),
+                Ok(None) => {}
+                Err(error) => eprintln!("Agent session {task_id} skipped: {error}"),
             }
         }
         sessions.sort_by(|a, b| a.created_at.cmp(&b.created_at));
         Ok(sessions)
+    }
+
+    /// Deletes a task's session file (its task is deleted; its folder is gone already).
+    pub fn remove(&self, task_id: &str) -> Result<(), String> {
+        let _guard = self
+            .gate
+            .lock()
+            .map_err(|_| "Agent sessions are unavailable")?;
+        match fs::remove_file(self.file(task_id)?) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(format!("The agent session was not removed: {error}")),
+        }
+    }
+
+    /// The folder holding the local tasks' worktrees.
+    pub fn worktrees(&self) -> PathBuf {
+        self.directory.join("worktrees")
     }
 
     fn load_unlocked(&self, task_id: &str) -> Result<Option<Session>, String> {
@@ -383,15 +408,6 @@ impl Sessions {
         let bytes = serde_json::to_vec_pretty(session).map_err(|error| error.to_string())?;
         atomic_write(&self.file(&session.task_id)?, &bytes)
             .map_err(|error| format!("The agent session was not saved: {error}"))
-    }
-
-    /// Whether `path` is (inside) a task's own worktree or clone.
-    pub fn holds_folder(&self, path: &Path) -> bool {
-        let root = self.directory.join("worktrees");
-        match (root.canonicalize(), path.canonicalize()) {
-            (Ok(root), Ok(path)) => path.starts_with(root),
-            _ => path.starts_with(&root),
-        }
     }
 
     fn worktree_path(&self, task_id: &str) -> Result<PathBuf, String> {
@@ -523,6 +539,11 @@ impl Sessions {
     pub fn cleanup_local_workspace(&self, workspace: &LocalWorkspace) -> Result<bool, String> {
         let repository = PathBuf::from(&workspace.repository);
         let worktree = self.managed_worktree(workspace)?;
+        // Already gone (removed by hand, or by an earlier Done): Git forgets it.
+        if !worktree.exists() {
+            let _ = git(&repository, ["worktree", "prune"]);
+            return Ok(true);
+        }
         let status = git(
             &worktree,
             ["status", "--porcelain=v1", "--untracked-files=all"],
@@ -579,10 +600,86 @@ fn branch_names(refs: &str) -> (Vec<String>, Vec<String>) {
     (local, remote)
 }
 
+/// Mozaik's own task folders (the local tasks' worktrees, the remote tasks' clones), as they
+/// exist: never a repository to start a task from, nor one to offer.
+pub fn task_folders(app: &tauri::AppHandle) -> Vec<PathBuf> {
+    use tauri::Manager;
+    [
+        app.state::<Sessions>().worktrees(),
+        app.state::<crate::task_gitlab::GitLab>().clones(),
+    ]
+    .into_iter()
+    .filter_map(|folder| folder.canonicalize().ok())
+    .collect()
+}
+
+/// Refuses a folder inside one of Mozaik's task folders.
+pub fn refuse_task_folder(folders: &[PathBuf], repository: &Path) -> Result<(), String> {
+    if inside_any(folders, repository) {
+        return Err(
+            "That folder is a task's own checkout; choose the repository it came from".into(),
+        );
+    }
+    Ok(())
+}
+
+/// Whether `path` is inside one of `folders` (from `task_folders`); the IDE's recent folders
+/// leave those out too.
+pub fn inside_any(folders: &[PathBuf], path: &Path) -> bool {
+    path.canonicalize()
+        .is_ok_and(|path| folders.iter().any(|folder| path.starts_with(folder)))
+}
+
+/// The repositories to offer for a local task, newest first: the tasks' own (used last
+/// first), then the IDE's recent folders; only existing folders, each once, and never a task
+/// folder (an IDE opened on a worktree remembers it too).
+fn recent_repositories(
+    folders: &[PathBuf],
+    mut sessions: Vec<Session>,
+    ide: Vec<String>,
+) -> Vec<String> {
+    sessions.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    let used = sessions
+        .into_iter()
+        .filter_map(|session| match session.workspace {
+            Workspace::Local(workspace) => Some(workspace.repository),
+            Workspace::Remote(_) => None,
+        });
+    let mut seen: Vec<PathBuf> = Vec::new();
+    for path in used.chain(ide) {
+        let Ok(path) = Path::new(&path).canonicalize() else {
+            continue;
+        };
+        if path.is_dir() && !inside_any(folders, &path) && !seen.contains(&path) {
+            seen.push(path);
+        }
+    }
+    seen.into_iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect()
+}
+
+#[tauri::command]
+pub async fn task_recent_repositories(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    use tauri::Manager;
+    crate::directory::blocking(move || {
+        Ok(recent_repositories(
+            &task_folders(&app),
+            app.state::<Sessions>().list().unwrap_or_default(),
+            crate::project::recent_folders(&app),
+        ))
+    })
+    .await
+}
+
 /// The branches a local task can start from, read from the repository the user chose.
 #[tauri::command]
-pub async fn task_local_branches(repository: String) -> Result<LocalBranches, String> {
+pub async fn task_local_branches(
+    app: tauri::AppHandle,
+    repository: String,
+) -> Result<LocalBranches, String> {
     crate::directory::blocking(move || {
+        refuse_task_folder(&task_folders(&app), Path::new(&repository))?;
         let root = repository_root(&repository)?;
         let refs = git(
             &root,
@@ -650,12 +747,6 @@ pub fn storage(app: &tauri::AppHandle) -> Result<Sessions, String> {
             .map_err(|error| error.to_string())?
             .join("task-agents"),
     ))
-}
-
-/// Whether `path` is a task's own folder in Mozaik's app data; the IDE's recent folders leave
-/// those out, as they are Mozaik's and go away when their task is done.
-pub fn is_task_folder(app: &tauri::AppHandle, path: &str) -> bool {
-    storage(app).is_ok_and(|sessions| sessions.holds_folder(Path::new(path)))
 }
 
 #[tauri::command]
@@ -755,17 +846,97 @@ refs/remotes/origin
     }
 
     #[test]
-    fn task_folders_are_recognized_and_other_folders_are_not() {
+    fn sessions_saved_in_terminal_load_as_review_and_damaged_ones_do_not_hide_the_rest() {
         let directory = tempfile::tempdir().unwrap();
-        let sessions = Sessions::new(directory.path().join("agents"));
-        let worktree = directory.path().join("agents/worktrees").join("task");
-        fs::create_dir_all(worktree.join("src")).unwrap();
-        let repository = directory.path().join("repository");
-        fs::create_dir_all(&repository).unwrap();
-        assert!(sessions.holds_folder(&worktree));
-        assert!(sessions.holds_folder(&worktree.join("src")));
-        assert!(!sessions.holds_folder(&repository));
-        assert!(!sessions.holds_folder(&directory.path().join("agents")));
+        let sessions = Sessions::new(directory.path().to_path_buf());
+        let (old, good, bad) = (
+            uuid::Uuid::new_v4().to_string(),
+            uuid::Uuid::new_v4().to_string(),
+            uuid::Uuid::new_v4().to_string(),
+        );
+        let mut saved = serde_json::to_value(Session::new(
+            old.clone(),
+            Provider::Codex,
+            local(),
+            "x".into(),
+        ))
+        .unwrap();
+        saved["state"] = serde_json::json!("in_terminal");
+        fs::write(
+            directory.path().join(format!("{old}.json")),
+            serde_json::to_vec(&saved).unwrap(),
+        )
+        .unwrap();
+        sessions
+            .create(Session::new(
+                good.clone(),
+                Provider::Claude,
+                local(),
+                "y".into(),
+            ))
+            .unwrap();
+        fs::write(directory.path().join(format!("{bad}.json")), b"{").unwrap();
+        let listed = sessions.list().unwrap();
+        assert_eq!(listed.len(), 2);
+        assert_eq!(
+            listed.iter().find(|s| s.task_id == old).unwrap().state,
+            AgentState::Review
+        );
+        // The damaged file stays as it was.
+        assert_eq!(
+            fs::read(directory.path().join(format!("{bad}.json"))).unwrap(),
+            b"{"
+        );
+        sessions.remove(&good).unwrap();
+        sessions.remove(&good).unwrap();
+        assert_eq!(sessions.load(&good).unwrap(), None);
+    }
+
+    #[test]
+    fn recent_repositories_leave_out_task_folders_and_repeats() {
+        let root = tempfile::tempdir().unwrap();
+        let make = |name: &str| {
+            let path = root.path().join(name);
+            fs::create_dir_all(&path).unwrap();
+            path.to_string_lossy().into_owned()
+        };
+        let (api, web, worktree) = (make("api"), make("web"), make("data/worktrees/one"));
+        let folders = vec![root.path().join("data/worktrees").canonicalize().unwrap()];
+        let session = |repository: &str, updated: &str| {
+            let mut session = Session::new(
+                uuid::Uuid::new_v4().to_string(),
+                Provider::Codex,
+                Workspace::Local(LocalWorkspace {
+                    repository: repository.into(),
+                    worktree: worktree.clone(),
+                    base_ref: "main".into(),
+                    branch: "task/one".into(),
+                }),
+                "x".into(),
+            );
+            session.updated_at = updated.into();
+            session
+        };
+        let canonical = |path: &str| {
+            Path::new(path)
+                .canonicalize()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        };
+        let found = recent_repositories(
+            &folders,
+            vec![session(&api, "2026-01-01"), session(&web, "2026-02-01")],
+            vec![
+                worktree.clone(),
+                api.clone(),
+                root.path().join("gone").to_string_lossy().into_owned(),
+            ],
+        );
+        // The task used last first, then the IDE's; no worktree, repeat or missing folder.
+        assert_eq!(found, [canonical(&web), canonical(&api)]);
+        assert!(refuse_task_folder(&folders, Path::new(&worktree)).is_err());
+        assert!(refuse_task_folder(&folders, Path::new(&api)).is_ok());
     }
 
     #[test]

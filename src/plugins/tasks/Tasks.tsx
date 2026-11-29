@@ -43,7 +43,8 @@ import {
   useAgentSession,
   useAgentSessions,
 } from "./agentSessions";
-import { fileBackend } from "../../services/native";
+import { browseFolder, pick } from "../contract/workspace";
+import { baseName, plainPath } from "../../lib/paths";
 import { windowBackend } from "../../services/windows";
 import {
   taskAgentsBackend,
@@ -261,6 +262,13 @@ export default function TasksPanel({ instanceId, focused }: ViewProps) {
             “{prompt.task.title}” will be deleted permanently. This cannot be
             undone.
           </p>
+          {agentSessionFor(prompt.task.id) && (
+            <p>
+              Its agent work goes too: the agent stops and its worktree or clone
+              is removed (the branch stays). A folder with uncommitted or
+              unpushed changes keeps the task.
+            </p>
+          )}
           <div className="dialog-actions">
             <button data-autofocus onClick={closePrompt}>
               Cancel
@@ -1726,6 +1734,40 @@ function StartWorkForm({ task }: { task: Task }) {
       setBusy(false);
     }
   }
+  /**
+   * The repository is picked in the palette, as an IDE project is: Browse… types or browses
+   * to a folder; then the tasks' repositories (used last first) and the IDE's recent folders,
+   * never a task's own worktree or clone (Rust leaves those out).
+   */
+  async function chooseRepository() {
+    const BROWSE = "<browse>"; // never a folder: those are absolute paths
+    const recents = (
+      await taskAgentsBackend.recentRepositories().catch(() => [] as string[])
+    ).map(plainPath);
+    const choice = recents.length
+      ? await pick(
+          "Choose Repository",
+          [
+            {
+              id: BROWSE,
+              label: "Browse…",
+              detail: "type or browse to a folder",
+            },
+            ...recents.map((path) => ({
+              id: path,
+              label: baseName(path),
+              detail: path,
+            })),
+          ],
+          repository ? { selected: repository } : undefined,
+        )
+      : BROWSE;
+    const path =
+      choice === BROWSE ? await browseFolder("Choose Repository") : choice;
+    if (!path) return;
+    setError(null);
+    setRepository(path);
+  }
   const defaultModel = models?.find((item) => item.isDefault);
   const defaultEffort = model ? undefined : effortModel?.defaultEffort;
   // Started: the form waits for the session that replaces it, and cannot start twice.
@@ -1810,25 +1852,18 @@ function StartWorkForm({ task }: { task: Task }) {
         <>
           <label>
             <span>Repository</span>
-            <span className="task-path-picker">
-              <input
-                readOnly
-                value={repository}
-                placeholder="Choose a Git repository"
-              />
-              <button
-                type="button"
-                onClick={() =>
-                  void fileBackend.chooseFolder().then((path) => {
-                    if (!path) return;
-                    setError(null);
-                    setRepository(path);
-                  })
-                }
-              >
-                Choose…
-              </button>
-            </span>
+            <input
+              readOnly
+              className="task-path-picker"
+              value={repository}
+              placeholder="Choose a Git repository"
+              onClick={() => void chooseRepository()}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" && event.key !== " ") return;
+                event.preventDefault();
+                void chooseRepository();
+              }}
+            />
           </label>
           <label>
             <span>Base ref</span>

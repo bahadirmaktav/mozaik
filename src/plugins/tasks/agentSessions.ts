@@ -50,6 +50,10 @@ export function initializeTaskAgentEvents() {
     )
       notify(payload.state);
   });
+  // A deleted task's session is gone in every window.
+  void listen<string>("task-agent-removed", ({ payload }) => {
+    if (sessions.delete(payload)) emit();
+  });
   window.addEventListener("focus", () => void refreshAgentSessions());
 }
 /** An OS notification while the window is not focused; the card badge and the Tasks

@@ -8,6 +8,8 @@ import {
   type TasksDocument,
 } from "../../services/tasks";
 import { defaultCollapsed, type Collapsed } from "./model";
+import { agentSessionFor } from "./agentSessions";
+import { taskAgentsBackend } from "../../services/taskAgents";
 
 export type Screen = { kind: "list" } | { kind: "task"; id: string };
 export interface TasksView {
@@ -132,7 +134,13 @@ export const tasks = {
     before: string | null,
     after: string | null,
   ) => run(() => tasksBackend.moveTask(id, status, before, after)),
-  remove: (id: string) => run(() => tasksBackend.deleteTask(id)),
+  // A task with agent work loses it first (its clean folder, its session); a folder with
+  // changes keeps the task, with the reason as the error.
+  remove: (id: string) =>
+    run(async () => {
+      if (agentSessionFor(id)) await taskAgentsBackend.discard(id);
+      return tasksBackend.deleteTask(id);
+    }),
   dismissError() {
     store.error = null;
     emit();

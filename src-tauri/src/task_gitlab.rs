@@ -90,6 +90,10 @@ impl GitLab {
         )
         .map_err(|error| format!("GitLab settings were not saved: {error}"))
     }
+    /// The folder holding the remote tasks' clones.
+    pub fn clones(&self) -> PathBuf {
+        self.cache.clone()
+    }
     fn clone_path(&self, task_id: &str) -> Result<PathBuf, String> {
         uuid::Uuid::parse_str(task_id).map_err(|_| "Invalid task ID")?;
         Ok(self.cache.join(task_id))
@@ -551,6 +555,21 @@ impl GitLab {
                 }
             }
         }
+        let cleanup = self.remove_clean_clone(task_id, workspace)?;
+        Ok(RemoteCleanup {
+            warning: cleanup.warning.or(warning),
+            ..cleanup
+        })
+    }
+
+    /// Removes a remote task's clone when its tree is clean and its last commit pushed;
+    /// otherwise it is kept (`removed: false`, with why).
+    pub fn remove_clean_clone(
+        &self,
+        task_id: &str,
+        workspace: &RemoteWorkspace,
+    ) -> Result<RemoteCleanup, String> {
+        let warning = None;
         let path = self.clone_path(task_id)?;
         if path != std::path::Path::new(&workspace.cache_path) || !path.starts_with(&self.cache) {
             return Err("The remote task clone is outside Mozaik's cache".into());

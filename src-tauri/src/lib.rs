@@ -197,6 +197,8 @@ pub fn run() {
             app.manage(task_agent_processes::AgentProcesses::default());
             app.manage(task_gitlab::storage(app.handle()).map_err(std::io::Error::other)?);
             app.manage(task_jira::storage(app.handle()).map_err(std::io::Error::other)?);
+            let handle = app.handle().clone();
+            std::thread::spawn(move || task_agent_processes::discard_orphans(&handle));
             app.manage(panels::PanelOwner::default());
             app.manage(WindowStarts::default());
             app.manage(drawings::storage(app.handle()).map_err(std::io::Error::other)?);
@@ -306,6 +308,8 @@ pub fn run() {
             task_gitlab::task_gitlab_branches,
             task_gitlab::task_gitlab_set_group,
             task_agents::task_local_branches,
+            task_agents::task_recent_repositories,
+            task_agent_processes::task_agent_discard,
             task_agent_processes::task_agent_models,
             task_jira::task_jira_settings,
             task_jira::task_jira_connect,

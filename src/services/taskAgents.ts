@@ -121,6 +121,11 @@ export const taskAgentsBackend = {
     native<AgentModel[]>("task_agent_models", { provider }),
   localBranches: (repository: string) =>
     native<LocalBranches>("task_local_branches", { repository }),
+  /** The repositories to offer for a local task: the tasks' own, then the IDE's recent
+   * folders, without Mozaik's task folders. */
+  recentRepositories: () => native<string[]>("task_recent_repositories"),
+  /** Before a task is deleted: ends its agent and removes its clean folder and session. */
+  discard: (taskId: string) => native<void>("task_agent_discard", { taskId }),
   sessions: () => native<AgentSession[]>("task_agent_sessions"),
   session: (taskId: string) =>
     native<AgentSession | null>("task_agent_session", { taskId }),

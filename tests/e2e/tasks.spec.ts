@@ -582,6 +582,101 @@ test("Start work can switch modes without task side effects", async ({
   expect(await fake(page)).toEqual(before);
 });
 
+test("a local task's repository is typed or browsed to in the palette", async ({
+  page,
+}) => {
+  await start(page, true);
+  await page.evaluate(async () => {
+    const load = (path: string) =>
+      import(
+        performance
+          .getEntriesByType("resource")
+          .map((e) => e.name)
+          .find((url) => new URL(url).pathname === path) ?? path
+      );
+    const fs = (await load("/src/services/filesystem.ts")).fileSystem;
+    const agents = (await load("/src/services/taskAgents.ts"))
+      .taskAgentsBackend;
+    const folders = ["/work", "/work/api", "/work/web"];
+    const parent = (p: string) => p.slice(0, p.lastIndexOf("/")) || "/";
+    fs.list = async (directory: string | null) => {
+      const here = directory ?? "/";
+      return {
+        directory: here,
+        parent: here === "/" ? null : parent(here),
+        crumbs: [],
+        separator: "/",
+        unreadable: 0,
+        fallbackFrom: null,
+        entries: folders
+          .filter((p) => p !== here && parent(p) === here)
+          .map((p) => ({
+            path: p,
+            name: p.slice(p.lastIndexOf("/") + 1),
+            kind: "directory",
+            targetKind: null,
+            hidden: false,
+            size: 0,
+            modified: 0,
+            broken: false,
+            unsupported: false,
+          })),
+      };
+    };
+    agents.localBranches = async (repository: string) => ({
+      current: repository === "/work/api" ? "develop" : null,
+      local: ["develop", "main"],
+      remote: [],
+    });
+  });
+  await page
+    .locator(".task-row", { hasText: "Alpha" })
+    .getByRole("button")
+    .click();
+  const form = page.getByRole("region", { name: "Start work" });
+  const field = form.getByRole("textbox", { name: /^Repository/ });
+  await expect(form.getByRole("button", { name: /Browse/ })).toHaveCount(0);
+  // With nothing opened before, the field goes straight to the palette's folder browser
+  // (no system dialog), as Add to Workspace: IDE's Browse… does.
+  await field.click();
+  const browser = page.getByRole("dialog", { name: "Choose Repository" });
+  const path = browser.getByRole("combobox");
+  await path.fill("/work/");
+  await expect(browser.getByRole("option", { name: /^web/ })).toBeVisible();
+  await page.keyboard.type("ap");
+  await page.keyboard.press("Tab");
+  await expect(path).toHaveValue("/work/api/");
+  await page.keyboard.press("Enter");
+  await expect(browser).toHaveCount(0);
+  await expect(field).toHaveValue("/work/api");
+  await expect(form.getByLabel("Base ref")).toHaveValue("develop");
+
+  // The recent repositories follow Browse…, and one is picked at once.
+  // Rust's list: the tasks' repositories, then the IDE's recent folders, no task folders.
+  await page.evaluate(async () => {
+    const path = "/src/services/taskAgents.ts";
+    const loaded =
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find((url) => new URL(url).pathname === path) ?? path;
+    const { taskAgentsBackend } = await import(loaded);
+    taskAgentsBackend.recentRepositories = async () => [
+      "/work/web",
+      "/work/api",
+    ];
+  });
+  await field.click();
+  const options = page.getByRole("listbox").getByRole("option");
+  await expect(options).toHaveCount(3);
+  await expect(options.nth(0)).toContainText("Browse…");
+  await expect(options.nth(1)).toContainText("/work/web");
+  await expect(options.nth(2)).toContainText("/work/api");
+  await options.nth(1).click();
+  await expect(field).toHaveValue("/work/web");
+  await expect(form.getByLabel("Base ref")).toHaveValue("main");
+});
+
 /** Fake GitLab, JIRA and agent adapters: GitLab connected with a group, JIRA not connected. */
 async function installIntegrationFakes(page: Page) {
   await page.evaluate(async () => {

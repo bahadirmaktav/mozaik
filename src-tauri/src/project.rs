@@ -475,6 +475,10 @@ fn remembered(mut roots: Vec<String>, root: &str) -> Vec<String> {
     roots.truncate(RECENT_LIMIT);
     roots
 }
+/// The folders the IDE opened last, newest first (Tasks offers them as repositories).
+pub fn recent_folders(app: &tauri::AppHandle) -> Vec<String> {
+    read_recent(app)
+}
 fn read_recent(app: &tauri::AppHandle) -> Vec<String> {
     recent_path(app)
         .ok()
@@ -484,10 +488,11 @@ fn read_recent(app: &tauri::AppHandle) -> Vec<String> {
         .unwrap_or_default()
 }
 /// The remembered folders that still exist, without tasks' own worktrees and clones.
-fn offered_recent(app: &tauri::AppHandle) -> impl Iterator<Item = String> + '_ {
+fn offered_recent(app: &tauri::AppHandle) -> impl Iterator<Item = String> {
+    let tasks = crate::task_agents::task_folders(app);
     read_recent(app)
         .into_iter()
-        .filter(|r| root(r).is_ok() && !crate::task_agents::is_task_folder(app, r))
+        .filter(move |r| root(r).is_ok() && !crate::task_agents::inside_any(&tasks, Path::new(r)))
 }
 fn recent_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     use tauri::Manager;

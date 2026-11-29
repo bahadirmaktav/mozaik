@@ -777,7 +777,10 @@ Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent s
    turn without changes none; a failing commit hook keeps the changes and says so. Without Git
    `user.name`/`user.email` Start is refused and no worktree appears.
 4. Done: a clean worktree is removed and its branch kept (and mergeable in the main checkout); a
-   dirty one stays, Cleanup Required.
+   dirty one stays, Cleanup Required. Deleting a task with agent work removes its clean worktree
+   and session (the branch stays); with uncommitted changes the delete is refused. Worktrees
+   of tasks deleted before that are gone after restarting Mozaik. The Repository field's list
+   shows no task worktree, also after Open Worktree.
 5. GitLab (GitLab.com and self-managed): connect with a token, search projects past one page,
    clone over SSH and HTTPS, a turn without changes shows No changes, a turn with changes
    commits, pushes and opens one non-draft merge request; a follow-up adds a commit to it. Make

@@ -99,7 +99,13 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
 
 ## Local repository
 
-- The user picks a Git clone, then a base ref from its local and remote-tracking branches
+- The user picks a Git clone in the palette, as Add to Workspace: IDE picks a project: Browse…,
+  then the tasks' repositories (used last first) and the IDE's recent folders, existing ones
+  only and never Mozaik's own task folders (worktrees, remote clones; an IDE opened on a
+  worktree remembers it), listed by Rust (`task_recent_repositories`), which also refuses such
+  a folder as a repository. Browse… is the palette's folder browser (the one Add to Workspace:
+  IDE uses, from the new terminals' start folder; the workspace contract's `browseFolder`, not
+  the system's folder dialog). Then a base ref from its local and remote-tracking branches
   (`git for-each-ref refs/heads refs/remotes`, read when the folder is chosen; the checked-out
   branch is preselected) and a new branch or one of its existing local branches. Mozaik adds a worktree
   under app data (`task-agents/worktrees/<task id>`) with fixed `git` argument vectors; the
@@ -116,6 +122,13 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
 - Mozaik does not push, merge or open a merge request in local mode.
 - On Done, a stopped session's clean worktree is removed and its branch kept; a dirty or
   staged worktree is kept and the task shows **Cleanup Required**.
+- Deleting a task (confirmed) deletes its agent work first (`task_agent_discard`): the process
+  ends, the clean worktree (or a remote task's clean, pushed clone) is removed, the branch is
+  kept, and the session file goes. A folder with uncommitted or unpushed changes refuses the
+  delete and keeps task and session. Sessions whose task was deleted before this (their
+  worktrees lingered) are discarded the same way when Mozaik starts; one with changes stays.
+  A damaged session file is left unchanged and out of the list, no longer hiding the others;
+  `in_terminal`, written by a reverted build, reads as Review.
 
 ## Remote repository (GitLab)
 
