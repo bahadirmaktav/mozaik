@@ -432,9 +432,10 @@ impl LanguageServers {
     }
 }
 
+/// Finding rust-analyzer can run `rustup which`: off the main thread, so the window stays live.
 #[tauri::command]
-pub fn lsp_servers(app: tauri::AppHandle) -> Result<Vec<ServerInfo>, String> {
-    Server::ALL.iter().map(|&s| info(&app, s)).collect()
+pub async fn lsp_servers(app: tauri::AppHandle) -> Result<Vec<ServerInfo>, String> {
+    crate::directory::blocking(move || Server::ALL.iter().map(|&s| info(&app, s)).collect()).await
 }
 /// Lets the user pick the server program in a native dialog; the path never comes from the
 /// renderer.
@@ -461,13 +462,16 @@ pub async fn lsp_choose_server(
     info(&app, server).map(Some)
 }
 #[tauri::command]
-pub fn lsp_reset_server(app: tauri::AppHandle, server: String) -> Result<ServerInfo, String> {
+pub async fn lsp_reset_server(app: tauri::AppHandle, server: String) -> Result<ServerInfo, String> {
     let server = Server::parse(&server)?;
-    let mut all = configured(&app)?;
-    if all.remove(server.id()).is_some() {
-        store(&app, &all)?;
-    }
-    info(&app, server)
+    crate::directory::blocking(move || {
+        let mut all = configured(&app)?;
+        if all.remove(server.id()).is_some() {
+            store(&app, &all)?;
+        }
+        info(&app, server)
+    })
+    .await
 }
 #[tauri::command]
 pub async fn lsp_start(

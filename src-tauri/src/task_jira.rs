@@ -207,18 +207,22 @@ impl Api {
     }
 }
 
+/// The credential store may wait to be unlocked: read off the main thread.
 #[tauri::command]
-pub fn task_jira_settings(state: tauri::State<'_, Jira>) -> Result<JiraSettings, String> {
-    let config = state.load()?;
-    Ok(JiraSettings {
-        origin: config.as_ref().map(|config| config.origin.clone()),
-        board_id: config.as_ref().map(|config| config.board_id),
-        has_token: config.as_ref().is_some_and(|config| {
-            credential(&config.origin)
-                .and_then(|entry| entry.get_password().map_err(|e| e.to_string()))
-                .is_ok()
-        }),
+pub async fn task_jira_settings(app: tauri::AppHandle) -> Result<JiraSettings, String> {
+    crate::directory::blocking(move || {
+        let config = app.state::<Jira>().load()?;
+        Ok(JiraSettings {
+            origin: config.as_ref().map(|config| config.origin.clone()),
+            board_id: config.as_ref().map(|config| config.board_id),
+            has_token: config.as_ref().is_some_and(|config| {
+                credential(&config.origin)
+                    .and_then(|entry| entry.get_password().map_err(|e| e.to_string()))
+                    .is_ok()
+            }),
+        })
     })
+    .await
 }
 
 #[tauri::command]

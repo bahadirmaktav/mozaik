@@ -237,20 +237,25 @@ impl Api {
     }
 }
 
+/// Reading the credential store can wait (a locked Linux keyring asks to be unlocked): the
+/// settings commands that read it run off the main thread.
 #[tauri::command]
-pub fn task_gitlab_settings(state: tauri::State<'_, GitLab>) -> Result<GitLabSettings, String> {
-    let config = state.load()?;
-    Ok(GitLabSettings {
-        origin: config.as_ref().map(|value| value.origin.clone()),
-        clone_protocol: config
-            .as_ref()
-            .map(|value| value.clone_protocol)
-            .unwrap_or(CloneProtocol::Ssh),
-        has_token: config
-            .as_ref()
-            .is_some_and(|value| token(&value.origin).is_ok()),
-        group: config.and_then(|value| value.group),
+pub async fn task_gitlab_settings(app: tauri::AppHandle) -> Result<GitLabSettings, String> {
+    crate::directory::blocking(move || {
+        let config = app.state::<GitLab>().load()?;
+        Ok(GitLabSettings {
+            origin: config.as_ref().map(|value| value.origin.clone()),
+            clone_protocol: config
+                .as_ref()
+                .map(|value| value.clone_protocol)
+                .unwrap_or(CloneProtocol::Ssh),
+            has_token: config
+                .as_ref()
+                .is_some_and(|value| token(&value.origin).is_ok()),
+            group: config.and_then(|value| value.group),
+        })
     })
+    .await
 }
 
 /// A GitLab group ID or full path (`team/subgroup`); empty clears it.
@@ -277,21 +282,25 @@ fn valid_group(group: &str) -> Result<Option<String>, String> {
 }
 
 #[tauri::command]
-pub fn task_gitlab_set_group(
-    state: tauri::State<'_, GitLab>,
+pub async fn task_gitlab_set_group(
+    app: tauri::AppHandle,
     group: String,
 ) -> Result<GitLabSettings, String> {
     let group = valid_group(&group)?;
-    let mut config = state.load()?.ok_or("Connect GitLab first")?;
-    config.group = group;
-    state.save(&config)?;
-    let has_token = token(&config.origin).is_ok();
-    Ok(GitLabSettings {
-        origin: Some(config.origin),
-        clone_protocol: config.clone_protocol,
-        has_token,
-        group: config.group,
+    crate::directory::blocking(move || {
+        let state = app.state::<GitLab>();
+        let mut config = state.load()?.ok_or("Connect GitLab first")?;
+        config.group = group;
+        state.save(&config)?;
+        let has_token = token(&config.origin).is_ok();
+        Ok(GitLabSettings {
+            origin: Some(config.origin),
+            clone_protocol: config.clone_protocol,
+            has_token,
+            group: config.group,
+        })
     })
+    .await
 }
 
 #[tauri::command]
