@@ -27,20 +27,30 @@ panel on top, and close it when you're done.
 ## A look around
 
 <p align="center">
-  <a href="docs/assets/screenshots/mozaik-4.webp"><img src="docs/assets/screenshots/mozaik-4.webp" alt="The IDE with a floating Mermaid diagram"></a>
-  <br><sub>The IDE with a floating Mermaid diagram</sub>
+  <a href="docs/assets/screenshots/mozaik-ide.webp"><img src="docs/assets/screenshots/mozaik-ide.webp" alt="The IDE: Explorer, Outline, a C++ file with clangd and clang-tidy, and Problems"></a>
+  <br><sub>The IDE: Explorer, Outline, C++ with clangd and clang-tidy, and Problems</sub>
 </p>
 
 <table>
   <tr>
-    <td width="50%"><a href="docs/assets/screenshots/mozaik-1.webp"><img src="docs/assets/screenshots/mozaik-1.webp" alt="Tasks, Notes and the Text Editor side by side"></a><br><sub>Tasks, Notes and the Text Editor side by side</sub></td>
-    <td width="50%"><a href="docs/assets/screenshots/mozaik-2.webp"><img src="docs/assets/screenshots/mozaik-2.webp" alt="A floating Excalidraw panel over the layout"></a><br><sub>A floating Excalidraw panel over the layout</sub></td>
+    <td width="50%"><a href="docs/assets/screenshots/mozaik-task-agents.webp"><img src="docs/assets/screenshots/mozaik-task-agents.webp" alt="The Tasks board with tasks handed to coding agents, one waiting for review"></a><br><sub>Tasks handed to Claude Code, Codex and OpenCode, each in its own worktree; one waits for review</sub></td>
+    <td width="50%"><a href="docs/assets/screenshots/mozaik-debugging.webp"><img src="docs/assets/screenshots/mozaik-debugging.webp" alt="Paused at a breakpoint with variables, watches and the call stack"></a><br><sub>Debugging with GDB: variables, watches and the call stack</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="docs/assets/screenshots/mozaik-3.webp"><img src="docs/assets/screenshots/mozaik-3.webp" alt="File Managers next to a drawing"></a><br><sub>File Managers next to a drawing</sub></td>
-    <td width="50%"><a href="docs/assets/screenshots/mozaik-5.webp"><img src="docs/assets/screenshots/mozaik-5.webp" alt="Explorer, code editor and Problems"></a><br><sub>Explorer, code editor and Problems</sub></td>
+    <td width="50%"><a href="docs/assets/screenshots/mozaik-source-control.webp"><img src="docs/assets/screenshots/mozaik-source-control.webp" alt="Source Control with its graph and a change compared side by side"></a><br><sub>Source Control: changes, the commit graph and a side-by-side comparison</sub></td>
+    <td width="50%"><a href="docs/assets/screenshots/mozaik-testing.webp"><img src="docs/assets/screenshots/mozaik-testing.webp" alt="CTest results in the Testing view, with a failure's output"></a><br><sub>GoogleTest tests through CTest, with a failure's output</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="docs/assets/screenshots/mozaik-sonarqube.webp"><img src="docs/assets/screenshots/mozaik-sonarqube.webp" alt="SonarQube issues and the Quality Gate of a merge request, also in Problems"></a><br><sub>SonarQube issues and Quality Gate of a merge request</sub></td>
+    <td width="50%"><a href="docs/assets/screenshots/mozaik-markdown-calculator.webp"><img src="docs/assets/screenshots/mozaik-markdown-calculator.webp" alt="A Markdown file with its live preview and a floating Programmer calculator"></a><br><sub>The changelog with its live preview, and a floating Programmer calculator</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="docs/assets/screenshots/mozaik-notes-mermaid.webp"><img src="docs/assets/screenshots/mozaik-notes-mermaid.webp" alt="A Markdown note next to a Mermaid diagram and its live preview"></a><br><sub>A design note next to a Mermaid class diagram</sub></td>
+    <td width="50%"><a href="docs/assets/screenshots/mozaik-files-excalidraw.webp"><img src="docs/assets/screenshots/mozaik-files-excalidraw.webp" alt="The File Manager next to an Excalidraw drawing"></a><br><sub>The project folder next to its Excalidraw architecture sketch</sub></td>
   </tr>
 </table>
+
+<sub>Every screenshot shows the same made-up example: <code>cart</code>, a small C++ shopping cart library, with its notes, tasks and drawings.</sub>
 
 ## Getting started
 
