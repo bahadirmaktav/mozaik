@@ -1401,33 +1401,10 @@ button.danger:hover {
 .task-agent-state.state-interrupted {
   color: var(--error);
 }
-/* The Agent field folds as a Settings section: a titled line, no frame. */
-.task-start-toggle:where(button) {
-  display: flex;
-  gap: 6px;
-  width: 100%;
-  padding: 4px 0;
-  overflow: hidden;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-  background: transparent;
-  color: var(--text);
-  font-weight: 600;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.task-start .task-agent-work {
-  margin-top: 8px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
+/* Start work under the description's Agent name. */
 .task-start-form {
   display: grid;
   gap: 10px;
-  padding-top: 8px;
 }
 .task-start-actions {
   display: flex;

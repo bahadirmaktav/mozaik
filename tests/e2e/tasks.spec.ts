@@ -554,7 +554,7 @@ test("the command palette offers Tasks commands while Tasks is in the workspace"
   await expect(page.getByRole("dialog", { name: "New list" })).toBeVisible();
 });
 
-test("Start work can switch modes and Cancel has no task side effects", async ({
+test("Start work can switch modes without task side effects", async ({
   page,
 }) => {
   await start(page, true);
@@ -563,18 +563,11 @@ test("Start work can switch modes and Cancel has no task side effects", async ({
     .getByRole("button")
     .click();
   const before = await fake(page);
-  // The Agent section folds open with Start work; no dialog covers the board.
-  const toggle = page.getByRole("button", { name: /^Agent/ });
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await toggle.click();
+  // Start work stands in the task's panel; no dialog covers the board.
   const form = page.getByRole("region", { name: "Start work" });
   await expect(form).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await form.getByLabel("Workspace").selectOption("remote");
-  // Its header folds it again without doing anything.
-  await toggle.click();
-  await expect(form).toHaveCount(0);
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
   expect(await fake(page)).toEqual(before);
 });
 
@@ -677,7 +670,6 @@ test("the toolbar shows the connections and Start work picks model, effort and a
     .locator(".task-row", { hasText: "Alpha" })
     .getByRole("button")
     .click();
-  await page.getByRole("button", { name: /^Agent/ }).click();
   const form = page.getByRole("region", { name: "Start work" });
   const model = form.getByLabel("Model");
   const effort = form.getByLabel("Effort");

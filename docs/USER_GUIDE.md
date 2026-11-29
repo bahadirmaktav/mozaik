@@ -140,7 +140,7 @@ handle to reorder or change status, or use **Ctrl+Up/Down** on a focused task. A
 (900 px or more) shows the sections as a board of cards, as in JIRA. Click a task to open its
 details in a panel that slides in from the right beside the board (close it with its ×,
 **Escape** or by clicking the card again; another card replaces it): its title, list, status, priority (Medium by default)
-and Markdown description, with explicit Edit and Preview at the top right of its box. The folding **Agent** section starts work in the same
+and Markdown description, with explicit Edit and Preview at the top right of its box. The **Agent** part under the description starts work in the same
 panel to hand the task to a coding agent (it is given the task's title and description): pick the agent and, beside it, its model and effort
 (Default keeps the agent's own). A local repository offers its branches as the base ref; a
 remote one offers the projects of the GitLab group set in Workspace Settings → Tasks and their
@@ -149,7 +149,7 @@ each successful turn is committed there (never pushed), so the main checkout see
 once. The Agent section shows the agent's conversation with a line for each command it ran and file it changed, and what it is doing now, where you answer its questions and approvals and, in Review, write the next instruction to the same agent (also after a restart). **Open Worktree** shows the agent's folder. **Open in IDE** opens your project folder, where you
 merge the branch yourself (`git merge <branch>`) when you like it (the branch cannot be checked
 out there while its worktree exists, and the worktree cannot check out your project's branch); Done removes the worktree
-and keeps the branch. Start needs Git `user.name` and `user.email` set. Its header folds it again without doing anything. **Delete** on a focused task and the Delete button ask first. Every
+and keeps the branch. Start needs Git `user.name` and `user.email` set. **Delete** on a focused task and the Delete button ask first. Every
 change is saved automatically to a local `tasks.json`; the selected list survives a restart.
 Priorities are colored (High red, Medium amber, Low green); under **All Lists** each task
 starts with its list as a colored label (Inbox gray, other lists a fixed color each).

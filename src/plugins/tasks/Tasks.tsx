@@ -889,12 +889,6 @@ function TaskDetail({
   const [mode, setMode] = useState<"edit" | "preview">(
     task.descriptionMarkdown ? "preview" : "edit",
   );
-  // The Agent section folds; until the user folds it, it is open once a session exists.
-  const [agentFold, setAgentFold] = useState<boolean | null>(null);
-  const agentOpen = agentFold ?? !!agentSession;
-  const agentSummary = agentSession
-    ? `${agentSession.provider} · ${agentStateLabel(agentSession.state)}`
-    : "Start work";
   const titleField = useRef<HTMLInputElement>(null);
   // No scroll: the panel starts outside the right edge, and scrolling it into view would
   // shift the board while the panel slides in.
@@ -1065,35 +1059,6 @@ function TaskDetail({
               }),
           )}
         </div>
-        {/* Named as Title is; its content folds as a Settings section does. */}
-        <span className="task-field-name" aria-hidden="true">
-          Agent
-        </span>
-        <section className="task-start">
-          <button
-            type="button"
-            className="task-start-toggle"
-            aria-label={`Agent: ${agentSummary}`}
-            aria-expanded={agentOpen}
-            aria-controls={`task-agent-${task.id}`}
-            onClick={() => setAgentFold(!agentOpen)}
-          >
-            <span aria-hidden>{agentOpen ? "▾" : "▸"}</span> {agentSummary}
-          </button>
-          {agentOpen &&
-            (agentSession ? (
-              <div id={`task-agent-${task.id}`}>
-                <AgentWork session={agentSession} />
-              </div>
-            ) : (
-              // A started session keeps the section open.
-              <StartWorkForm
-                id={`task-agent-${task.id}`}
-                task={task}
-                onClose={() => setAgentFold(null)}
-              />
-            ))}
-        </section>
         {fromJira ? (
           <div className="task-description">
             <span className="task-field-name" aria-hidden="true">
@@ -1155,6 +1120,15 @@ function TaskDetail({
               </p>
             )}
           </div>
+        )}
+        {/* Named as Title is, under the description: Start work, then the agent's work. */}
+        <span className="task-field-name" aria-hidden="true">
+          Agent
+        </span>
+        {agentSession ? (
+          <AgentWork session={agentSession} />
+        ) : (
+          <StartWorkForm key={task.id} task={task} />
         )}
       </div>
     </aside>
@@ -1517,16 +1491,9 @@ function loadModels(provider: AgentProvider) {
 const failureText = (failure: unknown) =>
   String(failure).replace(/^Error: /, "");
 
-/** Start work, folded into the task's panel; its header folds it without doing anything. */
-function StartWorkForm({
-  id,
-  task,
-  onClose,
-}: {
-  id: string;
-  task: Task;
-  onClose: () => void;
-}) {
+/** Start work in the task's panel; the started session replaces it. */
+function StartWorkForm({ task }: { task: Task }) {
+  const [started, setStarted] = useState(false);
   const { gitlab } = useIntegrations();
   const [mode, setMode] = useState<"local" | "remote">("local");
   const [provider, setProvider] = useState<AgentProvider>("codex");
@@ -1703,7 +1670,7 @@ function StartWorkForm({
       if (task.jira && jiraTransition) {
         await taskJiraBackend.transition(task.jira.key, jiraTransition);
       }
-      onClose();
+      setStarted(true);
     } catch (failure) {
       setError(failureText(failure));
     } finally {
@@ -1712,13 +1679,16 @@ function StartWorkForm({
   }
   const defaultModel = models?.find((item) => item.isDefault);
   const defaultEffort = model ? undefined : effortModel?.defaultEffort;
+  // Started: the form waits for the session that replaces it, and cannot start twice.
+  if (started) {
+    return (
+      <p className="muted" role="status">
+        Starting the agent…
+      </p>
+    );
+  }
   return (
-    <div
-      id={id}
-      className="task-start-form"
-      role="region"
-      aria-label="Start work"
-    >
+    <div className="task-start-form" role="region" aria-label="Start work">
       <label>
         <span>Workspace</span>
         <select
