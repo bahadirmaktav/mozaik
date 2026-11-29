@@ -217,7 +217,7 @@ import {
 } from "./plugins/ide/projects";
 import { SearchIcon } from "./components/Icons";
 import { ideBackend } from "./services/ide";
-import { baseName, within } from "./lib/paths";
+import { baseName, parent, plainPath, within } from "./lib/paths";
 import {
   DEFAULT_ICON_THEME,
   ICON_THEMES,
@@ -306,9 +306,11 @@ export default function App() {
       resolve: (id: string | null) => void;
       options?: PickOptions;
     } | null>(null),
-    // A folder typed or browsed to in the palette (`browseFolder`).
+    // A folder (or file) typed or browsed to in the palette (`browseFolder`).
     [browse, setBrowse] = useState<{
       title: string;
+      files?: boolean;
+      start?: string | null;
       resolve: (folder: string | null) => void;
     } | null>(null),
     // Workspace Settings, open on that tab.
@@ -582,13 +584,17 @@ export default function App() {
   }
   /**
    * A folder typed or browsed to in the palette, instead of the system's folder dialog. It
-   * starts in the new terminals' start folder (home when none is set).
+   * starts in `start`, else the new terminals' start folder (home when none is set). With
+   * `files` it chooses a file.
    */
-  function browseFolder(title: string) {
+  function browseFolder(
+    title: string,
+    options: { files?: boolean; start?: string | null } = {},
+  ) {
     browse?.resolve(null);
     launcherReturn.current = document.activeElement;
     return new Promise<string | null>((resolve) =>
-      setBrowse({ title, resolve }),
+      setBrowse({ title, ...options, resolve }),
     );
   }
   function closeBrowse(folder: string | null) {
@@ -1143,7 +1149,9 @@ export default function App() {
         if (id && !place(id, codeEditor) && hidden(id)) codeEditor.dispose(id);
         return;
       }
-      const id = await openFile(path);
+      const chosen = path ?? (await browseTextFile());
+      if (!chosen) return;
+      const id = await openFile(chosen);
       if (!id) return;
       if (!attach(id, "tab", textEditor)) {
         if (hidden(id)) textEditor.dispose(id);
@@ -1280,6 +1288,11 @@ export default function App() {
     try {
       const panel = allPanels(state.current).find((p) => p.id === panelId);
       const plugin = panel && isCode(panel) ? codeEditor : textEditor;
+      // A Text Editor's file is chosen in the palette; a code panel's in the system dialog.
+      if (!path && plugin === textEditor) {
+        path = (await browseTextFile(panelId)) ?? undefined;
+        if (!path) return;
+      }
       const id = await openFile(path);
       if (!id) return;
       if (panelWith(id)) return void attach(id, "tab", plugin);
@@ -1338,11 +1351,47 @@ export default function App() {
         : []),
     ];
   }
-  /** A folder browsed to in the palette, shown at the left of a Text Editor panel. */
+  /**
+   * A text file typed or browsed to in the palette, as a task's repository is: it starts in
+   * the panel's folder, else the folder of its file (the focused panel's without `panelId`).
+   */
+  function browseTextFile(panelId = state.current.focused) {
+    const panel = allPanels(state.current).find((p) => p.id === panelId);
+    const active = panel?.active;
+    const file =
+      active && hasDocument(active) ? getDocument(active).path : null;
+    const start =
+      (panel && folderOf(panel.id)?.root) ?? (file ? parent(file) : null);
+    return browseFolder("Open File", { files: true, start });
+  }
+  /**
+   * A folder shown at the left of a Text Editor panel, picked in the palette as a task's
+   * repository is: Browse… types or browses to one; then the IDE's recent folders.
+   */
   function openFolderIn(panelId: string) {
-    void browseFolder("Open Folder")
-      .then((folder) => (folder ? openPanelFolder(panelId, folder) : false))
-      .catch(report);
+    const BROWSE = "<browse>"; // never a folder: those are absolute paths
+    void (async () => {
+      const recents = (
+        await ideBackend.recents().catch(() => [] as string[])
+      ).map(plainPath);
+      const choice = recents.length
+        ? await choose("Open Folder", [
+            {
+              id: BROWSE,
+              label: "Browse…",
+              detail: "type or browse to a folder",
+            },
+            ...recents.map((root) => ({
+              id: root,
+              label: baseName(root),
+              detail: root,
+            })),
+          ])
+        : BROWSE;
+      const folder =
+        choice === BROWSE ? await browseFolder("Open Folder") : choice;
+      if (folder) openPanelFolder(panelId, folder);
+    })().catch(report);
   }
   /**
    * Files from the File Manager open as Text Editor tabs: in the panel they were dropped on,
@@ -3295,7 +3344,8 @@ export default function App() {
         <FolderBrowser
           key={browse.title}
           title={browse.title}
-          start={preferences.terminalFolder}
+          files={browse.files}
+          start={browse.start ?? preferences.terminalFolder}
           onPick={(folder) => closeBrowse(folder)}
           onCancel={() => closeBrowse(null)}
         />

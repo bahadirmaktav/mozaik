@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { splitQuery } from "./folderBrowserModel";
+import { matching, splitQuery } from "./folderBrowserModel";
 
 describe("splitQuery", () => {
   it("lists the folder before the last separator and filters by the rest", () => {
@@ -31,5 +31,18 @@ describe("splitQuery", () => {
       directory: "C:\\Users\\me\\",
       name: "Doc",
     });
+  });
+});
+
+describe("matching", () => {
+  it("lists names that start with the typed text, then those that contain it", () => {
+    const names = ["main.cpp", "README.md", "domain.ts", "Makefile"];
+    expect(matching(names, "ma")).toEqual([
+      "main.cpp",
+      "Makefile",
+      "domain.ts",
+    ]);
+    expect(matching(names, "")).toEqual(names);
+    expect(matching(names, "zz")).toEqual([]);
   });
 });

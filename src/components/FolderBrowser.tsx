@@ -1,23 +1,27 @@
 import { useEffect, useRef, useState } from "react";
 import { fileSystem, isDirectory } from "../services/filesystem";
-import { splitQuery, type FolderRow } from "./folderBrowserModel";
+import { matching, splitQuery, type FolderRow } from "./folderBrowserModel";
 
 /**
  * A folder chosen by typing its path in the palette, as VS Code's simple file dialog: the
  * typed folder's subfolders complete the path (Tab or Enter goes into one, Backspace edits),
- * and Enter on the first entry chooses the folder. Only folders are listed; nothing is opened
- * or written here.
+ * and Enter on the first entry chooses the folder. With `files` it chooses a file instead:
+ * the folder's files follow its subfolders and Enter on one chooses it. Nothing is opened or
+ * written here.
  */
 export function FolderBrowser({
   title,
   start,
+  files = false,
   onPick,
   onCancel,
 }: {
   title: string;
   /** The folder shown first; null is the home folder. */
   start: string | null;
-  onPick: (folder: string) => void;
+  /** Chooses a file rather than a folder. */
+  files?: boolean;
+  onPick: (path: string) => void;
   onCancel: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null),
@@ -28,6 +32,7 @@ export function FolderBrowser({
     [listing, setListing] = useState<{
       directory: string;
       folders: string[];
+      files: string[];
       error: string | null;
     } | null>(null),
     [selected, setSelected] = useState(0);
@@ -65,24 +70,31 @@ export function FolderBrowser({
   useEffect(() => {
     if (directory === null) return;
     let live = true;
+    const byName = (a: string, b: string) =>
+      a.localeCompare(b, undefined, { sensitivity: "base" });
     void fileSystem.list(trimSeparator(directory, separator)).then(
-      (l) =>
-        live &&
+      (l) => {
+        if (!live) return;
+        const usable = l.entries.filter((e) => !e.unsupported);
         setListing({
           directory,
-          folders: l.entries
-            .filter((e) => isDirectory(e) && !e.unsupported)
+          folders: usable
+            .filter(isDirectory)
             .map((e) => e.name)
-            .sort((a, b) =>
-              a.localeCompare(b, undefined, { sensitivity: "base" }),
-            ),
+            .sort(byName),
+          files: usable
+            .filter((e) => !isDirectory(e) && !e.broken)
+            .map((e) => e.name)
+            .sort(byName),
           error: null,
-        }),
+        });
+      },
       (e) =>
         live &&
         setListing({
           directory,
           folders: [],
+          files: [],
           error: e instanceof Error ? e.message : String(e),
         }),
     );
@@ -94,31 +106,28 @@ export function FolderBrowser({
   const rows: FolderRow[] = [];
   if (parts && ready && !listing.error) {
     const name = parts.name.toLowerCase();
-    const folders = listing.folders.filter((f) =>
-      f.toLowerCase().startsWith(name),
-    );
-    // Then the folders that only contain what was typed.
-    const more = name
-      ? listing.folders.filter(
-          (f) =>
-            !f.toLowerCase().startsWith(name) && f.toLowerCase().includes(name),
-        )
-      : [];
-    const exact = listing.folders.find((f) => f.toLowerCase() === name);
-    const chosen = exact ? parts.directory + exact : parts.directory;
-    rows.push({ kind: "choose", path: trimSeparator(chosen, separator) });
+    if (!files) {
+      const exact = listing.folders.find((f) => f.toLowerCase() === name);
+      const chosen = exact ? parts.directory + exact : parts.directory;
+      rows.push({ kind: "choose", path: trimSeparator(chosen, separator) });
+    }
     if (!name && parentOf(parts.directory, separator))
       rows.push({
         kind: "parent",
         path: parentOf(parts.directory, separator)!,
       });
-    for (const f of [...folders, ...more])
+    for (const f of matching(listing.folders, name))
       rows.push({ kind: "folder", path: parts.directory + f, name: f });
+    if (files)
+      for (const f of matching(listing.files, name))
+        rows.push({ kind: "file", path: parts.directory + f, name: f });
   }
-  // Typing a name selects the first folder it matches; an empty name the folder itself.
+  // Typing a name selects the first entry it matches; an empty name the folder itself (or,
+  // choosing a file, the first entry).
+  const first = files ? 0 : 1;
   const current = Math.max(0, Math.min(selected, rows.length - 1));
   function enter(row: FolderRow) {
-    if (row.kind === "choose") return onPick(row.path);
+    if (row.kind === "choose" || row.kind === "file") return onPick(row.path);
     const next = withSeparator(row.path, separator);
     setQuery(next);
     setSelected(0);
@@ -147,7 +156,7 @@ export function FolderBrowser({
         autoFocus
         spellCheck={false}
         placeholder={title}
-        aria-label={`${title}: folder path`}
+        aria-label={`${title}: ${files ? "file" : "folder"} path`}
         role="combobox"
         aria-expanded="true"
         aria-controls="folder-results"
@@ -155,8 +164,10 @@ export function FolderBrowser({
         value={query ?? ""}
         onChange={(e) => {
           setQuery(e.target.value);
-          // A typed name selects its first folder; a bare folder path the folder itself.
-          setSelected(splitQuery(e.target.value, separator, home).name ? 1 : 0);
+          // A typed name selects its first entry; a bare folder path the folder itself.
+          setSelected(
+            splitQuery(e.target.value, separator, home).name ? first : 0,
+          );
         }}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -168,11 +179,12 @@ export function FolderBrowser({
             e.preventDefault();
             if (rows[current]) enter(rows[current]);
           } else if (e.key === "Tab" && !e.shiftKey) {
-            // Tab completes the selected folder's name, as a shell does.
+            // Tab completes the selected folder's name, as a shell does (a file's too).
             e.preventDefault();
             const row =
               rows[current]?.kind === "choose" ? rows[1] : rows[current];
-            if (row && row.kind !== "choose") enter(row);
+            if (row?.kind === "file") setQuery(parts!.directory + row.name);
+            else if (row && row.kind !== "choose") enter(row);
           }
         }}
       />
@@ -201,7 +213,9 @@ export function FolderBrowser({
                 ? row.path
                 : row.kind === "parent"
                   ? "parent folder"
-                  : ""}
+                  : row.kind === "folder" && files
+                    ? "folder"
+                    : ""}
             </span>
           </li>
         ))}

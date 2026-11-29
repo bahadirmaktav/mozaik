@@ -31,7 +31,9 @@ wrap). The Text Editor's own bar shows the active file's path at its left, then 
 ending, encoding and unsaved state;
 a drawing's bar its autosave state. A Text Editor panel's **+** offers **New File**, **Open
 File…** and **Open Folder…** (both also commands of the palette while a Text Editor is
-focused); as in Sublime Text, an opened folder shows at the left of that
+focused). Both are picked in the palette: Open File types or browses to a file, starting in
+the panel's folder; Open Folder offers **Browse…** and the IDE's recent folders. As in Sublime
+Text, an opened folder shows at the left of that
 panel and its files open as tabs there (✕ closes the folder). As in Sublime Text, a new Text
 Editor is a page without a tab: start typing and it becomes an **Untitled** tab; closing the
 last tab leaves the page (and the folder), and its ✕ in the panel bar or **Ctrl+Shift+C**

@@ -233,8 +233,12 @@ test("a Text Editor panel opens files and a folder from its + menu, as in Sublim
     /Open File…/,
     /Open Folder…/,
   ]);
-  // Open File adds the chosen file as a tab of this panel.
+  // Open File adds the file typed or browsed to in the palette as a tab of this panel.
   await adds.getByRole("menuitem", { name: /Open File…/ }).click();
+  const files = page.getByRole("dialog", { name: "Open File" });
+  await files.getByRole("combobox").fill("/elsewhere/pi");
+  await expect(files.getByRole("option")).toHaveText([/picked\.txt/]);
+  await page.keyboard.press("Enter");
   // It takes the place of the empty page.
   await expect(tabs).toHaveText([/picked\.txt/]);
   await expect(page.locator(".cm-content")).toHaveText("picked");
@@ -274,6 +278,17 @@ test("a Text Editor panel opens files and a folder from its + menu, as in Sublim
   await expect(tabs).toHaveCount(3);
   // A file is never opened twice.
   await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
+  // With a folder, Open File starts in it: its folders, then its files.
+  await plus.click();
+  await adds.getByRole("menuitem", { name: /Open File…/ }).click();
+  await expect(files.getByRole("combobox")).toHaveValue("/notes/");
+  await expect(files.getByRole("option")).toHaveText([
+    /\.\./,
+    /docs/,
+    /todo\.txt/,
+  ]);
+  await page.keyboard.press("Escape");
+  await expect(files).toHaveCount(0);
 
   // The edge resizes the folder; Close Folder hides it and leaves the tabs.
   const width = (await folder.boundingBox())!.width;

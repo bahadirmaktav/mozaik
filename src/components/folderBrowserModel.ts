@@ -1,8 +1,26 @@
-/** An entry of the folder browser: choose the typed folder, go up, or go into a subfolder. */
+/**
+ * An entry of the folder browser: choose the typed folder, go up, go into a subfolder, or
+ * (when it chooses a file) choose a file.
+ */
 export type FolderRow =
   | { kind: "choose"; path: string }
   | { kind: "parent"; path: string }
-  | { kind: "folder"; path: string; name: string };
+  | { kind: "folder"; path: string; name: string }
+  | { kind: "file"; path: string; name: string };
+
+/** The names that start with what was typed, then those that only contain it. */
+export function matching(names: string[], typed: string) {
+  const name = typed.toLowerCase();
+  const starts = names.filter((n) => n.toLowerCase().startsWith(name));
+  if (!name) return starts;
+  return [
+    ...starts,
+    ...names.filter(
+      (n) =>
+        !n.toLowerCase().startsWith(name) && n.toLowerCase().includes(name),
+    ),
+  ];
+}
 
 /**
  * Splits a typed path into the folder to list (ending with a separator) and the partial
