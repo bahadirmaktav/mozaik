@@ -1738,6 +1738,27 @@ button.danger:hover {
   gap: 10px;
   padding: 10px 12px;
 }
+/* The task and its agent as Workspace Settings' sections: a titled line over each. */
+.task-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.task-group:first-child {
+  flex: 1;
+  min-height: min-content;
+}
+.task-group + .task-group {
+  margin-top: 8px;
+}
+.task-group-title {
+  margin: 0;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: inherit;
+  font-weight: 600;
+}
 .task-title-input {
   width: 100%;
   padding: 6px 8px;

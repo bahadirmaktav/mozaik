@@ -140,7 +140,7 @@ handle to reorder or change status, or use **Ctrl+Up/Down** on a focused task. A
 (900 px or more) shows the sections as a board of cards, as in JIRA. Click a task to open its
 details in a panel that slides in from the right beside the board (close it with its ×,
 **Escape** or by clicking the card again; another card replaces it): its title, list, status, priority (Medium by default)
-and Markdown description, with explicit Edit and Preview at the top right of its box. The **Agent** part under the description starts work in the same
+and Markdown description, with explicit Edit and Preview at the top right of its box. The details have two groups, as Workspace Settings has sections: **Task** (title, list, status, priority, description) and **Agent**, which starts work in the same
 panel to hand the task to a coding agent (it is given the task's title and description): pick the agent and, beside it, its model and effort
 (Default keeps the agent's own). A local repository offers its branches as the base ref; a
 remote one offers the projects of the GitLab group set in Workspace Settings → Tasks and their

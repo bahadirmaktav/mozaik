@@ -42,7 +42,7 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   and OpenCode with `edit`, `bash` and `webfetch` allowed in `OPENCODE_CONFIG_CONTENT` (no
   sandbox: the task folder is a worktree or a cache clone). What they still ask appears in the
   task's details.
-- The task's details have an **Agent** part under the description. Without a
+- The task's details have two groups, **Task** and **Agent**, titled as Workspace Settings' sections. Without a
   session it holds **Start work** (no dialog), which asks for the workspace
   mode, provider, model and effort; the prompt is the task's title and description, with no
   separate field. Model and Effort sit beside Agent; Default keeps
