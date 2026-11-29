@@ -1376,90 +1376,16 @@ pub fn task_agent_stop(app: tauri::AppHandle, task_id: String) -> Result<Session
     })
 }
 
-/// Ends the background provider process of a task, if one runs.
-fn end_process(app: &tauri::AppHandle, task_id: &str) -> Result<(), String> {
-    let running = app
-        .state::<AgentProcesses>()
-        .running
-        .lock()
-        .map_err(|_| "Agent processes are unavailable")?
-        .remove(task_id);
-    if let Some(running) = running
-        && let Ok(mut child) = running.child.lock()
-    {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    Ok(())
-}
-
-/// Hands a session in Review to a terminal: the background process ends, and the terminal
-/// (`terminal.rs`, with this task) resumes the same conversation in the provider's own
-/// interface. Again while In Terminal opens it once more (after a restart, for example).
-#[tauri::command]
-pub fn task_agent_continue_in_terminal(
-    app: tauri::AppHandle,
-    task_id: String,
-) -> Result<Session, String> {
-    let current = app
-        .state::<Sessions>()
-        .load(&task_id)?
-        .ok_or("That task has no agent session")?;
-    if !matches!(current.state, AgentState::Review | AgentState::InTerminal) {
-        return Err("A session continues in a terminal from Review".into());
-    }
-    crate::task_agents::resume_command(&current)?;
-    end_process(&app, &task_id)?;
-    update(&app, &task_id, |session| {
-        if session.state == AgentState::Review {
-            session.add_message(MessageRole::System, "Continued in a terminal.".into())?;
-        }
-        session.transition(AgentState::InTerminal)
-    })
-}
-
-/// Commits (and, for a remote task, pushes) what changed while In Terminal, as a turn's end
-/// does, and returns the task to Review.
-fn commit_terminal_work(app: &tauri::AppHandle, task_id: &str) -> Result<Session, String> {
-    let current = app
-        .state::<Sessions>()
-        .load(task_id)?
-        .ok_or("That task has no agent session")?;
-    if current.state == AgentState::InTerminal {
-        complete_turn(app, task_id, true, String::new());
-    }
-    app.state::<Sessions>()
-        .load(task_id)?
-        .ok_or("That task has no agent session".into())
-}
-
-#[tauri::command]
-pub async fn task_agent_commit_changes(
-    app: tauri::AppHandle,
-    task_id: String,
-) -> Result<Session, String> {
-    tauri::async_runtime::spawn_blocking(move || commit_terminal_work(&app, &task_id))
-        .await
-        .map_err(|error| error.to_string())?
-}
-
-/// A task's terminal ended: commit what the agent changed there.
-pub fn terminal_closed(app: &tauri::AppHandle, task_id: &str) {
-    let _ = commit_terminal_work(app, task_id);
-}
 #[tauri::command]
 pub async fn task_agent_complete(
     app: tauri::AppHandle,
     task_id: String,
     force_unmerged: bool,
 ) -> Result<CompletionResult, String> {
-    // Work left from a terminal is committed first, so Done meets a clean folder.
-    let current = {
-        let (app, task_id) = (app.clone(), task_id.clone());
-        tauri::async_runtime::spawn_blocking(move || commit_terminal_work(&app, &task_id))
-            .await
-            .map_err(|error| error.to_string())??
-    };
+    let current = app
+        .state::<Sessions>()
+        .load(&task_id)?
+        .ok_or("That task has no agent session")?;
     if !matches!(
         current.state,
         AgentState::Review | AgentState::Failed | AgentState::Cancelled | AgentState::Interrupted

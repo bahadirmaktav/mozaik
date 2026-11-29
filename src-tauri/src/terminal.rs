@@ -665,7 +665,8 @@ impl Agent {
 /// Arguments that make a shell run the agent first and stay open after it, so the user's
 /// `PATH` and profile apply and a missing program shows the shell's own message. PowerShell
 /// goes through `prompt_args`, which also carries the prompt script.
-fn agent_args(program: &str, command: &str) -> Vec<String> {
+fn agent_args(program: &str, agent: Agent) -> Vec<String> {
+    let command = agent.command();
     match shell_stem(program).as_str() {
         "cmd" => vec!["/k".into(), command.into()],
         "fish" => vec!["-C".into(), command.into()],
@@ -752,7 +753,6 @@ pub async fn create_terminal(
     directory: Option<String>,
     run: Option<RunTarget>,
     agent: Option<Agent>,
-    task: Option<String>,
     cols: u16,
     rows: u16,
     events: Channel<TerminalEvent>,
@@ -762,26 +762,6 @@ pub async fn create_terminal(
     tauri::async_runtime::spawn_blocking(move || {
         // A program CMake built gets its own arguments only.
         let interactive = run.is_none();
-        // A task agent continued in a terminal: its folder and resume line come from its
-        // saved session (`task_agents::resume_command`), never from the renderer.
-        let resumed = match (&task, &run) {
-            (Some(task), None) => {
-                let session = app
-                    .state::<crate::task_agents::Sessions>()
-                    .load(task)?
-                    .ok_or("That task has no agent session")?;
-                if session.state != crate::task_agents::AgentState::InTerminal {
-                    return Err("Continue the task in a terminal from Tasks".into());
-                }
-                Some(crate::task_agents::resume_command(&session)?)
-            }
-            (Some(_), Some(_)) => return Err("A task terminal cannot run a target".into()),
-            _ => None,
-        };
-        let directory = match &resumed {
-            Some((_, folder)) => Some(folder.clone()),
-            None => directory,
-        };
         let (shell, cwd) = match run {
             // A program CMake or Cargo built: Rust finds it from the target name, never a path.
             Some(run) => {
@@ -801,12 +781,7 @@ pub async fn create_terminal(
         };
         let mut shell = shell;
         let mut warning = None;
-        let agent = agent.filter(|_| interactive && resumed.is_none());
-        let command = match (&resumed, agent) {
-            (Some((line, _)), _) => Some(line.clone()),
-            (None, Some(agent)) => Some(agent.command().to_owned()),
-            (None, None) => None,
-        };
+        let agent = agent.filter(|_| interactive);
         if interactive && powershell(&shell.id) {
             let prompt = match crate::preferences::powershell_prompt(&app) {
                 Ok(script) => script,
@@ -815,33 +790,25 @@ pub async fn create_terminal(
                     None
                 }
             };
-            let script = match (prompt, &command) {
-                (Some(prompt), Some(command)) => Some(format!("{prompt}\n{command}")),
+            let script = match (prompt, agent) {
+                (Some(prompt), Some(agent)) => Some(format!("{prompt}\n{}", agent.command())),
                 (prompt, None) => prompt,
-                (None, Some(command)) => Some(command.clone()),
+                (None, Some(agent)) => Some(agent.command().to_owned()),
             };
             if let Some(script) = script {
                 shell.args.extend(prompt_args(&script));
             }
-        } else if let Some(command) = &command {
-            shell.args.extend(agent_args(&shell.id, command));
+        } else if let Some(agent) = agent {
+            shell.args.extend(agent_args(&shell.id, agent));
             shell.env.extend(agent_env(&shell.id));
         }
         if let Some(agent) = agent {
             shell.name = agent.name().to_owned();
-        } else if resumed.is_some() {
-            shell.name = "Task Agent".to_owned();
         }
         // A canonical `\\?\C:\…` folder makes Command Prompt fall back to the Windows
         // folder and PowerShell show a provider path: shells get the plain one.
         let cwd = crate::git::plain(&cwd);
-        let finished = resumed.as_ref().and(task).map(|task| (app.clone(), task));
         sessions.start(&label, &id, &shell, &cwd, cols, rows, move |event| {
-            // A task terminal that ends commits what the agent changed in it.
-            if let (TerminalEvent::Exit { .. }, Some((app, task))) = (&event, &finished) {
-                let (app, task) = (app.clone(), task.clone());
-                thread::spawn(move || crate::task_agent_processes::terminal_closed(&app, &task));
-            }
             // The renderer may already be gone; the session is closed through its own path.
             let _ = events.send(event);
         })?;
@@ -899,21 +866,12 @@ mod tests {
             serde_json::from_str::<Agent>("\"opencode\"").unwrap(),
             Agent::Opencode
         );
-        assert_eq!(
-            agent_args("cmd.exe", Agent::Opencode.command()),
-            ["/k", "opencode"]
-        );
+        assert_eq!(agent_args("cmd.exe", Agent::Opencode), ["/k", "opencode"]);
         assert!(serde_json::from_str::<Agent>("\"/bin/sh\"").is_err());
+        assert_eq!(agent_args("cmd.exe", Agent::Claude), ["/k", "claude"]);
+        assert_eq!(agent_args("/usr/bin/fish", Agent::Codex), ["-C", "codex"]);
         assert_eq!(
-            agent_args("cmd.exe", Agent::Claude.command()),
-            ["/k", "claude"]
-        );
-        assert_eq!(
-            agent_args("/usr/bin/fish", Agent::Codex.command()),
-            ["-C", "codex"]
-        );
-        assert_eq!(
-            agent_args("/bin/bash", Agent::Codex.command()),
+            agent_args("/bin/bash", Agent::Codex),
             ["-i", "-c", "codex; exec \"$0\" -i"]
         );
         // Command Prompt must not find a `claude.bat` in the project before `PATH`. Shell ids are

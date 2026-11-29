@@ -12,9 +12,7 @@ export type AgentState =
   | "publish_failed"
   | "failed"
   | "cancelled"
-  | "interrupted"
-  /** The user continues the session in a terminal; closing it commits. */
-  | "in_terminal";
+  | "interrupted";
 
 export interface LocalWorkspace {
   repository: string;
@@ -141,12 +139,8 @@ export const taskAgentsBackend = {
   openMergeRequest: (taskId: string) =>
     native<void>("task_agent_open_merge_request", { taskId }),
   stopAll: () => native<void>("task_agents_stop_all"),
-  /** Ends the background process; a terminal with this task then resumes the session. */
-  continueInTerminal: (taskId: string) =>
-    native<AgentSession>("task_agent_continue_in_terminal", { taskId }),
-  /** Commits (and pushes, remote) what changed in the terminal; back to Review. */
-  commitChanges: (taskId: string) =>
-    native<AgentSession>("task_agent_commit_changes", { taskId }),
+  followUp: (taskId: string, text: string) =>
+    native<AgentSession>("task_agent_follow_up", { taskId, text }),
   stop: (taskId: string) => native<AgentSession>("task_agent_stop", { taskId }),
   complete: (taskId: string, forceUnmerged = false) =>
     native<AgentCompletionResult>("task_agent_complete", {
