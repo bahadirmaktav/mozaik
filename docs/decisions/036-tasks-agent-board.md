@@ -79,11 +79,12 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   web searches when they finish, Claude's tool calls as it makes them; OpenCode shows text
   only; the user's own instructions are not repeated), while it runs what it is doing now (a running command, for example), pending approvals answered in place, and a message field enabled
   in Review. A successful turn leaves the task In Progress with **Review**; a message sent
-  there continues the same session. When the provider's process has ended (a restart, an
-  interruption) Mozaik starts it again on the saved conversation in the task's folder
+  there continues the same session. Every turn's end also ends the provider process, before
+  the commit, so no agent idles in Review (and none writes while Mozaik commits); the next
+  message, and a process that ended otherwise (a restart, an interruption), make Mozaik start it again on the saved conversation in the task's folder
   (Codex `thread/resume`, Claude `--resume <id>`, OpenCode's saved session) with that
   message; the conversation keeps its own model. There is no separate session view and no
-  Finish: Done (or Stop) ends the provider process. A stopped (Cancelled) or Interrupted session
+  Finish: Stop, or Done, ends a provider process that still runs. A stopped (Cancelled) or Interrupted session
   shows **Continue**, which resumes the same conversation with an instruction to go on, as a
   message sent there does; a task in Done does not offer it. Approvals also show on the
   card, in the Tasks notification count and, when the window is not focused, as an OS

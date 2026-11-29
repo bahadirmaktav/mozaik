@@ -770,7 +770,7 @@ Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent s
    reaches Review (the Codex instruction was checked against codex-cli 0.172.0 directly, not
    yet inside Mozaik),
    watch the last message, the newest step and the current activity while the
-   agent runs, Stop it and Continue (the same conversation goes on), send a message from the details after Review (and once more after restarting Mozaik: the
+   agent runs, Stop it and Continue (the same conversation goes on), send a message from the details after Review (no `codex`, `claude` or `opencode` process of the task runs while it waits in Review; the message starts one on the same conversation) (and once more after restarting Mozaik: the
    same conversation continues). In Review, Open in IDE opens the project folder (merge the task
    branch there) and Open Worktree the worktree, each in a new IDE window. Each turn with changes
    adds one commit to the task branch (visible with `git log <branch>` in the main checkout), a

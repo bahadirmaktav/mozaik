@@ -775,7 +775,23 @@ fn update(
     Ok(session)
 }
 
+/// Removes a task's process from the list if it is still this one (a follow-up may have
+/// started another since).
+fn forget_process(app: &tauri::AppHandle, task_id: &str, running: &Arc<Running>) {
+    if let Ok(mut processes) = app.state::<AgentProcesses>().running.lock()
+        && processes
+            .get(task_id)
+            .is_some_and(|current| Arc::ptr_eq(current, running))
+    {
+        processes.remove(task_id);
+    }
+}
+
+/// The turn ended: its provider process ends too, before the commit, so nothing idles while
+/// the task waits in Review and nothing writes while Mozaik commits. The next message starts
+/// the provider again on the saved conversation (`resume_session`).
 fn complete_turn(app: &tauri::AppHandle, task_id: &str, ok: bool, summary: String) {
+    let _ = end_process(app, task_id);
     if !ok {
         let _ = update(app, task_id, |session| {
             session.transition(AgentState::Failed)
@@ -1022,9 +1038,7 @@ fn read_codex(
             }
             line.clear();
         }
-        if let Ok(mut processes) = app.state::<AgentProcesses>().running.lock() {
-            processes.remove(&task_id);
-        }
+        forget_process(&app, &task_id, &running);
         if app
             .state::<Sessions>()
             .load(&task_id)
@@ -1153,9 +1167,7 @@ fn read_claude(
             }
             line.clear();
         }
-        if let Ok(mut processes) = app.state::<AgentProcesses>().running.lock() {
-            processes.remove(&task_id);
-        }
+        forget_process(&app, &task_id, &running);
         if app
             .state::<Sessions>()
             .load(&task_id)
@@ -1286,9 +1298,7 @@ fn read_opencode(
             }
             line.clear();
         }
-        if let Ok(mut processes) = app.state::<AgentProcesses>().running.lock() {
-            processes.remove(&task_id);
-        }
+        forget_process(&app, &task_id, &running);
         if app
             .state::<Sessions>()
             .load(&task_id)
