@@ -1334,6 +1334,10 @@ pub async fn task_agent_start_local(
         if app.state::<Sessions>().load(&request.task_id)?.is_some() {
             return Err("That task already has an agent session".into());
         }
+        crate::task_agents::refuse_task_folder(
+            &crate::task_agents::task_folders(&app),
+            std::path::Path::new(&request.repository),
+        )?;
         let options = agent_options(
             request.provider,
             request.model.take(),
@@ -1739,6 +1743,61 @@ fn resume_session(
 }
 
 /// Ends a task's provider process, if one is listed.
+/// A deleted task takes its agent work with it: the process ends, its folder (worktree or
+/// clone) is removed and then its session. A folder with uncommitted or unpushed work is
+/// kept, with its session, and the task is not deleted.
+fn discard(app: &tauri::AppHandle, task_id: &str) -> Result<(), String> {
+    end_process(app, task_id)?;
+    let sessions = app.state::<Sessions>();
+    let Some(session) = sessions.load(task_id)? else {
+        return Ok(());
+    };
+    let removed = match &session.workspace {
+        Workspace::Local(workspace) => sessions.cleanup_local_workspace(workspace)?,
+        Workspace::Remote(workspace) => {
+            app.state::<GitLab>()
+                .remove_clean_clone(task_id, workspace)?
+                .removed
+        }
+    };
+    if !removed {
+        return Err(
+            "The task's folder has changes that are not committed or pushed, so it was kept. Finish the task with Done, or clean the folder first."
+                .into(),
+        );
+    }
+    sessions.remove(task_id)?;
+    let _ = app.emit("task-agent-removed", task_id);
+    Ok(())
+}
+
+/// Before a task is deleted: its agent work goes (`discard`).
+#[tauri::command]
+pub async fn task_agent_discard(app: tauri::AppHandle, task_id: String) -> Result<(), String> {
+    blocking(move || discard(&app, &task_id)).await
+}
+
+/// Sessions of tasks deleted before deleting also removed their work: at start their clean
+/// folders and session files go; one with changes stays.
+pub fn discard_orphans(app: &tauri::AppHandle) {
+    let (Ok(document), Ok(sessions)) = (
+        app.state::<Tasks>().snapshot(),
+        app.state::<Sessions>().list(),
+    ) else {
+        return;
+    };
+    for session in sessions {
+        if !document.tasks.iter().any(|task| task.id == session.task_id)
+            && let Err(error) = discard(app, &session.task_id)
+        {
+            eprintln!(
+                "Agent work of deleted task {} kept: {error}",
+                session.task_id
+            );
+        }
+    }
+}
+
 fn end_process(app: &tauri::AppHandle, task_id: &str) -> Result<(), String> {
     let running = app
         .state::<AgentProcesses>()

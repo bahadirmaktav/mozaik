@@ -42,11 +42,9 @@ import {
   agentStateLabel,
   useAgentSession,
   useAgentSessions,
-  usedRepositories,
 } from "./agentSessions";
 import { browseFolder, pick } from "../contract/workspace";
-import { ideBackend } from "../../services/ide";
-import { baseName } from "../../lib/paths";
+import { baseName, plainPath } from "../../lib/paths";
 import { windowBackend } from "../../services/windows";
 import {
   taskAgentsBackend,
@@ -264,6 +262,13 @@ export default function TasksPanel({ instanceId, focused }: ViewProps) {
             “{prompt.task.title}” will be deleted permanently. This cannot be
             undone.
           </p>
+          {agentSessionFor(prompt.task.id) && (
+            <p>
+              Its agent work goes too: the agent stops and its worktree or clone
+              is removed (the branch stays). A folder with uncommitted or
+              unpushed changes keeps the task.
+            </p>
+          )}
           <div className="dialog-actions">
             <button data-autofocus onClick={closePrompt}>
               Cancel
@@ -1731,12 +1736,14 @@ function StartWorkForm({ task }: { task: Task }) {
   }
   /**
    * The repository is picked in the palette, as an IDE project is: Browse… types or browses
-   * to a folder; then the tasks' repositories (used last first) and the IDE's recent folders.
+   * to a folder; then the tasks' repositories (used last first) and the IDE's recent folders,
+   * never a task's own worktree or clone (Rust leaves those out).
    */
   async function chooseRepository() {
     const BROWSE = "<browse>"; // never a folder: those are absolute paths
-    const ide = await ideBackend.recents().catch(() => [] as string[]);
-    const recents = [...new Set([...usedRepositories(), ...ide])];
+    const recents = (
+      await taskAgentsBackend.recentRepositories().catch(() => [] as string[])
+    ).map(plainPath);
     const choice = recents.length
       ? await pick(
           "Choose Repository",

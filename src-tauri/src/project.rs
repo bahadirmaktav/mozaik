@@ -475,6 +475,10 @@ fn remembered(mut roots: Vec<String>, root: &str) -> Vec<String> {
     roots.truncate(RECENT_LIMIT);
     roots
 }
+/// The folders the IDE opened last, newest first (Tasks offers them as repositories).
+pub fn recent_folders(app: &tauri::AppHandle) -> Vec<String> {
+    read_recent(app)
+}
 fn read_recent(app: &tauri::AppHandle) -> Vec<String> {
     recent_path(app)
         .ok()

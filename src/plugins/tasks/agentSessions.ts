@@ -50,6 +50,10 @@ export function initializeTaskAgentEvents() {
     )
       notify(payload.state);
   });
+  // A deleted task's session is gone in every window.
+  void listen<string>("task-agent-removed", ({ payload }) => {
+    if (sessions.delete(payload)) emit();
+  });
   window.addEventListener("focus", () => void refreshAgentSessions());
 }
 /** An OS notification while the window is not focused; the card badge and the Tasks
@@ -93,11 +97,4 @@ export function useAgentSessions() {
   return [...sessions.values()];
 }
 export const agentSessionFor = (taskId: string) => sessions.get(taskId) ?? null;
-/** The local repositories of the tasks' sessions, the one used last first. */
-export const usedRepositories = () =>
-  [...sessions.values()]
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .flatMap((s) =>
-      s.workspace.mode === "local" ? [s.workspace.workspace.repository] : [],
-    );
 export const agentStateLabel = (state: AgentState) => labels[state];

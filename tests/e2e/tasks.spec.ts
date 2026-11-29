@@ -651,16 +651,20 @@ test("a local task's repository is typed or browsed to in the palette", async ({
   await expect(field).toHaveValue("/work/api");
   await expect(form.getByLabel("Base ref")).toHaveValue("develop");
 
-  // The IDE's recent folders follow Browse…, and one is picked at once.
+  // The recent repositories follow Browse…, and one is picked at once.
+  // Rust's list: the tasks' repositories, then the IDE's recent folders, no task folders.
   await page.evaluate(async () => {
-    const path = "/src/services/ide.ts";
+    const path = "/src/services/taskAgents.ts";
     const loaded =
       performance
         .getEntriesByType("resource")
         .map((e) => e.name)
         .find((url) => new URL(url).pathname === path) ?? path;
-    const { ideBackend } = await import(loaded);
-    ideBackend.recents = async () => ["/work/web", "/work/api"];
+    const { taskAgentsBackend } = await import(loaded);
+    taskAgentsBackend.recentRepositories = async () => [
+      "/work/web",
+      "/work/api",
+    ];
   });
   await field.click();
   const options = page.getByRole("listbox").getByRole("option");
