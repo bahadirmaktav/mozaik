@@ -446,6 +446,18 @@ fn response(reader: &mut BufReader<ChildStdout>, id: u64) -> Result<Value, Strin
     }
 }
 
+/// What a task agent is told about asking: a question written in its last message ends the
+/// turn in Review, so it asks through its question tool and waits (Codex's request_user_input,
+/// Claude's AskUserQuestion; both answered in the task's details).
+fn asking_instructions(tool: &str) -> String {
+    format!(
+        "You run inside Mozaik's task board, without a terminal. Whenever you need the user's \
+         answer, choice or confirmation, ask with the {tool} tool and wait for the answer. \
+         Never end your turn with a question written in your message: the user cannot answer \
+         it there."
+    )
+}
+
 fn start_codex(
     directory: &str,
     prompt: &str,
@@ -485,7 +497,8 @@ fn start_codex(
     // what would leave it, instead of asking the user each time.
     let mut thread_params = json!({
         "cwd":directory,"approvalPolicy":"on-request","approvalsReviewer":"auto_review",
-        "sandbox":"workspace-write","ephemeral":false
+        "sandbox":"workspace-write","ephemeral":false,
+        "developerInstructions":asking_instructions("request_user_input")
     });
     if let Some(model) = &options.model {
         thread_params["model"] = json!(model);
@@ -548,6 +561,10 @@ fn claude_args(session_id: &str, resume: bool, options: &AgentOptions) -> Vec<St
     ]
     .map(str::to_owned)
     .to_vec();
+    args.extend([
+        "--append-system-prompt".into(),
+        asking_instructions("AskUserQuestion"),
+    ]);
     if let Some(model) = &options.model {
         args.extend(["--model".into(), model.clone()]);
     }

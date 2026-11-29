@@ -63,7 +63,10 @@ features.default_mode_request_user_input=true` (JSON-RPC `thread/start`,
   only; the user's own instructions are not repeated), while it runs what it is doing now (a running command, for example), pending approvals and questions answered in place, with the choices the agent offered or a
   written answer (Codex's `requestUserInput`, which Codex offers outside Plan mode only with
   that feature, its answers keyed by question id; Claude's AskUserQuestion, which `-p` offers
-  only with the stdio prompt tool (`--permission-prompts host` leaves it out), a `can_use_tool` request answered with its input plus `answers`, question
+  only with the stdio prompt tool (`--permission-prompts host` leaves it out), both told,
+  through Codex's `developerInstructions` and Claude's `--append-system-prompt`, to ask with that tool
+  and wait instead of ending the turn with a written question, which would leave the task in
+  Review; the task shows Needs Input while a question waits, a `can_use_tool` request answered with its input plus `answers`, question
   text → the chosen option or a written answer, once each of its questions has one; an agent
   may also simply end its turn with a question, answered with the next message), and a message field enabled
   in Review. A successful turn leaves the task In Progress with **Review**; a message sent
