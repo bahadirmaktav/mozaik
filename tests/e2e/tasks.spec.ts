@@ -582,6 +582,75 @@ test("Start work can switch modes without task side effects", async ({
   expect(await fake(page)).toEqual(before);
 });
 
+test("a local task's repository is typed or browsed to in the palette", async ({
+  page,
+}) => {
+  await start(page, true);
+  await page.evaluate(async () => {
+    const load = (path: string) =>
+      import(
+        performance
+          .getEntriesByType("resource")
+          .map((e) => e.name)
+          .find((url) => new URL(url).pathname === path) ?? path
+      );
+    const fs = (await load("/src/services/filesystem.ts")).fileSystem;
+    const agents = (await load("/src/services/taskAgents.ts"))
+      .taskAgentsBackend;
+    const folders = ["/work", "/work/api", "/work/web"];
+    const parent = (p: string) => p.slice(0, p.lastIndexOf("/")) || "/";
+    fs.list = async (directory: string | null) => {
+      const here = directory ?? "/";
+      return {
+        directory: here,
+        parent: here === "/" ? null : parent(here),
+        crumbs: [],
+        separator: "/",
+        unreadable: 0,
+        fallbackFrom: null,
+        entries: folders
+          .filter((p) => p !== here && parent(p) === here)
+          .map((p) => ({
+            path: p,
+            name: p.slice(p.lastIndexOf("/") + 1),
+            kind: "directory",
+            targetKind: null,
+            hidden: false,
+            size: 0,
+            modified: 0,
+            broken: false,
+            unsupported: false,
+          })),
+      };
+    };
+    agents.localBranches = async (repository: string) => ({
+      current: repository === "/work/api" ? "develop" : null,
+      local: ["develop", "main"],
+      remote: [],
+    });
+  });
+  await page
+    .locator(".task-row", { hasText: "Alpha" })
+    .getByRole("button")
+    .click();
+  const form = page.getByRole("region", { name: "Start work" });
+  await form.getByRole("button", { name: "Browse…" }).click();
+  // No system dialog: the palette's folder browser, as Add to Workspace: IDE uses.
+  const browser = page.getByRole("dialog", { name: "Choose Repository" });
+  const path = browser.getByRole("combobox");
+  await path.fill("/work/");
+  await expect(browser.getByRole("option", { name: /^web/ })).toBeVisible();
+  await page.keyboard.type("ap");
+  await page.keyboard.press("Tab");
+  await expect(path).toHaveValue("/work/api/");
+  await page.keyboard.press("Enter");
+  await expect(browser).toHaveCount(0);
+  await expect(form.getByRole("textbox", { name: /^Repository/ })).toHaveValue(
+    "/work/api",
+  );
+  await expect(form.getByLabel("Base ref")).toHaveValue("develop");
+});
+
 /** Fake GitLab, JIRA and agent adapters: GitLab connected with a group, JIRA not connected. */
 async function installIntegrationFakes(page: Page) {
   await page.evaluate(async () => {

@@ -43,7 +43,7 @@ import {
   useAgentSession,
   useAgentSessions,
 } from "./agentSessions";
-import { fileBackend } from "../../services/native";
+import { browseFolder } from "../contract/workspace";
 import { windowBackend } from "../../services/windows";
 import {
   taskAgentsBackend,
@@ -1726,6 +1726,14 @@ function StartWorkForm({ task }: { task: Task }) {
       setBusy(false);
     }
   }
+  /** The repository is typed or browsed to in the palette, as an IDE project is. */
+  function chooseRepository() {
+    void browseFolder("Choose Repository").then((path) => {
+      if (!path) return;
+      setError(null);
+      setRepository(path);
+    });
+  }
   const defaultModel = models?.find((item) => item.isDefault);
   const defaultEffort = model ? undefined : effortModel?.defaultEffort;
   // Started: the form waits for the session that replaces it, and cannot start twice.
@@ -1814,19 +1822,11 @@ function StartWorkForm({ task }: { task: Task }) {
               <input
                 readOnly
                 value={repository}
-                placeholder="Choose a Git repository"
+                placeholder="Browse to a Git repository"
+                onClick={chooseRepository}
               />
-              <button
-                type="button"
-                onClick={() =>
-                  void fileBackend.chooseFolder().then((path) => {
-                    if (!path) return;
-                    setError(null);
-                    setRepository(path);
-                  })
-                }
-              >
-                Choose…
+              <button type="button" onClick={chooseRepository}>
+                Browse…
               </button>
             </span>
           </label>

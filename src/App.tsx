@@ -62,6 +62,7 @@ import {
 } from "./plugins/registry";
 import { createSession } from "./terminal-core/sessions";
 import {
+  setFolderBrowser,
   setModuleFiles,
   setPicker,
   setTerminalOpener,
@@ -1944,6 +1945,7 @@ export default function App() {
   );
   useEffect(() => {
     setPicker((title, items, options) => choose(title, items, options));
+    setFolderBrowser((title) => browseFolder(title));
     setHost({
       showCode: (id, options) => place(id, codeEditor, options?.side),
       showDrawing: (path, options) => {
@@ -2065,6 +2067,7 @@ export default function App() {
     return () => {
       setHost(null);
       setPicker(null);
+      setFolderBrowser(null);
       beforeSave.delete(formatBeforeSave);
       afterSave.delete(analyzeAfterSave);
     };

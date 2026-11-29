@@ -38,12 +38,16 @@ interface Handlers {
   terminal: ((directory: string) => void) | null;
   files: ModuleFiles[];
   pick: Picker | null;
+  browse: FolderBrowse | null;
 }
+/** A folder typed or browsed to in the palette, from the new terminals' start folder. */
+export type FolderBrowse = (title: string) => Promise<string | null>;
 const handlers: Handlers = {
   text: null,
   terminal: null,
   files: [],
   pick: null,
+  browse: null,
 };
 
 export function setTextOpener(opener: TextOpener | null) {
@@ -59,6 +63,9 @@ export function setModuleFiles(files: ModuleFiles[]) {
 }
 export function setPicker(picker: Picker | null) {
   handlers.pick = picker;
+}
+export function setFolderBrowser(browse: FolderBrowse | null) {
+  handlers.browse = browse;
 }
 
 export const textFiles = {
@@ -103,4 +110,8 @@ export function pick(
   options?: { selected?: string },
 ) {
   return handlers.pick?.(title, items, options) ?? Promise.resolve(null);
+}
+/** A folder from the palette's folder browser; null when cancelled or without a workspace. */
+export function browseFolder(title: string) {
+  return handlers.browse?.(title) ?? Promise.resolve(null);
 }

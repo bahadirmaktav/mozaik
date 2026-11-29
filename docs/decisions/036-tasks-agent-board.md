@@ -99,7 +99,10 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
 
 ## Local repository
 
-- The user picks a Git clone, then a base ref from its local and remote-tracking branches
+- The user picks a Git clone, typed or browsed to in the palette's folder browser (the one
+  Add to Workspace: IDE uses, from the new terminals' start folder; the workspace contract's
+  `browseFolder`, not the system's folder dialog), then a base ref from its local and
+  remote-tracking branches
   (`git for-each-ref refs/heads refs/remotes`, read when the folder is chosen; the checked-out
   branch is preselected) and a new branch or one of its existing local branches. Mozaik adds a worktree
   under app data (`task-agents/worktrees/<task id>`) with fixed `git` argument vectors; the
