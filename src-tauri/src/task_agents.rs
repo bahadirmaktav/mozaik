@@ -57,6 +57,8 @@ impl AgentState {
                 | (Review, Running | PublishFailed | Cancelled)
                 | (PublishFailed, Review | Running | Cancelled)
                 | (Interrupted, Running | Cancelled)
+                // A stopped agent continues its conversation on the user's instruction.
+                | (Cancelled, Running)
         ) || self == next
     }
 }
@@ -752,6 +754,17 @@ refs/remotes/origin
         session.transition(AgentState::Review).unwrap();
         assert_eq!(session.provider, Provider::Codex);
         assert!(session.transition(AgentState::Starting).is_err());
+    }
+
+    #[test]
+    fn a_stopped_session_continues_its_conversation_only_by_running_again() {
+        let task = uuid::Uuid::new_v4().to_string();
+        let mut session = Session::new(task, Provider::Claude, local(), "Do it".into());
+        session.transition(AgentState::Running).unwrap();
+        session.transition(AgentState::Cancelled).unwrap();
+        assert!(session.transition(AgentState::Review).is_err());
+        session.transition(AgentState::Running).unwrap();
+        assert_eq!(session.provider, Provider::Claude);
     }
 
     #[test]

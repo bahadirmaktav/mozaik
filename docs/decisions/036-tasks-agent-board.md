@@ -55,17 +55,19 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   `OPENCODE_CONFIG_CONTENT` model. Cancel before Start has no
   side effect: no Git, clone, worktree, branch, process or service call. The task moves to
   In Progress only after the folder is ready and the provider's session started.
-- The Agent section then holds the agent's work: its state and buttons, the conversation (the
-  user's instructions, the agent's messages as each one completes, Mozaik's notes such as
-  commits, and a step line for each action: Codex's commands, file changes, tool calls and
+- The Agent section then holds the agent's work: its state and buttons, its latest output only
+  (the conversation is kept, but one output reads better than a growing log): the agent's last
+  message, Mozaik's last note (a commit, for example) or the last step line, one per action: Codex's commands, file changes, tool calls and
   web searches when they finish, Claude's tool calls as it makes them; OpenCode shows text
-  only), while it runs what it is doing now (a running command, for example), pending approvals and questions answered in place, and a message field enabled
+  only; the user's own instructions are not repeated), while it runs what it is doing now (a running command, for example), pending approvals and questions answered in place, and a message field enabled
   in Review. A successful turn leaves the task In Progress with **Review**; a message sent
   there continues the same session. When the provider's process has ended (a restart, an
   interruption) Mozaik starts it again on the saved conversation in the task's folder
   (Codex `thread/resume`, Claude `--resume <id>`, OpenCode's saved session) with that
   message; the conversation keeps its own model. There is no separate session view and no
-  Finish: Done (or Stop) ends the provider process. Approvals and questions also show on the
+  Finish: Done (or Stop) ends the provider process. A stopped (Cancelled) or Interrupted session
+  shows **Continue**, which resumes the same conversation with an instruction to go on, as a
+  message sent there does; a task in Done does not offer it. Approvals and questions also show on the
   card, in the Tasks notification count and, when the window is not focused, as an OS
   notification (the WebView's `Notification`, asked for permission the first time).
 - Only the user moves a task to Done, from its status menu or by dropping it on Done; both

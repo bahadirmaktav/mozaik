@@ -1470,7 +1470,7 @@ pub async fn task_agent_follow_up(
 
 /// The next instruction in the same session: sent to the running provider, or, when its
 /// process has ended (a restart, an interruption), to the provider started again on the
-/// saved conversation in the task's folder.
+/// saved conversation in the task's folder. A stopped (cancelled) session continues the same way.
 fn follow_up(app: &tauri::AppHandle, task_id: &str, text: &str) -> Result<Session, String> {
     let text = text.trim();
     if text.is_empty() {
@@ -1480,11 +1480,17 @@ fn follow_up(app: &tauri::AppHandle, task_id: &str, text: &str) -> Result<Sessio
         .state::<Sessions>()
         .load(task_id)?
         .ok_or("That task has no agent session")?;
-    if !matches!(current.state, AgentState::Review | AgentState::Interrupted) {
+    if !matches!(
+        current.state,
+        AgentState::Review | AgentState::Interrupted | AgentState::Cancelled
+    ) {
         return Err("Instructions can be sent once the agent's turn has ended".into());
     }
-    // An interrupted session's process ended: it is started again, never written to.
-    if current.state == AgentState::Interrupted {
+    // An interrupted or stopped session's process ended: it is started again, never written to.
+    if matches!(
+        current.state,
+        AgentState::Interrupted | AgentState::Cancelled
+    ) {
         end_process(app, task_id)?;
     }
     let running = app

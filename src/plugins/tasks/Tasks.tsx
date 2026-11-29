@@ -982,11 +982,6 @@ function TaskDetail({
         <span className="task-save-state" role="status">
           {state}
         </span>
-        {agentSession && (
-          <span className={`task-agent-state state-${agentSession.state}`}>
-            {agentStateLabel(agentSession.state)}
-          </span>
-        )}
         {description?.error && (
           <button onClick={() => void commit(task.id, "descriptionMarkdown")}>
             Retry
@@ -1183,7 +1178,10 @@ function TaskDetail({
           {!closedGroups.has("agent") && (
             <>
               {agentSession ? (
-                <AgentWork session={agentSession} />
+                <AgentWork
+                  session={agentSession}
+                  done={task.status === "done"}
+                />
               ) : (
                 <StartWorkForm key={task.id} task={task} />
               )}
@@ -1226,16 +1224,23 @@ function useAgentAction() {
   return { busy, error, act };
 }
 
-/** The state and the buttons that act on the session's work, shared by both views. */
+/** What Continue asks of a stopped or interrupted agent. */
+const continueInstruction = "Continue where you stopped and finish the task.";
+
+/** The state and the buttons that act on the session's work. */
 function AgentActions({
   session,
+  done,
   busy,
   act,
 }: {
   session: AgentSessionData;
+  done: boolean;
   busy: boolean;
   act: (action: () => Promise<unknown>) => Promise<boolean>;
 }) {
+  const resumable =
+    !done && (session.state === "cancelled" || session.state === "interrupted");
   const mr =
     session.workspace.mode === "remote"
       ? session.workspace.workspace.mergeRequestUrl
@@ -1297,6 +1302,19 @@ function AgentActions({
             Retry publish
           </button>
         )}
+        {resumable && (
+          <button
+            disabled={busy}
+            title="Start the agent again on the same conversation"
+            onClick={() =>
+              void act(() =>
+                taskAgentsBackend.followUp(session.taskId, continueInstruction),
+              )
+            }
+          >
+            Continue
+          </button>
+        )}
         {activeStates.includes(session.state) && (
           <button
             disabled={busy}
@@ -1349,19 +1367,26 @@ function QuestionForm({
   );
 }
 
-/** The task's agent in its details: the conversation so far, what the agent waits for
- * (answered here) and, in Review, the next instruction, which continues the same session. */
-function AgentWork({ session }: { session: AgentSessionData }) {
+/** The task's agent in its details: its latest output (not the whole conversation), what it
+ * waits for (answered here) and, in Review or once stopped, the next instruction, which
+ * continues the same session. */
+function AgentWork({
+  session,
+  done,
+}: {
+  session: AgentSessionData;
+  done: boolean;
+}) {
   const working = session.state === "running" || session.state === "starting";
   const [text, setText] = useState("");
   const { busy, error, act } = useAgentAction();
-  // Only the conversation scrolls to its newest message, never the panel around it.
-  const log = useRef<HTMLDivElement>(null);
-  const count = session.messages.length;
-  useEffect(() => {
-    if (log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [count, session.state]);
-  const canSend = session.state === "review";
+  const latest = [...session.messages]
+    .reverse()
+    .find((message) => message.role !== "user");
+  const canSend =
+    session.state === "review" ||
+    (!done &&
+      (session.state === "cancelled" || session.state === "interrupted"));
   async function send() {
     if (!canSend || busy || !text.trim()) return;
     if (await act(() => taskAgentsBackend.followUp(session.taskId, text)))
@@ -1369,13 +1394,13 @@ function AgentWork({ session }: { session: AgentSessionData }) {
   }
   return (
     <section className="task-agent-work" aria-label="Agent work">
-      <AgentActions session={session} busy={busy} act={act} />
-      <div className="task-agent-conversation" role="log" ref={log}>
-        {session.messages.map((message) =>
-          message.role === "agent" ? (
-            <div key={message.id} className="task-agent-message role-agent">
+      <AgentActions session={session} done={done} busy={busy} act={act} />
+      <div className="task-agent-output" role="status" aria-live="polite">
+        {latest &&
+          (latest.role === "agent" ? (
+            <div key={latest.id} className="task-agent-message role-agent">
               <Markdown
-                source={message.text}
+                source={latest.text}
                 className="task-preview"
                 label="Agent message"
                 empty=""
@@ -1383,15 +1408,14 @@ function AgentWork({ session }: { session: AgentSessionData }) {
             </div>
           ) : (
             <p
-              key={message.id}
-              className={`task-agent-message role-${message.role}`}
+              key={latest.id}
+              className={`task-agent-message role-${latest.role}`}
             >
-              {message.text}
+              {latest.text}
             </p>
-          ),
-        )}
+          ))}
         {working && (
-          <p className="task-agent-message role-working" role="status">
+          <p className="task-agent-message role-working">
             {session.activity
               ? `${session.activity}…`
               : "The agent is working…"}
@@ -1470,7 +1494,9 @@ function AgentWork({ session }: { session: AgentSessionData }) {
           value={text}
           onChange={(event) => setText(event.target.value)}
         />
-        <button disabled={!canSend || busy || !text.trim()}>Send</button>
+        <button className="primary" disabled={!canSend || busy || !text.trim()}>
+          Send
+        </button>
       </form>
     </section>
   );

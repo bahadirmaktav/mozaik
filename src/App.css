@@ -1466,37 +1466,30 @@ button.danger:hover {
   gap: 6px;
   margin-left: auto;
 }
-/* The conversation in the task's details: newest at the bottom, scrolled on its own. */
-.task-agent-conversation {
+/* The agent's latest output in the task's details, scrolled on its own when long. */
+.task-agent-output {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   max-height: min(420px, 55vh);
-  padding: 2px;
   overflow: auto;
 }
 .task-agent-message {
-  max-width: 85%;
   margin: 0;
   padding: 6px 10px;
   border-radius: 6px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.task-agent-message.role-user {
-  align-self: flex-end;
-  background: var(--selection);
-}
 .task-agent-message.role-agent {
-  align-self: flex-start;
-  border: 1px solid var(--border);
-  background: var(--editor);
+  padding: 0;
   white-space: normal;
+}
+.task-agent-message.role-agent .task-preview {
+  min-height: 0;
 }
 /* The agent's actions between its messages: compact, as a log. */
 .task-agent-message.role-step {
-  align-self: stretch;
-  max-width: 100%;
   padding: 0 4px;
   overflow: hidden;
   color: var(--muted);
@@ -1511,9 +1504,7 @@ button.danger:hover {
 }
 /* What the agent does now; it pulses gently unless motion is reduced. */
 .task-agent-message.role-working {
-  align-self: flex-start;
-  max-width: 100%;
-  padding: 2px 6px;
+  padding: 2px 4px;
   color: var(--accent);
   font-size: 0.92em;
   animation: task-agent-working 1.6s ease-in-out infinite;
@@ -1529,9 +1520,7 @@ button.danger:hover {
   }
 }
 .task-agent-message.role-system {
-  align-self: center;
-  max-width: 100%;
-  padding: 2px 6px;
+  padding: 2px 4px;
   color: var(--muted);
   font-size: 0.92em;
 }
@@ -1545,12 +1534,34 @@ button.danger:hover {
   flex: 1;
   gap: 4px;
 }
+/* The next instruction: one box as the description's, Send inside its bottom right. */
 .task-agent-composer {
   display: flex;
-  align-items: end;
-  gap: 6px;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--canvas);
 }
-.task-agent-composer textarea,
+.task-agent-composer:focus-within {
+  border-color: var(--accent);
+}
+.task-agent-composer textarea {
+  min-height: 54px;
+  padding: 8px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: 12px var(--font-tasks, ui-monospace, "Cascadia Mono", monospace);
+  resize: vertical;
+}
+.task-agent-composer textarea:disabled {
+  color: var(--muted);
+}
+.task-agent-composer button {
+  align-self: flex-end;
+  margin: 0 6px 6px;
+}
 .task-agent-question textarea {
   flex: 1;
   min-height: 54px;
