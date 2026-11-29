@@ -94,6 +94,9 @@ export default function NotesPanel({ instanceId, focused }: ViewProps) {
   function closeTrash() {
     setTrashing(null);
     setTimeout(() => {
+      // Focus that moved on meanwhile (a row, its rename field) stays where it is.
+      if (document.activeElement && document.activeElement !== document.body)
+        return;
       const previous = opener.current as HTMLElement | null;
       if (previous?.isConnected) previous.focus();
       else root.current?.focus();
