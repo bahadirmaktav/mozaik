@@ -483,6 +483,12 @@ fn read_recent(app: &tauri::AppHandle) -> Vec<String> {
         .map(Recent::list)
         .unwrap_or_default()
 }
+/// The remembered folders that still exist, without tasks' own worktrees and clones.
+fn offered_recent(app: &tauri::AppHandle) -> impl Iterator<Item = String> + '_ {
+    read_recent(app)
+        .into_iter()
+        .filter(|r| root(r).is_ok() && !crate::task_agents::is_task_folder(app, r))
+}
 fn recent_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     use tauri::Manager;
     Ok(app
@@ -508,18 +514,12 @@ fn remember(app: &tauri::AppHandle, root: &str) -> Result<(), String> {
 /// The folder opened last, while it still exists; the first IDE of a window reopens it.
 #[tauri::command]
 pub fn project_recent(app: tauri::AppHandle) -> Result<Option<String>, String> {
-    Ok(read_recent(&app).into_iter().find(|r| root(r).is_ok()))
+    Ok(offered_recent(&app).next())
 }
 /// The folders opened last that still exist, newest first, for Add to Workspace: IDE.
 #[tauri::command]
 pub async fn project_recents(app: tauri::AppHandle) -> Result<Vec<String>, String> {
-    blocking(move || {
-        Ok(read_recent(&app)
-            .into_iter()
-            .filter(|r| root(r).is_ok())
-            .collect())
-    })
-    .await
+    blocking(move || Ok(offered_recent(&app).collect())).await
 }
 #[tauri::command]
 pub async fn project_files(app: tauri::AppHandle, root: String) -> Result<ProjectFiles, String> {

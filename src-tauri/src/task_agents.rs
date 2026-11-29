@@ -385,6 +385,15 @@ impl Sessions {
             .map_err(|error| format!("The agent session was not saved: {error}"))
     }
 
+    /// Whether `path` is (inside) a task's own worktree or clone.
+    pub fn holds_folder(&self, path: &Path) -> bool {
+        let root = self.directory.join("worktrees");
+        match (root.canonicalize(), path.canonicalize()) {
+            (Ok(root), Ok(path)) => path.starts_with(root),
+            _ => path.starts_with(&root),
+        }
+    }
+
     fn worktree_path(&self, task_id: &str) -> Result<PathBuf, String> {
         uuid::Uuid::parse_str(task_id).map_err(|_| "Invalid task ID")?;
         Ok(self.directory.join("worktrees").join(task_id))
@@ -643,6 +652,12 @@ pub fn storage(app: &tauri::AppHandle) -> Result<Sessions, String> {
     ))
 }
 
+/// Whether `path` is a task's own folder in Mozaik's app data; the IDE's recent folders leave
+/// those out, as they are Mozaik's and go away when their task is done.
+pub fn is_task_folder(app: &tauri::AppHandle, path: &str) -> bool {
+    storage(app).is_ok_and(|sessions| sessions.holds_folder(Path::new(path)))
+}
+
 #[tauri::command]
 pub async fn task_agent_session(
     sessions: tauri::State<'_, Sessions>,
@@ -737,6 +752,20 @@ refs/remotes/origin
         saved["questions"] = serde_json::json!([{"id":"q","prompt":"Which format?"}]);
         let loaded: Session = serde_json::from_value(saved).unwrap();
         assert_eq!(loaded.state, AgentState::NeedsInput);
+    }
+
+    #[test]
+    fn task_folders_are_recognized_and_other_folders_are_not() {
+        let directory = tempfile::tempdir().unwrap();
+        let sessions = Sessions::new(directory.path().join("agents"));
+        let worktree = directory.path().join("agents/worktrees").join("task");
+        fs::create_dir_all(worktree.join("src")).unwrap();
+        let repository = directory.path().join("repository");
+        fs::create_dir_all(&repository).unwrap();
+        assert!(sessions.holds_folder(&worktree));
+        assert!(sessions.holds_folder(&worktree.join("src")));
+        assert!(!sessions.holds_folder(&repository));
+        assert!(!sessions.holds_folder(&directory.path().join("agents")));
     }
 
     #[test]
