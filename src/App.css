@@ -1064,9 +1064,10 @@ button.danger:hover {
   border-left: 1px solid var(--border);
   background: var(--editor);
   box-shadow: -10px 0 28px #0006;
-  /* Only the panel moves (transform), so nothing around it is laid out again. */
+  /* Only the panel moves (transform), so nothing around it is laid out again. The animation
+     gives it its own layer while it plays; a lasting will-change would keep that GPU layer for
+     as long as the panel stays open. */
   animation: task-detail-in 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform;
 }
 .task-detail.closing {
   animation: task-detail-out 0.18s cubic-bezier(0.4, 0, 1, 1) forwards;
