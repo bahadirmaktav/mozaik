@@ -41,7 +41,7 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   sandbox), Claude with `--permission-mode auto` (its classifier allows or blocks each action)
   and OpenCode with `edit`, `bash` and `webfetch` allowed in `OPENCODE_CONFIG_CONTENT` (no
   sandbox: the task folder is a worktree or a cache clone). What they still ask appears in the
-  session view.
+  task's details.
 - **Start work** folds open in the task's detail panel (no dialog) and asks for the workspace
   mode, provider, model and effort; the prompt is the task's title and description, with no
   separate field. Model and Effort sit beside Agent; Default keeps
@@ -54,13 +54,21 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   `OPENCODE_CONFIG_CONTENT` model. Cancel before Start has no
   side effect: no Git, clone, worktree, branch, process or service call. The task moves to
   In Progress only after the folder is ready and the provider's session started.
-- The task's details show the agent's state, its work buttons and its last answer;
-  **Open Session** replaces them in the panel with the session itself: the conversation, the
-  pending approvals and questions, and a message field enabled in Review (Escape goes back).
-  A successful turn leaves the task In Progress with **Review**; a message sent there continues the same session and
-  runs again. There is no separate Finish: Done (or Stop) ends the provider process. Questions and approvals show on the card, in the Tasks notification count and,
-  when the window is not focused, as an OS notification (the WebView's `Notification`, asked
-  for permission the first time). They are answered in the session.
+- The agent works in the background; the task's details show its state, its work buttons,
+  pending approvals and questions (answered there) and its last answer. They also show on the
+  card, in the Tasks notification count and, when the window is not focused, as an OS
+  notification (the WebView's `Notification`, asked for permission the first time). A
+  successful turn leaves the task In Progress with **Review**.
+- To ask for more, **Continue in Terminal** (in Review) ends the background process, moves the
+  session to **In Terminal** and opens a Terminal tab in the task's folder whose shell resumes
+  the same conversation in the provider's own interface: `claude --resume <id>
+--permission-mode auto`, `codex resume <id>` or `opencode --session <id>`. Rust builds that
+  line from the saved session (the id a plain token, `task_agents::resume_command`) when
+  `create_terminal` gets the task, never from the renderer. **Show Terminal** shows that tab
+  again (or opens it again after a restart). When the terminal ends (its tab closed),
+  or on **Commit Changes**, Mozaik commits what changed as a turn's end does (and pushes, for
+  a remote task) and the task is back in Review. Done commits it first too. There is no
+  in-panel chat and no Finish: Done (or Stop) ends the provider process.
 - Only the user moves a task to Done, from its status menu or by dropping it on Done; both
   run the same completion checks (below).
 - Closing the **last** window while an agent runs asks _Back to Work_ / _Stop Agents and Exit_

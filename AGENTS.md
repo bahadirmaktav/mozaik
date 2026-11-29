@@ -113,7 +113,10 @@ These invariants must remain true:
   user chose in Workspace Settings, after their profile (`docs/decisions/020-powershell-prompt.md`);
   Mozaik ships no prompt itself. A Tasks agent (`task_agent_processes.rs`, decision 036) runs
   the user's `codex app-server`, `claude` stream-json or `opencode serve` (loopback, random
-  password) in the task's own worktree or cache clone, started by the user's Start work (whose
+  password) in the task's own worktree or cache clone, started by the user's Start work, and
+  after Review the user's shell may resume that conversation in a Terminal tab in the same
+  folder (claude --resume, codex resume, opencode --session, built by Rust from the saved
+  session) when the user presses Continue in Terminal (Start work's form
   form lists models through `codex app-server`'s `model/list` or `opencode models`, and a chosen
   repository's branches through `git for-each-ref`); Git
   writes (worktree add/remove, clone, add, commit, push) happen only in those Mozaik-owned task
