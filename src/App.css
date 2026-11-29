@@ -1428,6 +1428,11 @@ button.danger:hover {
 .task-start-toggle[aria-expanded="false"] .icon {
   transform: rotate(-90deg);
 }
+.task-start .task-agent-work {
+  padding: 4px 10px 10px;
+  border: 0;
+  background: transparent;
+}
 .task-start-form {
   display: grid;
   gap: 10px;
@@ -1519,6 +1524,41 @@ button.danger:hover {
   border: 1px solid var(--border);
   background: var(--editor);
   white-space: normal;
+}
+/* The agent's actions between its messages: compact, as a log. */
+.task-agent-message.role-step {
+  align-self: stretch;
+  max-width: 100%;
+  padding: 0 4px;
+  overflow: hidden;
+  color: var(--muted);
+  font: calc(11px * var(--ide-zoom))
+    var(--font-tasks, ui-monospace, "Cascadia Mono", monospace);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-agent-message.role-step::before {
+  content: "› ";
+  color: var(--accent);
+}
+/* What the agent does now; it pulses gently unless motion is reduced. */
+.task-agent-message.role-working {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 2px 6px;
+  color: var(--accent);
+  font-size: 0.92em;
+  animation: task-agent-working 1.6s ease-in-out infinite;
+}
+@keyframes task-agent-working {
+  50% {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .task-agent-message.role-working {
+    animation: none;
+  }
 }
 .task-agent-message.role-system {
   align-self: center;
@@ -1795,6 +1835,27 @@ button.danger:hover {
   border: 1px solid var(--border);
   border-radius: 4px;
   background: var(--canvas);
+}
+.task-description-box {
+  position: relative;
+  flex: 1;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+}
+.task-description-box > .task-modes {
+  position: absolute;
+  z-index: 1;
+  top: 5px;
+  right: 6px;
+  padding: 2px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--canvas) 85%, transparent);
+}
+/* The first line keeps clear of the buttons. */
+.task-description-box > .task-markdown,
+.task-description-box > .task-preview {
+  padding-top: 30px;
 }
 .task-markdown {
   resize: none;

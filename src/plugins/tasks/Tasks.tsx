@@ -889,7 +889,9 @@ function TaskDetail({
   const [mode, setMode] = useState<"edit" | "preview">(
     task.descriptionMarkdown ? "preview" : "edit",
   );
-  const [starting, setStarting] = useState(false);
+  // The Agent section folds; until the user folds it, it is open once a session exists.
+  const [agentFold, setAgentFold] = useState<boolean | null>(null);
+  const agentOpen = agentFold ?? !!agentSession;
   const titleField = useRef<HTMLInputElement>(null);
   // No scroll: the panel starts outside the right edge, and scrolling it into view would
   // shift the board while the panel slides in.
@@ -1060,29 +1062,35 @@ function TaskDetail({
               }),
           )}
         </div>
-        {agentSession ? (
-          <AgentWork session={agentSession} />
-        ) : (
-          <section className="task-start">
-            <button
-              className="task-start-toggle"
-              aria-expanded={starting}
-              aria-controls={`task-start-${task.id}`}
-              onClick={() => setStarting((open) => !open)}
-            >
-              <ChevronIcon />
-              <span>Start work</span>
-              <span className="muted">Hand this task to a coding agent</span>
-            </button>
-            {starting && (
+        <section className="task-start">
+          <button
+            className="task-start-toggle"
+            aria-expanded={agentOpen}
+            aria-controls={`task-agent-${task.id}`}
+            onClick={() => setAgentFold(!agentOpen)}
+          >
+            <ChevronIcon />
+            <span>Agent</span>
+            <span className="muted">
+              {agentSession
+                ? `${agentSession.provider} · ${agentStateLabel(agentSession.state)}`
+                : "Hand this task to a coding agent"}
+            </span>
+          </button>
+          {agentOpen &&
+            (agentSession ? (
+              <div id={`task-agent-${task.id}`}>
+                <AgentWork session={agentSession} />
+              </div>
+            ) : (
+              // Cancel folds the section; a started session keeps it open.
               <StartWorkForm
-                id={`task-start-${task.id}`}
+                id={`task-agent-${task.id}`}
                 task={task}
-                onClose={() => setStarting(false)}
+                onClose={() => setAgentFold(null)}
               />
-            )}
-          </section>
-        )}
+            ))}
+        </section>
         {fromJira ? (
           <div className="task-description">
             <span className="task-field-name" aria-hidden="true">
@@ -1101,40 +1109,43 @@ function TaskDetail({
             <span className="task-field-name" aria-hidden="true">
               Description
             </span>
-            <div className="task-modes" role="group" aria-label="Description">
-              <button
-                aria-pressed={mode === "edit"}
-                onClick={() => setMode("edit")}
-              >
-                Edit
-              </button>
-              <button
-                aria-pressed={mode === "preview"}
-                onClick={() => setMode("preview")}
-              >
-                Preview
-              </button>
+            {/* Edit and Preview sit in the text's own box, at its top right. */}
+            <div className="task-description-box">
+              <div className="task-modes" role="group" aria-label="Description">
+                <button
+                  aria-pressed={mode === "edit"}
+                  onClick={() => setMode("edit")}
+                >
+                  Edit
+                </button>
+                <button
+                  aria-pressed={mode === "preview"}
+                  onClick={() => setMode("preview")}
+                >
+                  Preview
+                </button>
+              </div>
+              {mode === "edit" ? (
+                <textarea
+                  className="task-markdown"
+                  aria-label="Description (Markdown)"
+                  placeholder="Add a description in Markdown"
+                  spellCheck={false}
+                  value={description?.value ?? task.descriptionMarkdown}
+                  onChange={(event) =>
+                    setDraft(task.id, "descriptionMarkdown", event.target.value)
+                  }
+                  onBlur={() => void commit(task.id, "descriptionMarkdown")}
+                />
+              ) : (
+                <Markdown
+                  source={description?.value ?? task.descriptionMarkdown}
+                  className="task-preview"
+                  label="Description preview"
+                  empty="No description"
+                />
+              )}
             </div>
-            {mode === "edit" ? (
-              <textarea
-                className="task-markdown"
-                aria-label="Description (Markdown)"
-                placeholder="Add a description in Markdown"
-                spellCheck={false}
-                value={description?.value ?? task.descriptionMarkdown}
-                onChange={(event) =>
-                  setDraft(task.id, "descriptionMarkdown", event.target.value)
-                }
-                onBlur={() => void commit(task.id, "descriptionMarkdown")}
-              />
-            ) : (
-              <Markdown
-                source={description?.value ?? task.descriptionMarkdown}
-                className="task-preview"
-                label="Description preview"
-                empty="No description"
-              />
-            )}
             {description?.error && (
               <p className="tasks-error" role="alert">
                 {description.error}
@@ -1302,11 +1313,9 @@ function QuestionForm({
 }
 
 /** The task's agent in its details: the conversation so far, what the agent waits for
- * (answered here) and, in Review, the next instruction, which continues the same session. */ function AgentWork({
-  session,
-}: {
-  session: AgentSessionData;
-}) {
+ * (answered here) and, in Review, the next instruction, which continues the same session. */
+function AgentWork({ session }: { session: AgentSessionData }) {
+  const working = session.state === "running" || session.state === "starting";
   const [text, setText] = useState("");
   const { busy, error, act } = useAgentAction();
   // Only the conversation scrolls to its newest message, never the panel around it.
@@ -1344,9 +1353,11 @@ function QuestionForm({
             </p>
           ),
         )}
-        {(session.state === "running" || session.state === "starting") && (
-          <p className="task-agent-message role-system">
-            The agent is working…
+        {working && (
+          <p className="task-agent-message role-working" role="status">
+            {session.activity
+              ? `${session.activity}…`
+              : "The agent is working…"}
           </p>
         )}
         {session.approvals

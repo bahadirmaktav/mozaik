@@ -563,8 +563,8 @@ test("Start work can switch modes and Cancel has no task side effects", async ({
     .getByRole("button")
     .click();
   const before = await fake(page);
-  // Start work folds open in the task's panel; no dialog covers the board.
-  const toggle = page.getByRole("button", { name: /^Start work/ });
+  // The Agent section folds open with Start work; no dialog covers the board.
+  const toggle = page.getByRole("button", { name: /^Agent/ });
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await toggle.click();
   const form = page.getByRole("region", { name: "Start work" });
@@ -676,7 +676,7 @@ test("the toolbar shows the connections and Start work picks model, effort and a
     .locator(".task-row", { hasText: "Alpha" })
     .getByRole("button")
     .click();
-  await page.getByRole("button", { name: /^Start work/ }).click();
+  await page.getByRole("button", { name: /^Agent/ }).click();
   const form = page.getByRole("region", { name: "Start work" });
   const model = form.getByLabel("Model");
   const effort = form.getByLabel("Effort");
