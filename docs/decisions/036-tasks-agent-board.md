@@ -150,7 +150,11 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   and says that successful turns commit and push. Start is refused without Git
   `user.name`/`user.email`; Mozaik never changes Git config.
 - The project is cloned into a task folder in the app cache (`task-repositories/<task id>`). A
-  failed clone or start leaves the task in Todo and removes the partial clone.
+  failed clone or start leaves the task in Todo and removes the partial clone. The clone URL
+  comes from GitLab's answer, so it must have the chosen protocol's form (an `http(s)://` URL,
+  or `ssh://` / `user@host:path`; no `::` helper syntax, leading `-` or local path), and the
+  task's Git commands run with `GIT_ALLOW_PROTOCOL=https:http:ssh`, so no other transport
+  (`ext::`, `file://`) can run or read anything local (v0.20.0).
 - After each successful turn: no change → **Review · No changes**, no empty commit; otherwise
   all tracked and non-ignored changes are staged, committed once for the turn, pushed to the
   source branch, and the first push opens one normal (not draft) merge request. Later turns

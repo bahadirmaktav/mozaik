@@ -429,9 +429,41 @@ pub async fn task_gitlab_branches(
     Ok(names)
 }
 
+/// The transports a task clone may use: the clone URL comes from the GitLab server's answer,
+/// and Git's other transports (`ext::`, `file://`, helpers) could run or read local things.
+const GIT_PROTOCOLS: &str = "https:http:ssh";
+
+/// The clone URL GitLab returned, if it has the chosen protocol's form.
+fn checked_clone_url(url: &str, protocol: CloneProtocol) -> Result<&str, String> {
+    let valid = !url.starts_with('-')
+        && !url.contains("::")
+        && !url.chars().any(char::is_control)
+        && match protocol {
+            CloneProtocol::Https => {
+                Url::parse(url).is_ok_and(|parsed| matches!(parsed.scheme(), "https" | "http"))
+            }
+            // `ssh://host/path` or scp-like `user@host:path` (a one-letter "host" is a drive).
+            CloneProtocol::Ssh => {
+                url.starts_with("ssh://")
+                    || url.split_once(':').is_some_and(|(host, path)| {
+                        host.len() > 1
+                            && !host.contains(['/', '\\'])
+                            && !path.is_empty()
+                            && !path.starts_with('/')
+                    })
+            }
+        };
+    if valid {
+        Ok(url)
+    } else {
+        Err("GitLab returned a clone URL Mozaik does not use".into())
+    }
+}
+
 fn git(directory: &Path, args: &[&str]) -> Result<Output, String> {
     let output = Command::new("git")
         .current_dir(directory)
+        .env("GIT_ALLOW_PROTOCOL", GIT_PROTOCOLS)
         .args(args)
         .output()
         .map_err(|error| format!("Git could not be started: {error}"))?;
@@ -472,6 +504,7 @@ impl GitLab {
         }
         .and_then(Value::as_str)
         .ok_or("GitLab did not return a clone URL")?;
+        let clone_url = checked_clone_url(clone_url, config.clone_protocol)?;
         validate_branch(target_branch, "target branch")?;
         validate_branch(source_branch, "source branch")?;
         let _guard = self.gate.lock().map_err(|_| "GitLab work is unavailable")?;
@@ -685,6 +718,32 @@ mod tests {
         net::TcpListener,
         sync::{Arc, Mutex},
     };
+
+    #[test]
+    fn clone_urls_keep_the_chosen_protocol_and_refuse_other_transports() {
+        use CloneProtocol::{Https, Ssh};
+        for (url, protocol) in [
+            ("https://gitlab.example.com/group/app.git", Https),
+            ("http://gitlab.local:8080/app.git", Https),
+            ("git@gitlab.example.com:group/app.git", Ssh),
+            ("ssh://git@gitlab.example.com:2222/group/app.git", Ssh),
+        ] {
+            assert_eq!(checked_clone_url(url, protocol), Ok(url), "{url}");
+        }
+        for (url, protocol) in [
+            ("ext::sh -c touch% /tmp/pwned", Https),
+            ("ext::sh -c touch% /tmp/pwned", Ssh),
+            ("file:///etc", Https),
+            ("--upload-pack=touch x", Ssh),
+            ("C:\\Users\\me\\repo", Ssh),
+            ("/home/me/repo", Ssh),
+            ("git@gitlab.example.com:group/app.git", Https),
+            ("https://gitlab.example.com/app.git", Ssh),
+            ("host:/absolute/path", Ssh),
+        ] {
+            assert!(checked_clone_url(url, protocol).is_err(), "{url}");
+        }
+    }
 
     fn server(status: &str, body: &str) -> (String, Arc<Mutex<String>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
