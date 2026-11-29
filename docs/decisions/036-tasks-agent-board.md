@@ -42,7 +42,8 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   and OpenCode with `edit`, `bash` and `webfetch` allowed in `OPENCODE_CONFIG_CONTENT` (no
   sandbox: the task folder is a worktree or a cache clone). What they still ask appears in the
   task's details.
-- **Start work** folds open in the task's detail panel (no dialog) and asks for the workspace
+- The task's details have a folding **Agent** section (open once a session exists). Without a
+  session it holds **Start work** (no dialog), which asks for the workspace
   mode, provider, model and effort; the prompt is the task's title and description, with no
   separate field. Model and Effort sit beside Agent; Default keeps
   the provider's own choice. Codex's models and their effort levels come from its app-server's
@@ -54,9 +55,11 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   `OPENCODE_CONFIG_CONTENT` model. Cancel before Start has no
   side effect: no Git, clone, worktree, branch, process or service call. The task moves to
   In Progress only after the folder is ready and the provider's session started.
-- The task's details hold the agent's work: its state and buttons, the conversation (the
+- The Agent section then holds the agent's work: its state and buttons, the conversation (the
   user's instructions, the agent's messages as each one completes, Mozaik's notes such as
-  commits), pending approvals and questions answered in place, and a message field enabled
+  commits, and a step line for each action: Codex's commands, file changes, tool calls and
+  web searches when they finish, Claude's tool calls as it makes them; OpenCode shows text
+  only), while it runs what it is doing now (a running command, for example), pending approvals and questions answered in place, and a message field enabled
   in Review. A successful turn leaves the task In Progress with **Review**; a message sent
   there continues the same session. When the provider's process has ended (a restart, an
   interruption) Mozaik starts it again on the saved conversation in the task's folder

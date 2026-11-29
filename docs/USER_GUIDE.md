@@ -140,13 +140,13 @@ handle to reorder or change status, or use **Ctrl+Up/Down** on a focused task. A
 (900 px or more) shows the sections as a board of cards, as in JIRA. Click a task to open its
 details in a panel that slides in from the right beside the board (close it with its ×,
 **Escape** or by clicking the card again; another card replaces it): its title, list, status, priority (Medium by default)
-and Markdown description, with explicit Edit and Preview. **Start work** folds open in the same
+and Markdown description, with explicit Edit and Preview at the top right of its box. The folding **Agent** section starts work in the same
 panel to hand the task to a coding agent (it is given the task's title and description): pick the agent and, beside it, its model and effort
 (Default keeps the agent's own). A local repository offers its branches as the base ref; a
 remote one offers the projects of the GitLab group set in Workspace Settings → Tasks and their
 branches. A local task works in its own Git worktree of that repository, on the task's branch:
 each successful turn is committed there (never pushed), so the main checkout sees the branch at
-once. The details show the agent's conversation, where you answer its questions and approvals and, in Review, write the next instruction to the same agent (also after a restart). **Open Worktree** shows the agent's folder. **Open in IDE** opens your project folder, where you
+once. The Agent section shows the agent's conversation with a line for each command it ran and file it changed, and what it is doing now, where you answer its questions and approvals and, in Review, write the next instruction to the same agent (also after a restart). **Open Worktree** shows the agent's folder. **Open in IDE** opens your project folder, where you
 merge the branch yourself (`git merge <branch>`) when you like it (the branch cannot be checked
 out there while its worktree exists, and the worktree cannot check out your project's branch); Done removes the worktree
 and keeps the branch. Start needs Git `user.name` and `user.email` set. Cancel folds it again without doing anything. **Delete** on a focused task and the Delete button ask first. Every
