@@ -890,7 +890,6 @@ function TaskDetail({
     task.descriptionMarkdown ? "preview" : "edit",
   );
   const [starting, setStarting] = useState(false);
-  const [sessionOpen, setSessionOpen] = useState(false);
   const titleField = useRef<HTMLInputElement>(null);
   // No scroll: the panel starts outside the right edge, and scrolling it into view would
   // shift the board while the panel slides in.
@@ -920,7 +919,6 @@ function TaskDetail({
     }
     await completeAgentTask(task, agentSession);
   }
-  const showSession = sessionOpen && agentSession;
   const saving = !!(title?.saving || description?.saving);
   const state = saving
     ? "Saving…"
@@ -948,7 +946,7 @@ function TaskDetail({
   );
   return (
     <aside
-      className={`task-detail${closing ? " closing" : ""}${showSession ? " session" : ""}`}
+      className={`task-detail${closing ? " closing" : ""}`}
       onAnimationEnd={(event) => {
         if (closing && event.target === event.currentTarget) back();
       }}
@@ -963,206 +961,188 @@ function TaskDetail({
         )
           return;
         event.preventDefault();
-        // In the session, Escape goes back to the task first.
-        if (showSession) setSessionOpen(false);
-        else void leave();
+        void leave();
       }}
     >
-      {showSession ? (
-        <AgentSessionView
-          session={agentSession}
-          back={() => setSessionOpen(false)}
-        />
-      ) : (
-        <>
-          <div className="tasks-toolbar">
-            <span className="task-detail-key">
-              {task.jira
-                ? `JIRA · ${task.jira.key}`
-                : `Local · ${listName(doc, task.listId)}`}
+      <div className="tasks-toolbar">
+        <span className="task-detail-key">
+          {task.jira
+            ? `JIRA · ${task.jira.key}`
+            : `Local · ${listName(doc, task.listId)}`}
+        </span>
+        <span className="task-save-state" role="status">
+          {state}
+        </span>
+        {agentSession && (
+          <span className={`task-agent-state state-${agentSession.state}`}>
+            {agentStateLabel(agentSession.state)}
+          </span>
+        )}
+        {description?.error && (
+          <button onClick={() => void commit(task.id, "descriptionMarkdown")}>
+            Retry
+          </button>
+        )}
+        <button className="danger" onClick={remove}>
+          Delete
+        </button>
+        <button
+          className="task-close"
+          aria-label="Close task details"
+          title="Close (Escape)"
+          onClick={() => void leave()}
+        >
+          <CloseIcon />
+        </button>
+      </div>
+      <div className="task-body">
+        {/* Named as List and Status are; the fields keep their own accessible names. */}
+        <span className="task-field-name" aria-hidden="true">
+          Title
+        </span>
+        {fromJira ? (
+          // JIRA owns the title and description; an import refreshes them.
+          <input
+            ref={titleField}
+            className="task-title-input"
+            aria-label="Task title"
+            title={jiraOwned}
+            readOnly
+            value={task.title}
+          />
+        ) : (
+          <input
+            ref={titleField}
+            className="task-title-input"
+            aria-label="Task title"
+            aria-invalid={!!title?.error}
+            maxLength={500}
+            value={title?.value ?? task.title}
+            onChange={(event) => setDraft(task.id, "title", event.target.value)}
+            onBlur={() => void commit(task.id, "title")}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "Enter") {
+                event.preventDefault();
+                void commit(task.id, "title");
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                discardDraft(task.id, "title");
+              }
+            }}
+          />
+        )}
+        {title?.error && (
+          <p className="tasks-error" role="alert">
+            {title.error}
+          </p>
+        )}
+        <div className="task-fields">
+          {select(
+            "List",
+            task.listId,
+            doc.lists.map((l) => [l.id, l.name]),
+            (listId) => void tasks.update(task.id, { listId }),
+          )}
+          {select(
+            "Status",
+            task.status,
+            statuses.map((s) => [s, statusLabel[s]]),
+            (status) => void changeStatus(status as Status),
+          )}
+          {select(
+            "Priority",
+            task.priority,
+            priorities.map((p) => [p, priorityLabel[p]]),
+            (priority) =>
+              void tasks.update(task.id, {
+                priority: priority as Task["priority"],
+              }),
+          )}
+        </div>
+        {agentSession ? (
+          <AgentWork session={agentSession} />
+        ) : (
+          <section className="task-start">
+            <button
+              className="task-start-toggle"
+              aria-expanded={starting}
+              aria-controls={`task-start-${task.id}`}
+              onClick={() => setStarting((open) => !open)}
+            >
+              <ChevronIcon />
+              <span>Start work</span>
+              <span className="muted">Hand this task to a coding agent</span>
+            </button>
+            {starting && (
+              <StartWorkForm
+                id={`task-start-${task.id}`}
+                task={task}
+                onClose={() => setStarting(false)}
+              />
+            )}
+          </section>
+        )}
+        {fromJira ? (
+          <div className="task-description">
+            <span className="task-field-name" aria-hidden="true">
+              Description
             </span>
-            <span className="task-save-state" role="status">
-              {state}
+            <p className="task-owned muted">{jiraOwned}</p>
+            <Markdown
+              source={task.descriptionMarkdown}
+              className="task-preview"
+              label="Description preview"
+              empty="No description"
+            />
+          </div>
+        ) : (
+          <div className="task-description">
+            <span className="task-field-name" aria-hidden="true">
+              Description
             </span>
-            {agentSession && (
-              <span className={`task-agent-state state-${agentSession.state}`}>
-                {agentStateLabel(agentSession.state)}
-              </span>
+            <div className="task-modes" role="group" aria-label="Description">
+              <button
+                aria-pressed={mode === "edit"}
+                onClick={() => setMode("edit")}
+              >
+                Edit
+              </button>
+              <button
+                aria-pressed={mode === "preview"}
+                onClick={() => setMode("preview")}
+              >
+                Preview
+              </button>
+            </div>
+            {mode === "edit" ? (
+              <textarea
+                className="task-markdown"
+                aria-label="Description (Markdown)"
+                placeholder="Add a description in Markdown"
+                spellCheck={false}
+                value={description?.value ?? task.descriptionMarkdown}
+                onChange={(event) =>
+                  setDraft(task.id, "descriptionMarkdown", event.target.value)
+                }
+                onBlur={() => void commit(task.id, "descriptionMarkdown")}
+              />
+            ) : (
+              <Markdown
+                source={description?.value ?? task.descriptionMarkdown}
+                className="task-preview"
+                label="Description preview"
+                empty="No description"
+              />
             )}
             {description?.error && (
-              <button
-                onClick={() => void commit(task.id, "descriptionMarkdown")}
-              >
-                Retry
-              </button>
-            )}
-            <button className="danger" onClick={remove}>
-              Delete
-            </button>
-            <button
-              className="task-close"
-              aria-label="Close task details"
-              title="Close (Escape)"
-              onClick={() => void leave()}
-            >
-              <CloseIcon />
-            </button>
-          </div>
-          <div className="task-body">
-            {fromJira ? (
-              // JIRA owns the title and description; an import refreshes them.
-              <input
-                ref={titleField}
-                className="task-title-input"
-                aria-label="Task title"
-                title={jiraOwned}
-                readOnly
-                value={task.title}
-              />
-            ) : (
-              <input
-                ref={titleField}
-                className="task-title-input"
-                aria-label="Task title"
-                aria-invalid={!!title?.error}
-                maxLength={500}
-                value={title?.value ?? task.title}
-                onChange={(event) =>
-                  setDraft(task.id, "title", event.target.value)
-                }
-                onBlur={() => void commit(task.id, "title")}
-                onKeyDown={(event) => {
-                  if (event.nativeEvent.isComposing) return;
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    void commit(task.id, "title");
-                  } else if (event.key === "Escape") {
-                    event.preventDefault();
-                    discardDraft(task.id, "title");
-                  }
-                }}
-              />
-            )}
-            {title?.error && (
               <p className="tasks-error" role="alert">
-                {title.error}
+                {description.error}
               </p>
             )}
-            <div className="task-fields">
-              {select(
-                "List",
-                task.listId,
-                doc.lists.map((l) => [l.id, l.name]),
-                (listId) => void tasks.update(task.id, { listId }),
-              )}
-              {select(
-                "Status",
-                task.status,
-                statuses.map((s) => [s, statusLabel[s]]),
-                (status) => void changeStatus(status as Status),
-              )}
-              {select(
-                "Priority",
-                task.priority,
-                priorities.map((p) => [p, priorityLabel[p]]),
-                (priority) =>
-                  void tasks.update(task.id, {
-                    priority: priority as Task["priority"],
-                  }),
-              )}
-            </div>
-            {agentSession ? (
-              <AgentWork
-                session={agentSession}
-                open={() => setSessionOpen(true)}
-              />
-            ) : (
-              <section className="task-start">
-                <button
-                  className="task-start-toggle"
-                  aria-expanded={starting}
-                  aria-controls={`task-start-${task.id}`}
-                  onClick={() => setStarting((open) => !open)}
-                >
-                  <ChevronIcon />
-                  <span>Start work</span>
-                  <span className="muted">
-                    Hand this task to a coding agent
-                  </span>
-                </button>
-                {starting && (
-                  <StartWorkForm
-                    id={`task-start-${task.id}`}
-                    task={task}
-                    onClose={() => setStarting(false)}
-                  />
-                )}
-              </section>
-            )}
-            {fromJira ? (
-              <div className="task-description">
-                <p className="task-owned muted">{jiraOwned}</p>
-                <Markdown
-                  source={task.descriptionMarkdown}
-                  className="task-preview"
-                  label="Description preview"
-                  empty="No description"
-                />
-              </div>
-            ) : (
-              <div className="task-description">
-                <div
-                  className="task-modes"
-                  role="group"
-                  aria-label="Description"
-                >
-                  <button
-                    aria-pressed={mode === "edit"}
-                    onClick={() => setMode("edit")}
-                  >
-                    Edit
-                  </button>
-                  <button
-                    aria-pressed={mode === "preview"}
-                    onClick={() => setMode("preview")}
-                  >
-                    Preview
-                  </button>
-                </div>
-                {mode === "edit" ? (
-                  <textarea
-                    className="task-markdown"
-                    aria-label="Description (Markdown)"
-                    placeholder="Add a description in Markdown"
-                    spellCheck={false}
-                    value={description?.value ?? task.descriptionMarkdown}
-                    onChange={(event) =>
-                      setDraft(
-                        task.id,
-                        "descriptionMarkdown",
-                        event.target.value,
-                      )
-                    }
-                    onBlur={() => void commit(task.id, "descriptionMarkdown")}
-                  />
-                ) : (
-                  <Markdown
-                    source={description?.value ?? task.descriptionMarkdown}
-                    className="task-preview"
-                    label="Description preview"
-                    empty="No description"
-                  />
-                )}
-                {description?.error && (
-                  <p className="tasks-error" role="alert">
-                    {description.error}
-                  </p>
-                )}
-              </div>
-            )}
           </div>
-        </>
-      )}
+        )}
+      </div>
     </aside>
   );
 }
@@ -1284,55 +1264,6 @@ function AgentActions({
   );
 }
 
-const waiting = (session: AgentSessionData) =>
-  session.approvals.filter((approval) => approval.decision === "pending")
-    .length + (session.questions ?? []).filter((q) => !q.answer).length;
-
-/** The task details show the session in short: its state, last answer and Open Session. */
-function AgentWork({
-  session,
-  open,
-}: {
-  session: AgentSessionData;
-  open: () => void;
-}) {
-  const { busy, error, act } = useAgentAction();
-  const last = [...session.messages]
-    .reverse()
-    .find((message) => message.role === "agent");
-  const asks = waiting(session);
-  return (
-    <section className="task-agent-work" aria-label="Agent work">
-      <AgentActions session={session} busy={busy} act={act} />
-      {asks > 0 && (
-        <p className="task-agent-waiting">
-          The agent is waiting for you:{" "}
-          {asks === 1 ? "one request" : `${asks} requests`}.
-        </p>
-      )}
-      {last && (
-        <Markdown
-          source={last.text}
-          className="task-agent-last task-preview"
-          label="Last agent message"
-          empty=""
-        />
-      )}
-      {session.publishError && (
-        <p className="tasks-error">{session.publishError}</p>
-      )}
-      {error && (
-        <p className="tasks-error" role="alert">
-          {error}
-        </p>
-      )}
-      <button className="task-agent-open" onClick={open}>
-        Open Session
-      </button>
-    </section>
-  );
-}
-
 function QuestionForm({
   session,
   question,
@@ -1370,20 +1301,20 @@ function QuestionForm({
   );
 }
 
-/** The session itself, in the task's panel: the conversation, the agent's requests and the
- * next instruction. The session is the one the agent works in; a follow-up continues it. */
-function AgentSessionView({
+/** The task's agent in its details: the conversation so far, what the agent waits for
+ * (answered here) and, in Review, the next instruction, which continues the same session. */ function AgentWork({
   session,
-  back,
 }: {
   session: AgentSessionData;
-  back: () => void;
 }) {
   const [text, setText] = useState("");
   const { busy, error, act } = useAgentAction();
-  const end = useRef<HTMLDivElement>(null);
+  // Only the conversation scrolls to its newest message, never the panel around it.
+  const log = useRef<HTMLDivElement>(null);
   const count = session.messages.length;
-  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [count]);
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [count, session.state]);
   const canSend = session.state === "review";
   async function send() {
     if (!canSend || busy || !text.trim()) return;
@@ -1391,17 +1322,9 @@ function AgentSessionView({
       setText("");
   }
   return (
-    <section className="task-agent-session" aria-label="Agent session">
-      <div className="tasks-toolbar">
-        <button onClick={back} title="Back to the task (Escape)">
-          <ChevronIcon />
-          Task
-        </button>
-      </div>
-      <div className="task-agent-work">
-        <AgentActions session={session} busy={busy} act={act} />
-      </div>
-      <div className="task-agent-conversation" role="log">
+    <section className="task-agent-work" aria-label="Agent work">
+      <AgentActions session={session} busy={busy} act={act} />
+      <div className="task-agent-conversation" role="log" ref={log}>
         {session.messages.map((message) =>
           message.role === "agent" ? (
             <div key={message.id} className="task-agent-message role-agent">
@@ -1470,7 +1393,6 @@ function AgentSessionView({
               question={question}
             />
           ))}
-        <div ref={end} />
       </div>
       {session.publishError && (
         <p className="tasks-error">{session.publishError}</p>

@@ -1484,8 +1484,7 @@ button.danger:hover {
   align-items: center;
   gap: 8px;
 }
-.task-agent-work > header,
-.task-agent-session > .task-agent-work > header {
+.task-agent-work > header {
   flex-wrap: wrap;
 }
 .task-agent-actions {
@@ -1494,49 +1493,13 @@ button.danger:hover {
   gap: 6px;
   margin-left: auto;
 }
-.task-agent-waiting {
-  margin: 0;
-  color: var(--warning);
-}
-/* The last answer in short; the whole conversation is in the session. */
-.task-agent-last {
-  max-height: 7.5em;
-  overflow: hidden;
-  mask-image: linear-gradient(#000 70%, transparent);
-}
-.task-agent-open {
-  justify-self: start;
-}
-/* The session replaces the task's page in the panel, which widens for the conversation. */
-@container (min-width: 620px) {
-  .task-detail.session {
-    width: clamp(380px, 60%, 900px);
-  }
-}
-.task-agent-session {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.task-agent-session > .task-agent-work {
-  margin: 8px 10px 0;
-}
-.task-agent-session > .tasks-toolbar > button {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.task-agent-session > .tasks-toolbar > button svg {
-  transform: rotate(90deg);
-}
+/* The conversation in the task's details: newest at the bottom, scrolled on its own. */
 .task-agent-conversation {
-  flex: 1;
-  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px;
+  max-height: min(420px, 55vh);
+  padding: 2px;
   overflow: auto;
 }
 .task-agent-message {
@@ -1554,7 +1517,7 @@ button.danger:hover {
 .task-agent-message.role-agent {
   align-self: flex-start;
   border: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--editor);
   white-space: normal;
 }
 .task-agent-message.role-system {
@@ -1578,8 +1541,6 @@ button.danger:hover {
   display: flex;
   align-items: end;
   gap: 6px;
-  padding: 8px 10px 10px;
-  border-top: 1px solid var(--border);
 }
 .task-agent-composer textarea,
 .task-agent-question textarea {
@@ -1781,6 +1742,15 @@ button.danger:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 12px;
+}
+/* A field's name above it, as the selects' labels: Title and Description. */
+.task-field-name {
+  margin-bottom: -6px;
+  color: var(--muted);
+  font-size: calc(11px * var(--ide-zoom));
+}
+.task-description > .task-field-name {
+  margin-bottom: 0;
 }
 .task-fields label {
   display: flex;

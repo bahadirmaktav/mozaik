@@ -330,43 +330,40 @@ enum Started {
     },
 }
 
+/// Starts a provider on a new conversation, or with `resume` on the saved one (after its
+/// process ended, for example by a restart).
 fn start_provider(
     provider: Provider,
     directory: &str,
     prompt: &str,
     options: &AgentOptions,
+    resume: Option<&str>,
 ) -> Result<Started, String> {
     match provider {
-        Provider::Codex => {
-            start_codex(directory, prompt, options).map(|(child, stdin, reader, provider_id)| {
-                Started::Lines {
-                    child,
-                    stdin,
-                    reader,
-                    provider_id,
-                }
-            })
-        }
-        Provider::Claude => {
-            start_claude(directory, prompt, options).map(|(child, stdin, reader, provider_id)| {
-                Started::Lines {
-                    child,
-                    stdin,
-                    reader,
-                    provider_id,
-                }
-            })
-        }
-        Provider::Opencode => {
-            start_opencode(directory, prompt, options).map(|(child, reader, api, provider_id)| {
-                Started::OpenCode {
-                    child,
-                    reader,
-                    api,
-                    provider_id,
-                }
-            })
-        }
+        Provider::Codex => start_codex(directory, prompt, options, resume).map(
+            |(child, stdin, reader, provider_id)| Started::Lines {
+                child,
+                stdin,
+                reader,
+                provider_id,
+            },
+        ),
+        Provider::Claude => start_claude(directory, prompt, options, resume).map(
+            |(child, stdin, reader, provider_id)| Started::Lines {
+                child,
+                stdin,
+                reader,
+                provider_id,
+            },
+        ),
+        Provider::Opencode => start_opencode(directory, prompt, options, resume).map(
+            |(child, reader, api, provider_id)| Started::OpenCode {
+                child,
+                reader,
+                api,
+                provider_id,
+            },
+        ),
     }
 }
 
@@ -453,6 +450,7 @@ fn start_codex(
     directory: &str,
     prompt: &str,
     options: &AgentOptions,
+    resume: Option<&str>,
 ) -> Result<(Child, ChildStdin, BufReader<ChildStdout>, String), String> {
     let mut child = Command::new("codex")
         .args(["app-server", "--stdio"])
@@ -485,9 +483,16 @@ fn start_codex(
     if let Some(model) = &options.model {
         thread_params["model"] = json!(model);
     }
+    let method = match resume {
+        Some(thread) => {
+            thread_params["threadId"] = json!(thread);
+            "thread/resume"
+        }
+        None => "thread/start",
+    };
     send(
         &stdin,
-        &json!({"jsonrpc":"2.0","id":2,"method":"thread/start","params":thread_params}),
+        &json!({"jsonrpc":"2.0","id":2,"method":method,"params":thread_params}),
     )?;
     let thread = response(&mut reader, 2)?
         .pointer("/thread/id")
@@ -516,7 +521,7 @@ fn claude_message(text: &str) -> Value {
 }
 
 /// Claude Code's arguments: fixed, plus the picked model and effort as separate values.
-fn claude_args(session_id: &str, options: &AgentOptions) -> Vec<String> {
+fn claude_args(session_id: &str, resume: bool, options: &AgentOptions) -> Vec<String> {
     let mut args: Vec<String> = [
         "-p",
         "--verbose",
@@ -530,7 +535,7 @@ fn claude_args(session_id: &str, options: &AgentOptions) -> Vec<String> {
         "auto",
         "--permission-prompts",
         "host",
-        "--session-id",
+        if resume { "--resume" } else { "--session-id" },
         session_id,
     ]
     .map(str::to_owned)
@@ -548,10 +553,13 @@ fn start_claude(
     directory: &str,
     prompt: &str,
     options: &AgentOptions,
+    resume: Option<&str>,
 ) -> Result<(Child, ChildStdin, BufReader<ChildStdout>, String), String> {
-    let session_id = uuid::Uuid::new_v4().to_string();
+    let session_id = resume
+        .map(str::to_owned)
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let mut child = Command::new("claude")
-        .args(claude_args(&session_id, options))
+        .args(claude_args(&session_id, resume.is_some(), options))
         .current_dir(directory)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -573,6 +581,7 @@ fn start_opencode(
     directory: &str,
     prompt: &str,
     options: &AgentOptions,
+    resume: Option<&str>,
 ) -> Result<
     (
         Child,
@@ -645,20 +654,10 @@ fn start_opencode(
         let _ = child.wait();
         return Err("OpenCode server did not become ready".into());
     }
-    let created: Value = api
-        .request(reqwest::Method::POST, "/api/session")
-        .json(&json!({"title":"Mozaik task","location":{"directory":directory}}))
-        .send()
-        .map_err(|error| format!("OpenCode session could not be created: {error}"))?
-        .error_for_status()
-        .map_err(|error| format!("OpenCode rejected the session: {error}"))?
-        .json()
-        .map_err(|error| format!("OpenCode returned an invalid session: {error}"))?;
-    let session_id = created
-        .get("id")
-        .and_then(Value::as_str)
-        .ok_or("OpenCode did not return a session ID")?
-        .to_owned();
+    let session_id = match resume {
+        Some(id) => id.to_owned(),
+        None => create_opencode_session(&api, directory)?,
+    };
     let events = api
         .request(
             reqwest::Method::GET,
@@ -674,6 +673,23 @@ fn start_opencode(
         json!({"text":prompt}),
     )?;
     Ok((child, BufReader::new(events), api, session_id))
+}
+
+fn create_opencode_session(api: &OpenCodeApi, directory: &str) -> Result<String, String> {
+    let created: Value = api
+        .request(reqwest::Method::POST, "/api/session")
+        .json(&json!({"title":"Mozaik task","location":{"directory":directory}}))
+        .send()
+        .map_err(|error| format!("OpenCode session could not be created: {error}"))?
+        .error_for_status()
+        .map_err(|error| format!("OpenCode rejected the session: {error}"))?
+        .json()
+        .map_err(|error| format!("OpenCode returned an invalid session: {error}"))?;
+    created
+        .get("id")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| "OpenCode did not return a session ID".into())
 }
 
 fn update(
@@ -765,7 +781,10 @@ fn read_codex(
     mut reader: BufReader<ChildStdout>,
 ) {
     std::thread::spawn(move || {
+        // Each agent message shows once it is complete, not only at the turn's end; the
+        // deltas are kept only for a message whose completion never came.
         let mut answer = String::new();
+        let mut last = String::new();
         let mut line = String::new();
         while reader.read_line(&mut line).is_ok_and(|size| size > 0) {
             if let Ok(value) = serde_json::from_str::<Value>(&line) {
@@ -776,16 +795,33 @@ fn read_codex(
                             answer.push_str(delta);
                         }
                     }
+                    Some("item/completed")
+                        if value.pointer("/params/item/type").and_then(Value::as_str)
+                            == Some("agentMessage") =>
+                    {
+                        answer.clear();
+                        let text = value
+                            .pointer("/params/item/text")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default();
+                        if !text.trim().is_empty() {
+                            last = text.to_owned();
+                            let _ = update(&app, &task_id, |session| {
+                                session.add_message(MessageRole::Agent, text.to_owned())
+                            });
+                        }
+                    }
                     Some("turn/completed") => {
                         let ok = value.pointer("/params/turn/status").and_then(Value::as_str)
                             == Some("completed");
-                        let result = std::mem::take(&mut answer);
-                        if !result.trim().is_empty() {
+                        let rest = std::mem::take(&mut answer);
+                        if !rest.trim().is_empty() {
+                            last = rest.clone();
                             let _ = update(&app, &task_id, |session| {
-                                session.add_message(MessageRole::Agent, result.clone())
+                                session.add_message(MessageRole::Agent, rest)
                             });
                         }
-                        complete_turn(&app, &task_id, ok, result);
+                        complete_turn(&app, &task_id, ok, std::mem::take(&mut last));
                     }
                     Some(method) if method.ends_with("/requestApproval") => {
                         let reason = value
@@ -1073,6 +1109,7 @@ pub async fn task_agent_start_local(
             &workspace.worktree,
             request.prompt.trim(),
             &options,
+            None,
         ) {
             Ok(value) => value,
             Err(error) => {
@@ -1182,6 +1219,7 @@ pub async fn task_agent_start_remote(
         &workspace.cache_path,
         request.prompt.trim(),
         &options,
+        None,
     ) {
         Ok(value) => value,
         Err(error) => {
@@ -1300,30 +1338,46 @@ pub fn task_agents_stop_all(processes: State<'_, AgentProcesses>) {
 }
 
 #[tauri::command]
-pub fn task_agent_follow_up(
+pub async fn task_agent_follow_up(
     app: tauri::AppHandle,
     task_id: String,
     text: String,
 ) -> Result<Session, String> {
+    // Starting a provider again waits for its handshake: never on the main thread.
+    tauri::async_runtime::spawn_blocking(move || follow_up(&app, &task_id, &text))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// The next instruction in the same session: sent to the running provider, or, when its
+/// process has ended (a restart, an interruption), to the provider started again on the
+/// saved conversation in the task's folder.
+fn follow_up(app: &tauri::AppHandle, task_id: &str, text: &str) -> Result<Session, String> {
     let text = text.trim();
     if text.is_empty() {
         return Err("The follow-up cannot be empty".into());
+    }
+    let current = app
+        .state::<Sessions>()
+        .load(task_id)?
+        .ok_or("That task has no agent session")?;
+    if !matches!(current.state, AgentState::Review | AgentState::Interrupted) {
+        return Err("Instructions can be sent once the agent's turn has ended".into());
+    }
+    // An interrupted session's process ended: it is started again, never written to.
+    if current.state == AgentState::Interrupted {
+        end_process(app, task_id)?;
     }
     let running = app
         .state::<AgentProcesses>()
         .running
         .lock()
         .map_err(|_| "Agent processes are unavailable")?
-        .get(&task_id)
-        .cloned()
-        .ok_or("That agent is no longer running")?;
-    let current = app
-        .state::<Sessions>()
-        .load(&task_id)?
-        .ok_or("That task has no agent session")?;
-    if current.state != AgentState::Review {
-        return Err("Follow-up instructions can be sent from Review".into());
-    }
+        .get(task_id)
+        .cloned();
+    let Some(running) = running else {
+        return resume_session(app, &current, text);
+    };
     match running.provider {
         Provider::Codex => {
             let mut id = running
@@ -1349,10 +1403,108 @@ pub fn task_agent_follow_up(
                 json!({"text":text}),
             )?,
     }
-    update(&app, &task_id, |session| {
+    update(app, task_id, |session| {
         session.add_message(MessageRole::User, text.into())?;
         session.transition(AgentState::Running)
     })
+}
+
+/// Starts the session's provider again on its saved conversation with the next instruction.
+/// The model and effort are the conversation's own (Codex keeps them with the thread).
+fn resume_session(
+    app: &tauri::AppHandle,
+    current: &Session,
+    text: &str,
+) -> Result<Session, String> {
+    let conversation = current
+        .provider_session_id
+        .as_deref()
+        .ok_or("This session has no conversation to continue")?;
+    let folder = match &current.workspace {
+        Workspace::Local(workspace) => workspace.worktree.clone(),
+        Workspace::Remote(workspace) => workspace.cache_path.clone(),
+    };
+    let provider = current.provider;
+    let started = start_provider(
+        provider,
+        &folder,
+        text,
+        &AgentOptions::default(),
+        Some(conversation),
+    )?;
+    let (running, lines, events) = match started {
+        Started::Lines {
+            child,
+            stdin,
+            reader,
+            provider_id,
+        } => (
+            Arc::new(Running {
+                provider,
+                stdin: Some(Mutex::new(stdin)),
+                child: Mutex::new(child),
+                thread_id: provider_id,
+                next_id: Mutex::new(4),
+                opencode: None,
+            }),
+            Some(reader),
+            None,
+        ),
+        Started::OpenCode {
+            child,
+            reader,
+            api,
+            provider_id,
+        } => (
+            Arc::new(Running {
+                provider,
+                stdin: None,
+                child: Mutex::new(child),
+                thread_id: provider_id,
+                next_id: Mutex::new(4),
+                opencode: Some(api),
+            }),
+            None,
+            Some(reader),
+        ),
+    };
+    app.state::<AgentProcesses>()
+        .running
+        .lock()
+        .map_err(|_| "Agent processes are unavailable")?
+        .insert(current.task_id.clone(), running.clone());
+    // Running before the reader starts, so a quick turn's end finds the session running.
+    let session = update(app, &current.task_id, |session| {
+        session.add_message(MessageRole::User, text.into())?;
+        session.transition(AgentState::Running)
+    })?;
+    let task_id = current.task_id.clone();
+    match (provider, lines, events) {
+        (Provider::Codex, Some(lines), _) => read_codex(app.clone(), task_id, running, lines),
+        (Provider::Claude, Some(lines), _) => read_claude(app.clone(), task_id, running, lines),
+        (Provider::Opencode, _, Some(events)) => {
+            read_opencode(app.clone(), task_id, running, events)
+        }
+        _ => return Err("The agent started without its output".into()),
+    }
+    Ok(session)
+}
+
+/// Ends a task's provider process, if one is listed.
+fn end_process(app: &tauri::AppHandle, task_id: &str) -> Result<(), String> {
+    let running = app
+        .state::<AgentProcesses>()
+        .running
+        .lock()
+        .map_err(|_| "Agent processes are unavailable")?
+        .remove(task_id);
+    if let Some(running) = running
+        && let Ok(mut child) = running.child.lock()
+    {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1662,12 +1814,18 @@ mod tests {
             model: Some("sonnet".into()),
             effort: Some("max".into()),
         };
-        let args = claude_args("id", &options);
+        let args = claude_args("id", false, &options);
         assert_eq!(
             args[args.len() - 4..],
             ["--model", "sonnet", "--effort", "max"]
         );
-        assert!(!claude_args("id", &AgentOptions::default()).contains(&"--model".to_owned()));
+        assert!(
+            !claude_args("id", false, &AgentOptions::default()).contains(&"--model".to_owned())
+        );
+        let resumed = claude_args("id", true, &AgentOptions::default());
+        let at = resumed.iter().position(|arg| arg == "--resume").unwrap();
+        assert_eq!(resumed[at + 1], "id");
+        assert!(!resumed.contains(&"--session-id".to_owned()));
         let mode = args
             .iter()
             .position(|arg| arg == "--permission-mode")
