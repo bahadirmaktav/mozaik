@@ -770,9 +770,14 @@ fn update(
     task_id: &str,
     change: impl FnOnce(&mut Session) -> Result<(), String>,
 ) -> Result<Session, String> {
-    let session = app.state::<Sessions>().update(task_id, change)?;
-    let _ = app.emit("task-agent-changed", &session);
-    Ok(session)
+    // Windows get the session's view, and only when it changed: Codex reports every item's
+    // start and end, often with the same activity.
+    let (session, changed) = app.state::<Sessions>().update(task_id, change)?;
+    let view = session.into_view();
+    if changed {
+        let _ = app.emit("task-agent-changed", &view);
+    }
+    Ok(view)
 }
 
 /// Removes a task's process from the list if it is still this one (a follow-up may have
@@ -1376,7 +1381,7 @@ pub async fn task_agent_start_local(
         );
         session.provider_session_id = Some(thread.clone());
         session.transition(AgentState::Running)?;
-        let session = app.state::<Sessions>().create(session)?;
+        let session = app.state::<Sessions>().create(session)?.into_view();
         let (running, lines, opencode_reader) = match started {
             Started::Lines {
                 child,
@@ -1460,13 +1465,19 @@ pub async fn task_agent_start_remote(
             &request.source_branch,
         )
         .await?;
-    let started = match start_provider(
+    // The provider's handshake blocks until it answers: off the async runtime's threads.
+    let (provider, folder, prompt) = (
         request.provider,
-        &workspace.cache_path,
-        request.prompt.trim(),
-        &options,
-        None,
-    ) {
+        workspace.cache_path.clone(),
+        request.prompt.trim().to_owned(),
+    );
+    let started = match tauri::async_runtime::spawn_blocking(move || {
+        start_provider(provider, &folder, &prompt, &options, None)
+    })
+    .await
+    .map_err(|error| error.to_string())
+    .and_then(|started| started)
+    {
         Ok(value) => value,
         Err(error) => {
             app.state::<GitLab>().discard_clone(&request.task_id);
@@ -1486,7 +1497,7 @@ pub async fn task_agent_start_remote(
     );
     session.provider_session_id = Some(provider_id.clone());
     session.transition(AgentState::Running)?;
-    let session = app.state::<Sessions>().create(session)?;
+    let session = app.state::<Sessions>().create(session)?.into_view();
     let (running, lines, opencode_reader) = match started {
         Started::Lines {
             child,
@@ -1814,14 +1825,19 @@ fn end_process(app: &tauri::AppHandle, task_id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Waits for the process to end and saves the session: off the main thread.
 #[tauri::command]
-pub fn task_agent_stop(app: tauri::AppHandle, task_id: String) -> Result<Session, String> {
+pub async fn task_agent_stop(app: tauri::AppHandle, task_id: String) -> Result<Session, String> {
+    blocking(move || stop(&app, &task_id)).await
+}
+
+fn stop(app: &tauri::AppHandle, task_id: &str) -> Result<Session, String> {
     let running = app
         .state::<AgentProcesses>()
         .running
         .lock()
         .map_err(|_| "Agent processes are unavailable")?
-        .remove(&task_id);
+        .remove(task_id);
     if let Some(running) = running {
         let mut child = running
             .child
@@ -1830,7 +1846,7 @@ pub fn task_agent_stop(app: tauri::AppHandle, task_id: String) -> Result<Session
         child.kill().map_err(|error| error.to_string())?;
         let _ = child.wait();
     }
-    update(&app, &task_id, |session| {
+    update(app, task_id, |session| {
         session.transition(AgentState::Cancelled)
     })
 }
@@ -1947,11 +1963,21 @@ pub async fn task_agent_retry_publish(
     })
 }
 
+/// OpenCode's reply is an HTTP request that may wait up to its timeout: off the main thread.
 #[tauri::command]
-pub fn task_agent_resolve_approval(
+pub async fn task_agent_resolve_approval(
     app: tauri::AppHandle,
     task_id: String,
     approval_id: String,
+    allow: bool,
+) -> Result<Session, String> {
+    blocking(move || resolve_approval(&app, &task_id, &approval_id, allow)).await
+}
+
+fn resolve_approval(
+    app: &tauri::AppHandle,
+    task_id: &str,
+    approval_id: &str,
     allow: bool,
 ) -> Result<Session, String> {
     let running = app
@@ -1959,12 +1985,12 @@ pub fn task_agent_resolve_approval(
         .running
         .lock()
         .map_err(|_| "Agent processes are unavailable")?
-        .get(&task_id)
+        .get(task_id)
         .cloned()
         .ok_or("That agent is no longer running")?;
     let current = app
         .state::<Sessions>()
-        .load(&task_id)?
+        .load(task_id)?
         .ok_or("That task has no agent session")?;
     let approval = current
         .approvals
@@ -2011,9 +2037,9 @@ pub fn task_agent_resolve_approval(
                 )?;
         }
     }
-    update(&app, &task_id, |session| {
+    update(app, task_id, |session| {
         session.resolve_approval(
-            &approval_id,
+            approval_id,
             if allow {
                 crate::task_agents::ApprovalDecision::Allowed
             } else {

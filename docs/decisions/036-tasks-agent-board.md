@@ -29,7 +29,13 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   separate from the task's workflow status.
 - Sessions, messages, approvals, the workspace and the publish state are one JSON
   file per task in app data (`task-agents/<task id>.json`), validated ids, atomic saves; a
-  damaged file is kept, not replaced.
+  damaged file is kept, not replaced. The conversation is kept whole, but only the newest 200
+  step lines (a log of commands and edits). An update that changes nothing (Codex reports
+  the same activity again) is neither saved nor sent. Windows get a view of the session: the
+  agent's last message, the 20 newest messages and the pending approvals, which is all the
+  details show; sending the whole conversation with every step made each update grow with
+  the run (v0.20.0). The commands that wait on a process or a provider (Stop, an approval's
+  answer, the sessions list, a remote start's handshake) run off the main thread.
 - Providers are driven by their structured protocols, never by reading a terminal
   (`task_agent_processes.rs`): `codex app-server --stdio` (JSON-RPC `thread/start`,
   `turn/start`, approvals), `claude -p --input-format stream-json

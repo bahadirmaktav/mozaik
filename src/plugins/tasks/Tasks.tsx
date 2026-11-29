@@ -40,8 +40,8 @@ import { Markdown } from "../../components/Markdown";
 import {
   agentSessionFor,
   agentStateLabel,
+  useAgentAttention,
   useAgentSession,
-  useAgentSessions,
 } from "./agentSessions";
 import { browseFolder, pick } from "../contract/workspace";
 import { baseName, plainPath } from "../../lib/paths";
@@ -311,10 +311,7 @@ function ListScreen({
   pendingAdd: RefObject<boolean>;
   addRequest: number;
 }) {
-  const attention = useAgentSessions().filter(
-    (session) =>
-      session.state === "needs_input" || session.state === "needs_approval",
-  );
+  const attention = useAgentAttention();
   const list = selectedList(doc);
   const grouped = useMemo(() => groups(doc, list), [doc, list]);
   const [picker, setPicker] = useState<{ x: number; y: number } | null>(null);

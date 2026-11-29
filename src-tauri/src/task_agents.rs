@@ -10,6 +10,11 @@ use std::{
 };
 
 const SESSION_SCHEMA: u32 = 1;
+/// Step lines are a log of the agent's actions and the view shows only the newest, so a
+/// session keeps the newest ones: a long run no longer grows its file with every command.
+const STEP_LIMIT: usize = 200;
+/// The messages a window gets besides the agent's last one (`Session::into_view`).
+const VIEW_TAIL: usize = 20;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -216,14 +221,50 @@ impl Session {
         if text.chars().count() > 100_000 {
             return Err("A message can have at most 100000 characters".into());
         }
+        let step = role == MessageRole::Step;
         self.messages.push(Message {
             id: uuid::Uuid::new_v4().to_string(),
             role,
             text: text.into(),
             created_at: crate::tasks::now(),
         });
+        if step
+            && self
+                .messages
+                .iter()
+                .filter(|message| message.role == MessageRole::Step)
+                .count()
+                > STEP_LIMIT
+            && let Some(oldest) = self
+                .messages
+                .iter()
+                .position(|message| message.role == MessageRole::Step)
+        {
+            self.messages.remove(oldest);
+        }
         self.updated_at = crate::tasks::now();
         Ok(())
+    }
+
+    /// What a window gets: the agent's last message, the newest messages after it and the
+    /// pending approvals, which is all the task's details show. The whole conversation stays
+    /// in the session's file; sending it with every step made each update grow with the run.
+    pub fn into_view(mut self) -> Self {
+        let tail = self.messages.len().saturating_sub(VIEW_TAIL);
+        let agent = self
+            .messages
+            .iter()
+            .rposition(|message| message.role == MessageRole::Agent);
+        let mut messages = self.messages.split_off(tail);
+        if let Some(agent) = agent
+            && agent < tail
+        {
+            messages.insert(0, self.messages.swap_remove(agent));
+        }
+        self.messages = messages;
+        self.approvals
+            .retain(|approval| approval.decision == ApprovalDecision::Pending);
+        self
     }
 
     pub fn request_approval(&mut self, description: String) -> Result<String, String> {
@@ -385,11 +426,13 @@ impl Sessions {
         Ok(session)
     }
 
+    /// Changes a session and saves it; `false` means the change left it as it was (the same
+    /// activity again, for example), so nothing was written.
     pub fn update(
         &self,
         task_id: &str,
         change: impl FnOnce(&mut Session) -> Result<(), String>,
-    ) -> Result<Session, String> {
+    ) -> Result<(Session, bool), String> {
         let _guard = self
             .gate
             .lock()
@@ -397,9 +440,13 @@ impl Sessions {
         let mut session = self
             .load_unlocked(task_id)?
             .ok_or("That task has no agent session")?;
+        let before = session.clone();
         change(&mut session)?;
+        if session == before {
+            return Ok((session, false));
+        }
         self.save_unlocked(&session)?;
-        Ok(session)
+        Ok((session, true))
     }
 
     fn save_unlocked(&self, session: &Session) -> Result<(), String> {
@@ -755,12 +802,22 @@ pub async fn task_agent_session(
     task_id: String,
 ) -> Result<Option<Session>, String> {
     let sessions = sessions.inner();
-    sessions.load(&task_id)
+    Ok(sessions.load(&task_id)?.map(Session::into_view))
 }
 
+/// Every window asks again when it gains focus: the files are read off the main thread.
 #[tauri::command]
-pub fn task_agent_sessions(sessions: tauri::State<'_, Sessions>) -> Result<Vec<Session>, String> {
-    sessions.list()
+pub async fn task_agent_sessions(app: tauri::AppHandle) -> Result<Vec<Session>, String> {
+    use tauri::Manager;
+    crate::directory::blocking(move || {
+        Ok(app
+            .state::<Sessions>()
+            .list()?
+            .into_iter()
+            .map(Session::into_view)
+            .collect())
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -937,6 +994,101 @@ refs/remotes/origin
         assert_eq!(found, [canonical(&web), canonical(&api)]);
         assert!(refuse_task_folder(&folders, Path::new(&worktree)).is_err());
         assert!(refuse_task_folder(&folders, Path::new(&api)).is_ok());
+    }
+
+    #[test]
+    fn a_long_run_keeps_the_newest_steps_and_windows_get_only_the_latest_output() {
+        let mut session = Session::new(
+            uuid::Uuid::new_v4().to_string(),
+            Provider::Codex,
+            local(),
+            "Do it".into(),
+        );
+        session
+            .add_message(MessageRole::Agent, "First answer".into())
+            .unwrap();
+        session
+            .add_message(MessageRole::User, "Go on".into())
+            .unwrap();
+        for step in 0..STEP_LIMIT + 50 {
+            session
+                .add_message(MessageRole::Step, format!("Ran step {step}"))
+                .unwrap();
+        }
+        // The conversation stays; only the oldest steps went.
+        let steps: Vec<&str> = session
+            .messages
+            .iter()
+            .filter(|m| m.role == MessageRole::Step)
+            .map(|m| m.text.as_str())
+            .collect();
+        assert_eq!(steps.len(), STEP_LIMIT);
+        assert_eq!(steps[0], "Ran step 50");
+        assert_eq!(session.messages[0].text, "Do it");
+        assert_eq!(session.messages[1].text, "First answer");
+        session.transition(AgentState::Running).unwrap();
+        session.request_approval("Run tests?".into()).unwrap();
+        let first = session.approvals[0].id.clone();
+        session
+            .resolve_approval(&first, ApprovalDecision::Allowed)
+            .unwrap();
+        session.request_approval("Push?".into()).unwrap();
+
+        // The view: the agent's last message, then the newest messages, and pending approvals.
+        let view = session.clone().into_view();
+        assert_eq!(view.messages.len(), VIEW_TAIL + 1);
+        assert_eq!(view.messages[0].text, "First answer");
+        assert_eq!(
+            view.messages.last().unwrap().text,
+            format!("Ran step {}", STEP_LIMIT + 49)
+        );
+        assert_eq!(view.approvals.len(), 1);
+        assert_eq!(view.approvals[0].description, "Push?");
+
+        // A short conversation is whole in the view.
+        let mut short = Session::new(
+            session.task_id.clone(),
+            Provider::Claude,
+            local(),
+            "Hi".into(),
+        );
+        short
+            .add_message(MessageRole::Agent, "Done".into())
+            .unwrap();
+        short
+            .add_message(MessageRole::System, "Committed abc".into())
+            .unwrap();
+        assert_eq!(short.clone().into_view().messages, short.messages);
+    }
+
+    #[test]
+    fn an_update_that_changes_nothing_is_not_written() {
+        let directory = tempfile::tempdir().unwrap();
+        let sessions = Sessions::new(directory.path().to_path_buf());
+        let task = uuid::Uuid::new_v4().to_string();
+        let mut session = Session::new(task.clone(), Provider::Codex, local(), "Do it".into());
+        session.transition(AgentState::Running).unwrap();
+        sessions.create(session).unwrap();
+        let file = directory.path().join(format!("{task}.json"));
+        let (_, changed) = sessions
+            .update(&task, |s| {
+                s.activity = Some("Running cargo test".into());
+                Ok(())
+            })
+            .unwrap();
+        assert!(changed);
+        let written = fs::read(&file).unwrap();
+        // Codex reports the same activity again: nothing is saved (or sent to windows).
+        fs::write(&file, &written).unwrap();
+        let modified = fs::metadata(&file).unwrap().modified().unwrap();
+        let (_, changed) = sessions
+            .update(&task, |s| {
+                s.activity = Some("Running cargo test".into());
+                Ok(())
+            })
+            .unwrap();
+        assert!(!changed);
+        assert_eq!(fs::metadata(&file).unwrap().modified().unwrap(), modified);
     }
 
     #[test]

@@ -21,12 +21,12 @@ const labels: Record<AgentState, string> = {
 };
 
 let sessions = new Map<string, AgentSession>();
-let version = 0;
 let started = false;
 const listeners = new Set<() => void>();
-const emit = () => {
-  version++;
-  listeners.forEach((listener) => listener());
+const emit = () => listeners.forEach((listener) => listener());
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
 };
 const apply = (items: AgentSession[]) => {
   sessions = new Map(items.map((item) => [item.taskId, item]));
@@ -74,27 +74,36 @@ function notify(state: AgentState) {
       if (permission === "granted") show();
     });
 }
+/** A task's session; the view renders again only when that session changes, not with every
+ * step of another task's agent. */
 export function useAgentSession(taskId: string) {
   initializeTaskAgentEvents();
-  useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => version,
-  );
-  return sessions.get(taskId) ?? null;
+  return useSyncExternalStore(subscribe, () => sessions.get(taskId) ?? null);
 }
-export function useAgentSessions() {
+export interface AgentAttention {
+  taskId: string;
+  state: AgentState;
+}
+let attention: { key: string; items: AgentAttention[] } = {
+  key: "",
+  items: [],
+};
+/** The same list until a session starts or stops waiting for the user. */
+function attentionSnapshot() {
+  const items = [...sessions.values()]
+    .filter(
+      (session) =>
+        session.state === "needs_input" || session.state === "needs_approval",
+    )
+    .map(({ taskId, state }) => ({ taskId, state }));
+  const key = items.map((item) => `${item.taskId}:${item.state}`).join();
+  if (key !== attention.key) attention = { key, items };
+  return attention.items;
+}
+/** The agents waiting for the user; the board renders again only when that list changes. */
+export function useAgentAttention() {
   initializeTaskAgentEvents();
-  useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => version,
-  );
-  return [...sessions.values()];
+  return useSyncExternalStore(subscribe, attentionSnapshot);
 }
 export const agentSessionFor = (taskId: string) => sessions.get(taskId) ?? null;
 export const agentStateLabel = (state: AgentState) => labels[state];
