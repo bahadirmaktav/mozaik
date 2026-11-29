@@ -1330,69 +1330,9 @@ function AgentActions({
   );
 }
 
-function QuestionForm({
-  session,
-  question,
-}: {
-  session: AgentSessionData;
-  question: NonNullable<AgentSessionData["questions"]>[number];
-}) {
-  const [text, setText] = useState("");
-  const { busy, error, act } = useAgentAction();
-  const answer = (value: string) =>
-    void act(() =>
-      taskAgentsBackend.answerInput(session.taskId, question.id, value),
-    );
-  return (
-    <form
-      className="task-agent-question"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (text.trim()) answer(text);
-      }}
-    >
-      <p className="task-agent-question-prompt">{question.prompt}</p>
-      {(question.options ?? []).length > 0 && (
-        <div className="task-agent-options" role="group" aria-label="Choices">
-          {question.options!.map((option) => (
-            <button
-              type="button"
-              key={option}
-              disabled={busy}
-              onClick={() => answer(option)}
-            >
-              {option}
-            </button>
-          ))}
-        </div>
-      )}
-      <div className="task-agent-input">
-        <textarea
-          aria-label="Answer agent question"
-          placeholder={
-            (question.options ?? []).length > 0
-              ? "Or write another answer"
-              : "Write your answer"
-          }
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-        />
-      </div>
-      <button className="primary" disabled={busy || !text.trim()}>
-        Answer
-      </button>
-      {error && (
-        <p className="tasks-error" role="alert">
-          {error}
-        </p>
-      )}
-    </form>
-  );
-}
-
 /** The task's agent in its details: its latest output (not the whole conversation), what it
- * waits for (answered here) and, in Review or once stopped, the next instruction, which
- * continues the same session. */
+ * waits for (an approval, answered here) and, in Review or once stopped, the next
+ * instruction, which continues the same session. */
 function AgentWork({
   session,
   done,
@@ -1482,15 +1422,6 @@ function AgentWork({
                 Allow once
               </button>
             </div>
-          ))}
-        {(session.questions ?? [])
-          .filter((question) => !question.answer)
-          .map((question) => (
-            <QuestionForm
-              key={question.id}
-              session={session}
-              question={question}
-            />
           ))}
       </div>
       {session.publishError && (
@@ -1633,8 +1564,11 @@ function StartWorkForm({ task }: { task: Task }) {
   const [remoteBranches, setRemoteBranches] = useState<string[] | null>(null);
   const [targetBranch, setTargetBranch] = useState("");
   const [sourceBranch, setSourceBranch] = useState(defaultBranch);
-  /** The agent is given the task itself: its title and description, as saved. */
-  const prompt = `${task.title}\n\n${task.descriptionMarkdown}`.trim();
+  /** The agent is given the task itself: its title and description, as saved. How it works
+   * (on its own, without asking) is Rust's instruction to every agent. */
+  const prompt = task.descriptionMarkdown.trim()
+    ? `Task: ${task.title}\n\n${task.descriptionMarkdown.trim()}`
+    : `Task: ${task.title}`;
   const [jiraTransitions, setJiraTransitions] = useState<JiraTransition[]>([]);
   const [jiraTransition, setJiraTransition] = useState("");
   const [busy, setBusy] = useState(false);

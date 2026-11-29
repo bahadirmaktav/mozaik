@@ -300,7 +300,6 @@ pub fn run() {
             task_agent_processes::task_agent_complete,
             task_agent_processes::task_agent_retry_publish,
             task_agent_processes::task_agent_resolve_approval,
-            task_agent_processes::task_agent_answer_input,
             task_gitlab::task_gitlab_settings,
             task_gitlab::task_gitlab_connect,
             task_gitlab::task_gitlab_projects,

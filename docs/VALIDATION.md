@@ -766,9 +766,9 @@ Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent s
 2. Start work → Cancel at each step: no worktree, clone, branch, process or request appears.
 3. Local: with uncommitted changes in the chosen clone, start a Codex, a Claude and an OpenCode
    task in parallel. Each runs in its own `task-agents/worktrees/<id>`; the main checkout,
-   its branch and its changes are unchanged. Ordinary edits and commands run without asking (auto modes); approve and deny a request when one comes, answer a question (ask the agent to ask you one: pick a choice, and write one; the protocol
-   round trip was run against the CLIs directly, codex-cli 0.172.0 and Claude Code 2.1.332, not
-   yet inside Mozaik; OpenCode's questions are not handled and arrive as text in Review),
+   its branch and its changes are unchanged. Ordinary edits and commands run without asking (auto modes); approve and deny a request when one comes, ask the agent to ask you something first: it decides itself, lists the assumption and the task
+   reaches Review (the Codex instruction was checked against codex-cli 0.172.0 directly, not
+   yet inside Mozaik),
    watch the last message, the newest step and the current activity while the
    agent runs, Stop it and Continue (the same conversation goes on), send a message from the details after Review (and once more after restarting Mozaik: the
    same conversation continues). In Review, Open in IDE opens the project folder (merge the task

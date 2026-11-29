@@ -66,17 +66,6 @@ export interface AgentSession {
   workspace: AgentWorkspace;
   messages: AgentMessage[];
   approvals: AgentApproval[];
-  questions?: Array<{
-    id: string;
-    prompt: string;
-    questionId: string | null;
-    providerRequestId: unknown | null;
-    answer: string | null;
-    createdAt: string;
-    answeredAt: string | null;
-    /** The choices the agent offered; another answer may still be written. */
-    options?: string[];
-  }>;
   resultSummary: string | null;
   publishError: string | null;
   cleanupRequired?: boolean;
@@ -159,11 +148,5 @@ export const taskAgentsBackend = {
       taskId,
       approvalId,
       allow,
-    }),
-  answerInput: (taskId: string, questionId: string, answer: string) =>
-    native<AgentSession>("task_agent_answer_input", {
-      taskId,
-      questionId,
-      answer,
     }),
 };

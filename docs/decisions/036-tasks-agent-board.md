@@ -24,16 +24,16 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
 
 - A task has at most one session (`task_agents.rs`), with a provider (Claude, Codex or
   OpenCode) and a work mode (`local` or `remote`) that never change. The agent state (Idle,
-  Starting, Running, Needs Input, Needs Approval, Review, Publish Failed, Failed, Cancelled,
-  Interrupted) is separate from the task's workflow status.
-- Sessions, messages, approvals, questions, the workspace and the publish state are one JSON
+  Starting, Running, Needs Approval, Review, Publish Failed, Failed, Cancelled,
+  Interrupted; Needs Input is only read from sessions saved before agents stopped asking) is
+  separate from the task's workflow status.
+- Sessions, messages, approvals, the workspace and the publish state are one JSON
   file per task in app data (`task-agents/<task id>.json`), validated ids, atomic saves; a
   damaged file is kept, not replaced.
 - Providers are driven by their structured protocols, never by reading a terminal
-  (`task_agent_processes.rs`): `codex app-server --stdio -c
-features.default_mode_request_user_input=true` (JSON-RPC `thread/start`,
-  `turn/start`, approvals and `requestUserInput`), `claude -p --input-format stream-json
---output-format stream-json --permission-mode auto --permission-prompt-tool stdio` with its own
+  (`task_agent_processes.rs`): `codex app-server --stdio` (JSON-RPC `thread/start`,
+  `turn/start`, approvals), `claude -p --input-format stream-json
+--output-format stream-json --permission-mode auto --permission-prompt-tool stdio --disallowedTools AskUserQuestion` with its own
   `--session-id`, and `opencode serve` on a free loopback port with a random password
   (`/api/session`, `/api/event`, permission replies). The installed CLIs' own logins are used;
   Mozaik keeps no provider key. Different tasks run in parallel, each in its own folder.
@@ -43,9 +43,18 @@ features.default_mode_request_user_input=true` (JSON-RPC `thread/start`,
   and OpenCode with `edit`, `bash` and `webfetch` allowed in `OPENCODE_CONFIG_CONTENT` (no
   sandbox: the task folder is a worktree or a cache clone). What they still ask appears in the
   task's details.
+- Agents never ask the user a question and wait: work in the background must not stop for an
+  answer the user may give hours later, and no agent reliably asks through its question tool.
+  Every agent is told (Codex's `developerInstructions`, Claude's `--append-system-prompt`,
+  the start of OpenCode's first message) to make the most reasonable choice where something is
+  unclear, finish the turn and list its assumptions, which the user corrects with the next
+  message in Review. Claude's AskUserQuestion is disallowed; Codex offers `request_user_input`
+  only in Plan mode, and one that comes anyway gets "no answer, decide yourself" for each
+  question (Claude's likewise, denied), noted in the conversation. A question written in a
+  last message is answered the same way, with the next message.
 - The task's details have two groups, **Task** and **Agent**, titled and folding as Workspace Settings' sections. Without a
   session it holds **Start work** (no dialog), which asks for the workspace
-  mode, provider, model and effort; the prompt is the task's title and description, with no
+  mode, provider, model and effort; the prompt is the task's title and description (`Task: <title>`, then the description), with no
   separate field. Model and Effort sit beside Agent; Default keeps
   the provider's own choice. Codex's models and their effort levels come from its app-server's
   `model/list` (asked once per session when the form shows Codex; the server is then ended, a
@@ -60,15 +69,7 @@ features.default_mode_request_user_input=true` (JSON-RPC `thread/start`,
   (the conversation is kept, but one output reads better than a growing log): the agent's last
   message and, under it, the newest note after it (a commit, for example) or step line, one per action: Codex's commands, file changes, tool calls and
   web searches when they finish, Claude's tool calls as it makes them; OpenCode shows text
-  only; the user's own instructions are not repeated), while it runs what it is doing now (a running command, for example), pending approvals and questions answered in place, with the choices the agent offered or a
-  written answer (Codex's `requestUserInput`, which Codex offers outside Plan mode only with
-  that feature, its answers keyed by question id; Claude's AskUserQuestion, which `-p` offers
-  only with the stdio prompt tool (`--permission-prompts host` leaves it out), both told,
-  through Codex's `developerInstructions` and Claude's `--append-system-prompt`, to ask with that tool
-  and wait instead of ending the turn with a written question, which would leave the task in
-  Review; the task shows Needs Input while a question waits, a `can_use_tool` request answered with its input plus `answers`, question
-  text → the chosen option or a written answer, once each of its questions has one; an agent
-  may also simply end its turn with a question, answered with the next message), and a message field enabled
+  only; the user's own instructions are not repeated), while it runs what it is doing now (a running command, for example), pending approvals answered in place, and a message field enabled
   in Review. A successful turn leaves the task In Progress with **Review**; a message sent
   there continues the same session. When the provider's process has ended (a restart, an
   interruption) Mozaik starts it again on the saved conversation in the task's folder
@@ -76,7 +77,7 @@ features.default_mode_request_user_input=true` (JSON-RPC `thread/start`,
   message; the conversation keeps its own model. There is no separate session view and no
   Finish: Done (or Stop) ends the provider process. A stopped (Cancelled) or Interrupted session
   shows **Continue**, which resumes the same conversation with an instruction to go on, as a
-  message sent there does; a task in Done does not offer it. Approvals and questions also show on the
+  message sent there does; a task in Done does not offer it. Approvals also show on the
   card, in the Tasks notification count and, when the window is not focused, as an OS
   notification (the WebView's `Notification`, asked for permission the first time).
 - Only the user moves a task to Done, from its status menu or by dropping it on Done; both

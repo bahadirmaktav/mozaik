@@ -1779,7 +1779,7 @@ Specification: the user's approved plan (outside the repository), recorded in de
 Not merged into `main`; that waits for the user's acceptance.
 
 - **Delivered:** Kanban from 900 px; per-task agent sessions (Claude stream-json, Codex
-  app-server, OpenCode serve) with Review, follow-ups, approvals and questions answered in
+  app-server, OpenCode serve) with Review, follow-ups and approvals answered in
   Tasks; local worktrees under app data; GitLab remote mode (project/branch search, cache
   clone, commit and push per turn, one merge request, Publish Failed Retry, Done cleanup);
   JIRA Server/Data Center import, Start and Done transitions; the last window's close asks

@@ -32,6 +32,7 @@ pub enum AgentState {
     Idle,
     Starting,
     Running,
+    /// Kept to read sessions saved while agents could ask; no session enters it now.
     NeedsInput,
     NeedsApproval,
     Review,
@@ -137,24 +138,6 @@ pub struct Approval {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub struct Question {
-    pub id: String,
-    pub prompt: String,
-    pub question_id: Option<String>,
-    pub provider_request_id: Option<serde_json::Value>,
-    pub answer: Option<String>,
-    pub created_at: String,
-    pub answered_at: Option<String>,
-    /// The choices the agent offered (Claude's AskUserQuestion); free text is still allowed.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub options: Vec<String>,
-    /// The tool input the answers go back with (Claude's AskUserQuestion), kept by Rust.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_input: Option<serde_json::Value>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
 pub struct Session {
     pub schema_version: u32,
     pub task_id: String,
@@ -165,8 +148,6 @@ pub struct Session {
     pub workspace: Workspace,
     pub messages: Vec<Message>,
     pub approvals: Vec<Approval>,
-    #[serde(default)]
-    pub questions: Vec<Question>,
     pub result_summary: Option<String>,
     pub publish_error: Option<String>,
     #[serde(default)]
@@ -201,7 +182,6 @@ impl Session {
                 created_at: now.clone(),
             }],
             approvals: Vec::new(),
-            questions: Vec::new(),
             result_summary: None,
             publish_error: None,
             cleanup_required: false,
@@ -285,70 +265,6 @@ impl Session {
         }
         approval.decision = decision;
         approval.resolved_at = Some(crate::tasks::now());
-        self.transition(AgentState::Running)
-    }
-
-    pub fn request_input(
-        &mut self,
-        prompt: String,
-        question_id: Option<String>,
-        provider_request_id: Option<serde_json::Value>,
-    ) -> Result<String, String> {
-        self.request_choice(prompt, question_id, provider_request_id, Vec::new(), None)
-    }
-
-    /// A question with the choices the agent offered and the tool input its answer returns with.
-    pub fn request_choice(
-        &mut self,
-        prompt: String,
-        question_id: Option<String>,
-        provider_request_id: Option<serde_json::Value>,
-        options: Vec<String>,
-        provider_input: Option<serde_json::Value>,
-    ) -> Result<String, String> {
-        let prompt = prompt.trim();
-        if prompt.is_empty() {
-            return Err("An agent question cannot be empty".into());
-        }
-        let id = uuid::Uuid::new_v4().to_string();
-        self.questions.push(Question {
-            id: id.clone(),
-            prompt: prompt.into(),
-            question_id,
-            provider_request_id,
-            answer: None,
-            created_at: crate::tasks::now(),
-            answered_at: None,
-            options,
-            provider_input,
-        });
-        self.transition(AgentState::NeedsInput)?;
-        Ok(id)
-    }
-
-    pub fn answer_input(&mut self, id: &str, answer: String) -> Result<(), String> {
-        let answer = answer.trim();
-        if answer.is_empty() {
-            return Err("The answer cannot be empty".into());
-        }
-        let question = self
-            .questions
-            .iter_mut()
-            .find(|question| question.id == id)
-            .ok_or("That question no longer exists")?;
-        if question.answer.is_some() {
-            return Err("That question was already answered".into());
-        }
-        question.answer = Some(answer.into());
-        question.answered_at = Some(crate::tasks::now());
-        // Questions asked together (one Claude AskUserQuestion) wait for all their answers.
-        if self
-            .questions
-            .iter()
-            .any(|question| question.answer.is_none())
-        {
-            return Ok(());
-        }
         self.transition(AgentState::Running)
     }
 }
@@ -813,22 +729,14 @@ refs/remotes/origin
     }
 
     #[test]
-    fn questions_are_persisted_and_answered_once_in_the_same_session() {
+    fn sessions_saved_with_questions_still_load() {
         let task = uuid::Uuid::new_v4().to_string();
-        let mut session = Session::new(task, Provider::Codex, local(), "Do it".into());
-        session.transition(AgentState::Running).unwrap();
-        let question = session
-            .request_input(
-                "Which format?".into(),
-                Some("format".into()),
-                Some(serde_json::json!(7)),
-            )
-            .unwrap();
-        assert_eq!(session.state, AgentState::NeedsInput);
-        session.answer_input(&question, "JSON".into()).unwrap();
-        assert_eq!(session.state, AgentState::Running);
-        assert_eq!(session.questions[0].answer.as_deref(), Some("JSON"));
-        assert!(session.answer_input(&question, "YAML".into()).is_err());
+        let session = Session::new(task, Provider::Codex, local(), "Do it".into());
+        let mut saved = serde_json::to_value(&session).unwrap();
+        saved["state"] = serde_json::json!("needs_input");
+        saved["questions"] = serde_json::json!([{"id":"q","prompt":"Which format?"}]);
+        let loaded: Session = serde_json::from_value(saved).unwrap();
+        assert_eq!(loaded.state, AgentState::NeedsInput);
     }
 
     #[test]

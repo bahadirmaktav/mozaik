@@ -356,14 +356,26 @@ fn start_provider(
                 provider_id,
             },
         ),
-        Provider::Opencode => start_opencode(directory, prompt, options, resume).map(
-            |(child, reader, api, provider_id)| Started::OpenCode {
-                child,
-                reader,
-                api,
-                provider_id,
+        // OpenCode takes no instructions beside its configuration: the first message carries them.
+        Provider::Opencode => start_opencode(
+            directory,
+            &match resume {
+                Some(_) => prompt.to_owned(),
+                None => format!(
+                    "{AUTONOMY}
+
+{prompt}"
+                ),
             },
-        ),
+            options,
+            resume,
+        )
+        .map(|(child, reader, api, provider_id)| Started::OpenCode {
+            child,
+            reader,
+            api,
+            provider_id,
+        }),
     }
 }
 
@@ -446,17 +458,17 @@ fn response(reader: &mut BufReader<ChildStdout>, id: u64) -> Result<Value, Strin
     }
 }
 
-/// What a task agent is told about asking: a question written in its last message ends the
-/// turn in Review, so it asks through its question tool and waits (Codex's request_user_input,
-/// Claude's AskUserQuestion; both answered in the task's details).
-fn asking_instructions(tool: &str) -> String {
-    format!(
-        "You run inside Mozaik's task board, without a terminal. Whenever you need the user's \
-         answer, choice or confirmation, ask with the {tool} tool and wait for the answer. \
-         Never end your turn with a question written in your message: the user cannot answer \
-         it there."
-    )
-}
+/// What every task agent is told: it works on its own in the background and never waits for
+/// the user, who reviews the result and corrects it with the next message.
+const AUTONOMY: &str = "You run inside Mozaik's task board, in the background, without a \
+    terminal. Do not ask the user questions and do not wait for an answer or a confirmation: \
+    where something is unclear, make the most reasonable choice and continue. Finish the task \
+    in this turn, then list the assumptions you made, briefly, so the user can correct them \
+    when reviewing.";
+
+/// The answer a question gets when an agent asks one anyway: there is none.
+const NO_ANSWER: &str = "No answer: the user is not available. Make the most reasonable \
+    choice, continue, and list it among your assumptions at the end.";
 
 fn start_codex(
     directory: &str,
@@ -464,15 +476,8 @@ fn start_codex(
     options: &AgentOptions,
     resume: Option<&str>,
 ) -> Result<(Child, ChildStdin, BufReader<ChildStdout>, String), String> {
-    // Codex asks its questions through request_user_input (answered in the task's details)
-    // only with this feature; otherwise it ends the turn with the question as text.
     let mut child = Command::new("codex")
-        .args([
-            "app-server",
-            "--stdio",
-            "-c",
-            "features.default_mode_request_user_input=true",
-        ])
+        .args(["app-server", "--stdio"])
         .current_dir(directory)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -498,7 +503,7 @@ fn start_codex(
     let mut thread_params = json!({
         "cwd":directory,"approvalPolicy":"on-request","approvalsReviewer":"auto_review",
         "sandbox":"workspace-write","ephemeral":false,
-        "developerInstructions":asking_instructions("request_user_input")
+        "developerInstructions":AUTONOMY
     });
     if let Some(model) = &options.model {
         thread_params["model"] = json!(model);
@@ -550,8 +555,7 @@ fn claude_args(session_id: &str, resume: bool, options: &AgentOptions) -> Vec<St
         "--output-format",
         "stream-json",
         // Auto mode: Claude's classifier allows or blocks each action; what it still asks
-        // comes to Mozaik as control requests on stdio (the task's details). The stdio prompt
-        // tool also makes AskUserQuestion available, which `--permission-prompts host` does not.
+        // comes to Mozaik as control requests on stdio (the task's details).
         "--permission-mode",
         "auto",
         "--permission-prompt-tool",
@@ -561,9 +565,12 @@ fn claude_args(session_id: &str, resume: bool, options: &AgentOptions) -> Vec<St
     ]
     .map(str::to_owned)
     .to_vec();
+    // No AskUserQuestion: Claude decides on its own (AUTONOMY) and never waits for an answer.
     args.extend([
+        "--disallowedTools".into(),
+        "AskUserQuestion".into(),
         "--append-system-prompt".into(),
-        asking_instructions("AskUserQuestion"),
+        AUTONOMY.into(),
     ]);
     if let Some(model) = &options.model {
         args.extend(["--model".into(), model.clone()]);
@@ -959,23 +966,15 @@ fn read_codex(
                         });
                     }
                     Some("item/tool/requestUserInput") => {
-                        // Each question is answered in the task's details; the answers return
-                        // together, by question id, once each has one.
-                        let request_id = value.get("id").cloned();
-                        let questions =
-                            codex_questions(value.pointer("/params").unwrap_or(&Value::Null));
-                        let _ = update(&app, &task_id, |session| {
-                            for (id, text, options) in questions {
-                                session.request_choice(
-                                    text,
-                                    Some(id),
-                                    request_id.clone(),
-                                    options,
-                                    None,
-                                )?;
-                            }
-                            Ok(())
-                        });
+                        // Codex asked anyway: it gets no answer and decides itself, noted here.
+                        let params = value.pointer("/params").unwrap_or(&Value::Null);
+                        if let Ok(stdin) = stdio(&running) {
+                            let _ = send(
+                                stdin,
+                                &json!({"jsonrpc":"2.0","id":value.get("id"),"result":codex_no_answers(params)}),
+                            );
+                        }
+                        note_unanswered(&app, &task_id, params);
                     }
                     _ => {}
                 }
@@ -1075,25 +1074,21 @@ fn read_claude(
                         if value.pointer("/request/tool_name").and_then(Value::as_str)
                             == Some("AskUserQuestion") =>
                     {
-                        // Claude asks the user: each question is answered in the task's
-                        // details, and the answers return as the tool's input.
-                        let input = value
-                            .pointer("/request/input")
-                            .cloned()
-                            .unwrap_or(Value::Null);
-                        let request_id = value.get("request_id").cloned();
-                        let _ = update(&app, &task_id, |session| {
-                            for (text, options) in claude_questions(&input) {
-                                session.request_choice(
-                                    text.clone(),
-                                    Some(text),
-                                    request_id.clone(),
-                                    options,
-                                    Some(input.clone()),
-                                )?;
-                            }
-                            Ok(())
-                        });
+                        // Claude asked anyway (the tool is disallowed): denied with no answer.
+                        if let Ok(stdin) = stdio(&running) {
+                            let _ = send(
+                                stdin,
+                                &json!({"type":"control_response","response":{
+                                    "subtype":"success","request_id":value.get("request_id"),
+                                    "response":{"behavior":"deny","message":NO_ANSWER}
+                                }}),
+                            );
+                        }
+                        note_unanswered(
+                            &app,
+                            &task_id,
+                            value.pointer("/request/input").unwrap_or(&Value::Null),
+                        );
                     }
                     Some("control_request") => {
                         let description = value
@@ -1143,87 +1138,39 @@ fn read_claude(
     });
 }
 
-/// The questions of Codex's request_user_input: each id, text and its options' labels.
-fn codex_questions(params: &Value) -> Vec<(String, String, Vec<String>)> {
-    params
+/// Codex's request_user_input answered with no answer, for each question id.
+fn codex_no_answers(params: &Value) -> Value {
+    let answers: serde_json::Map<String, Value> = params
         .get("questions")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(|question| {
-            let id = question.get("id").and_then(Value::as_str)?.to_owned();
-            let text = question
-                .get("question")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|text| !text.is_empty())
-                .unwrap_or("The agent needs input")
-                .to_owned();
-            let options = question
-                .get("options")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(|option| option.get("label").and_then(Value::as_str))
-                .map(str::to_owned)
-                .collect();
-            Some((id, text, options))
-        })
-        .collect()
-}
-
-/// Codex's request_user_input answered: question id → its answers.
-fn codex_answers(questions: &[crate::task_agents::Question]) -> Value {
-    let answers: serde_json::Map<String, Value> = questions
-        .iter()
-        .filter_map(|question| {
-            Some((
-                question.question_id.clone()?,
-                json!({"answers":[question.answer.clone()?]}),
-            ))
-        })
+        .filter_map(|question| question.get("id").and_then(Value::as_str))
+        .map(|id| (id.to_owned(), json!({"answers":[NO_ANSWER]})))
         .collect();
     json!({"answers":answers})
 }
 
-/// The questions of Claude's AskUserQuestion input: each text and its options' labels.
-fn claude_questions(input: &Value) -> Vec<(String, Vec<String>)> {
-    input
+/// A question an agent asked although told not to, kept as a note in its conversation.
+fn note_unanswered(app: &tauri::AppHandle, task_id: &str, input: &Value) {
+    let asked: Vec<&str> = input
         .get("questions")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(|question| {
-            let text = question.get("question").and_then(Value::as_str)?.trim();
-            let options = question
-                .get("options")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(|option| option.get("label").and_then(Value::as_str))
-                .map(str::to_owned)
-                .collect();
-            (!text.is_empty()).then(|| (text.to_owned(), options))
-        })
-        .collect()
-}
-
-/// Claude's AskUserQuestion answered: its input with `answers` (question text → answer).
-fn claude_answers(input: &Value, questions: &[crate::task_agents::Question]) -> Value {
-    let answers: serde_json::Map<String, Value> = questions
-        .iter()
-        .filter_map(|question| {
-            Some((
-                question.question_id.clone()?,
-                Value::String(question.answer.clone()?),
-            ))
-        })
+        .filter_map(|question| question.get("question").and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
         .collect();
-    let mut updated = input.clone();
-    if let Some(object) = updated.as_object_mut() {
-        object.insert("answers".into(), Value::Object(answers));
+    if !asked.is_empty() {
+        let note = format!(
+            "The agent asked \"{}\" and was told to decide itself.",
+            asked.join("\" / \"")
+        );
+        let _ = update(app, task_id, |session| {
+            session.add_message(MessageRole::System, note)
+        });
     }
-    updated
 }
 
 fn event_value<'a>(value: &'a Value, name: &str) -> Option<&'a Value> {
@@ -1966,194 +1913,32 @@ pub fn task_agent_resolve_approval(
     })
 }
 
-#[tauri::command]
-pub fn task_agent_answer_input(
-    app: tauri::AppHandle,
-    task_id: String,
-    question_id: String,
-    answer: String,
-) -> Result<Session, String> {
-    let answer = answer.trim();
-    if answer.is_empty() {
-        return Err("The answer cannot be empty".into());
-    }
-    let running = app
-        .state::<AgentProcesses>()
-        .running
-        .lock()
-        .map_err(|_| "Agent processes are unavailable")?
-        .get(&task_id)
-        .cloned()
-        .ok_or("That agent is no longer running")?;
-    let current = app
-        .state::<Sessions>()
-        .load(&task_id)?
-        .ok_or("That task has no agent session")?;
-    let question = current
-        .questions
-        .iter()
-        .find(|question| question.id == question_id)
-        .ok_or("That question no longer exists")?;
-    match running.provider {
-        _ if running.provider == Provider::Codex || question.provider_input.is_some() => {
-            // Codex's request_user_input and Claude's AskUserQuestion: the answers of one
-            // request return together once each of its questions has one.
-            let request_id = question.provider_request_id.clone();
-            if running.provider == Provider::Codex && request_id.is_none() {
-                return Err("That Codex question cannot be answered".into());
-            }
-            let session = update(&app, &task_id, |session| {
-                session.add_message(MessageRole::User, answer.into())?;
-                session.answer_input(&question_id, answer.into())
-            })?;
-            let asked: Vec<_> = session
-                .questions
-                .iter()
-                .filter(|question| question.provider_request_id == request_id)
-                .cloned()
-                .collect();
-            if asked.iter().all(|question| question.answer.is_some()) {
-                let reply = if running.provider == Provider::Codex {
-                    json!({"jsonrpc":"2.0","id":request_id,"result":codex_answers(&asked)})
-                } else {
-                    let input = asked
-                        .first()
-                        .and_then(|question| question.provider_input.clone())
-                        .unwrap_or(Value::Null);
-                    json!({"type":"control_response","response":{
-                        "subtype":"success","request_id":request_id,
-                        "response":{"behavior":"allow","updatedInput":claude_answers(&input, &asked)}
-                    }})
-                };
-                send(stdio(&running)?, &reply)?;
-            }
-            return Ok(session);
-        }
-        Provider::Codex => return Err("That Codex question cannot be answered".into()),
-        Provider::Claude => send(stdio(&running)?, &claude_message(answer))?,
-        Provider::Opencode => running
-            .opencode
-            .as_ref()
-            .ok_or("The OpenCode API is unavailable")?
-            .post(
-                &format!("/api/session/{}/prompt", running.thread_id),
-                json!({"text":answer}),
-            )?,
-    }
-    update(&app, &task_id, |session| {
-        session.add_message(MessageRole::User, answer.into())?;
-        session.answer_input(&question_id, answer.into())
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn claude_questions_are_asked_one_by_one_and_answered_together() {
-        let input = json!({"questions":[
-            {"question":"Which database?","header":"DB","multiSelect":false,
-             "options":[{"label":"SQLite","description":""},{"label":"Postgres","description":""}]},
-            {"question":"Add tests?","header":"Tests","multiSelect":false,"options":[]}
+    fn a_question_asked_anyway_gets_no_answer_for_each_id() {
+        let params = json!({"questions":[
+            {"id":"module","question":"Which module?","options":[{"label":"A","description":""}]},
+            {"id":"name","question":"Which name?","options":null}
         ]});
-        let asked = claude_questions(&input);
         assert_eq!(
-            asked,
-            [
-                (
-                    "Which database?".to_owned(),
-                    vec!["SQLite".to_owned(), "Postgres".to_owned()]
-                ),
-                ("Add tests?".to_owned(), vec![])
-            ]
+            codex_no_answers(&params),
+            json!({"answers":{
+                "module":{"answers":[NO_ANSWER]},
+                "name":{"answers":[NO_ANSWER]}
+            }})
         );
-        let task = uuid::Uuid::new_v4().to_string();
-        let mut session = Session::new(
-            task,
-            Provider::Claude,
-            Workspace::Local(crate::task_agents::LocalWorkspace {
-                repository: "C:/repo".into(),
-                worktree: "C:/wt".into(),
-                base_ref: "main".into(),
-                branch: "task/one".into(),
-            }),
-            "Do it".into(),
-        );
-        session.transition(AgentState::Running).unwrap();
-        let ids: Vec<String> = asked
-            .into_iter()
-            .map(|(text, options)| {
-                session
-                    .request_choice(
-                        text.clone(),
-                        Some(text),
-                        Some(json!("r1")),
-                        options,
-                        Some(input.clone()),
-                    )
-                    .unwrap()
-            })
-            .collect();
-        session.answer_input(&ids[0], "Postgres".into()).unwrap();
-        // One answer of two: Claude still waits.
-        assert_eq!(session.state, AgentState::NeedsInput);
-        session.answer_input(&ids[1], "Yes".into()).unwrap();
-        assert_eq!(session.state, AgentState::Running);
-        let updated = claude_answers(&input, &session.questions);
-        assert_eq!(
-            updated["answers"],
-            json!({"Which database?":"Postgres","Add tests?":"Yes"})
-        );
-        assert_eq!(updated["questions"], input["questions"]);
+        assert_eq!(codex_no_answers(&json!({})), json!({"answers":{}}));
     }
 
     #[test]
-    fn codex_questions_keep_their_ids_and_options_and_answer_by_id() {
-        let params = json!({"threadId":"t","turnId":"u","itemId":"i","isBlocking":true,
-        "questions":[
-            {"id":"module","header":"Module","question":"Which module?","isOther":true,
-             "isSecret":false,"options":[{"label":"Existing","description":""}]},
-            {"id":"name","header":"Name","question":"","isOther":true,"isSecret":false,
-             "options":null}
-        ]});
-        let asked = codex_questions(&params);
-        assert_eq!(
-            asked,
-            [
-                (
-                    "module".to_owned(),
-                    "Which module?".to_owned(),
-                    vec!["Existing".to_owned()]
-                ),
-                (
-                    "name".to_owned(),
-                    "The agent needs input".to_owned(),
-                    vec![]
-                )
-            ]
-        );
-        let questions: Vec<_> = asked
-            .into_iter()
-            .map(|(id, prompt, options)| crate::task_agents::Question {
-                id: id.clone(),
-                prompt,
-                question_id: Some(id.clone()),
-                provider_request_id: Some(json!(7)),
-                answer: Some(format!("{id} answer")),
-                created_at: String::new(),
-                answered_at: None,
-                options,
-                provider_input: None,
-            })
-            .collect();
-        assert_eq!(
-            codex_answers(&questions),
-            json!({"answers":{
-                "module":{"answers":["module answer"]},
-                "name":{"answers":["name answer"]}
-            }})
-        );
+    fn claude_cannot_ask_and_is_told_to_decide_itself() {
+        let args = claude_args("id", false, &AgentOptions::default());
+        let at = |name: &str| args.iter().position(|arg| arg == name).unwrap();
+        assert_eq!(args[at("--disallowedTools") + 1], "AskUserQuestion");
+        assert_eq!(args[at("--append-system-prompt") + 1], AUTONOMY);
     }
 
     #[test]
