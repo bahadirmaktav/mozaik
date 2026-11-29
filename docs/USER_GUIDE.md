@@ -149,7 +149,7 @@ each successful turn is committed there (never pushed), so the main checkout see
 once. The Agent section shows the agent's conversation with a line for each command it ran and file it changed, and what it is doing now, where you answer its questions and approvals and, in Review, write the next instruction to the same agent (also after a restart). **Open Worktree** shows the agent's folder. **Open in IDE** opens your project folder, where you
 merge the branch yourself (`git merge <branch>`) when you like it (the branch cannot be checked
 out there while its worktree exists, and the worktree cannot check out your project's branch); Done removes the worktree
-and keeps the branch. Start needs Git `user.name` and `user.email` set. Cancel folds it again without doing anything. **Delete** on a focused task and the Delete button ask first. Every
+and keeps the branch. Start needs Git `user.name` and `user.email` set. Its header folds it again without doing anything. **Delete** on a focused task and the Delete button ask first. Every
 change is saved automatically to a local `tasks.json`; the selected list survives a restart.
 Priorities are colored (High red, Medium amber, Low green); under **All Lists** each task
 starts with its list as a colored label (Inbox gray, other lists a fixed color each).

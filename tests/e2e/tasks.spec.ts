@@ -571,7 +571,8 @@ test("Start work can switch modes and Cancel has no task side effects", async ({
   await expect(form).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await form.getByLabel("Workspace").selectOption("remote");
-  await form.getByRole("button", { name: "Cancel" }).click();
+  // Its header folds it again without doing anything.
+  await toggle.click();
   await expect(form).toHaveCount(0);
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   expect(await fake(page)).toEqual(before);

@@ -892,6 +892,9 @@ function TaskDetail({
   // The Agent section folds; until the user folds it, it is open once a session exists.
   const [agentFold, setAgentFold] = useState<boolean | null>(null);
   const agentOpen = agentFold ?? !!agentSession;
+  const agentSummary = agentSession
+    ? `${agentSession.provider} · ${agentStateLabel(agentSession.state)}`
+    : "Start work";
   const titleField = useRef<HTMLInputElement>(null);
   // No scroll: the panel starts outside the right edge, and scrolling it into view would
   // shift the board while the panel slides in.
@@ -1062,20 +1065,20 @@ function TaskDetail({
               }),
           )}
         </div>
+        {/* Named as Title is; its content folds as a Settings section does. */}
+        <span className="task-field-name" aria-hidden="true">
+          Agent
+        </span>
         <section className="task-start">
           <button
+            type="button"
             className="task-start-toggle"
+            aria-label={`Agent: ${agentSummary}`}
             aria-expanded={agentOpen}
             aria-controls={`task-agent-${task.id}`}
             onClick={() => setAgentFold(!agentOpen)}
           >
-            <ChevronIcon />
-            <span>Agent</span>
-            <span className="muted">
-              {agentSession
-                ? `${agentSession.provider} · ${agentStateLabel(agentSession.state)}`
-                : "Hand this task to a coding agent"}
-            </span>
+            <span aria-hidden>{agentOpen ? "▾" : "▸"}</span> {agentSummary}
           </button>
           {agentOpen &&
             (agentSession ? (
@@ -1083,7 +1086,7 @@ function TaskDetail({
                 <AgentWork session={agentSession} />
               </div>
             ) : (
-              // Cancel folds the section; a started session keeps it open.
+              // A started session keeps the section open.
               <StartWorkForm
                 id={`task-agent-${task.id}`}
                 task={task}
@@ -1514,7 +1517,7 @@ function loadModels(provider: AgentProvider) {
 const failureText = (failure: unknown) =>
   String(failure).replace(/^Error: /, "");
 
-/** Start work, folded into the task's panel. Cancel only folds it: nothing has happened yet. */
+/** Start work, folded into the task's panel; its header folds it without doing anything. */
 function StartWorkForm({
   id,
   task,
@@ -1959,26 +1962,12 @@ function StartWorkForm({
           </select>
         </label>
       )}
-      {mode === "remote" ? (
-        <p className="muted">
-          Successful turns will be committed and pushed automatically, then
-          update one merge request.
-        </p>
-      ) : (
-        <p className="muted">
-          Successful turns will be committed to the task branch; merging it is
-          up to you.
-        </p>
-      )}
       {error && (
         <p className="tasks-error" role="alert">
           {error}
         </p>
       )}
       <div className="task-start-actions">
-        <button disabled={busy} onClick={onClose}>
-          Cancel
-        </button>
         <button
           disabled={
             busy ||

@@ -1401,42 +1401,33 @@ button.danger:hover {
 .task-agent-state.state-interrupted {
   color: var(--error);
 }
-/* Start work folds open inside the task's panel. */
-.task-start {
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--surface);
-}
-.task-start-toggle {
-  width: 100%;
+/* The Agent field folds as a Settings section: a titled line, no frame. */
+.task-start-toggle:where(button) {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 0;
+  overflow: hidden;
   border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
   background: transparent;
+  color: var(--text);
   font-weight: 600;
   text-align: left;
-}
-.task-start-toggle .muted {
-  margin-left: auto;
-  overflow: hidden;
-  font-weight: 400;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.task-start-toggle[aria-expanded="false"] .icon {
-  transform: rotate(-90deg);
-}
 .task-start .task-agent-work {
-  padding: 4px 10px 10px;
+  margin-top: 8px;
+  padding: 0;
   border: 0;
   background: transparent;
 }
 .task-start-form {
   display: grid;
   gap: 10px;
-  padding: 4px 10px 10px;
+  padding-top: 8px;
 }
 .task-start-actions {
   display: flex;
@@ -1783,7 +1774,7 @@ button.danger:hover {
   flex-wrap: wrap;
   gap: 8px 12px;
 }
-/* A field's name above it, as the selects' labels: Title and Description. */
+/* A field's name above it, as the selects' labels: Title, Agent and Description. */
 .task-field-name {
   margin-bottom: -6px;
   color: var(--muted);
@@ -1851,11 +1842,6 @@ button.danger:hover {
   padding: 2px;
   border-radius: 4px;
   background: color-mix(in srgb, var(--canvas) 85%, transparent);
-}
-/* The first line keeps clear of the buttons. */
-.task-description-box > .task-markdown,
-.task-description-box > .task-preview {
-  padding-top: 30px;
 }
 .task-markdown {
   resize: none;
