@@ -145,6 +145,12 @@ pub struct Question {
     pub answer: Option<String>,
     pub created_at: String,
     pub answered_at: Option<String>,
+    /// The choices the agent offered (Claude's AskUserQuestion); free text is still allowed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
+    /// The tool input the answers go back with (Claude's AskUserQuestion), kept by Rust.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_input: Option<serde_json::Value>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -288,6 +294,18 @@ impl Session {
         question_id: Option<String>,
         provider_request_id: Option<serde_json::Value>,
     ) -> Result<String, String> {
+        self.request_choice(prompt, question_id, provider_request_id, Vec::new(), None)
+    }
+
+    /// A question with the choices the agent offered and the tool input its answer returns with.
+    pub fn request_choice(
+        &mut self,
+        prompt: String,
+        question_id: Option<String>,
+        provider_request_id: Option<serde_json::Value>,
+        options: Vec<String>,
+        provider_input: Option<serde_json::Value>,
+    ) -> Result<String, String> {
         let prompt = prompt.trim();
         if prompt.is_empty() {
             return Err("An agent question cannot be empty".into());
@@ -301,6 +319,8 @@ impl Session {
             answer: None,
             created_at: crate::tasks::now(),
             answered_at: None,
+            options,
+            provider_input,
         });
         self.transition(AgentState::NeedsInput)?;
         Ok(id)
@@ -321,6 +341,14 @@ impl Session {
         }
         question.answer = Some(answer.into());
         question.answered_at = Some(crate::tasks::now());
+        // Questions asked together (one Claude AskUserQuestion) wait for all their answers.
+        if self
+            .questions
+            .iter()
+            .any(|question| question.answer.is_none())
+        {
+            return Ok(());
+        }
         self.transition(AgentState::Running)
     }
 }

@@ -57,9 +57,12 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   In Progress only after the folder is ready and the provider's session started.
 - The Agent section then holds the agent's work: its state and buttons, its latest output only
   (the conversation is kept, but one output reads better than a growing log): the agent's last
-  message, Mozaik's last note (a commit, for example) or the last step line, one per action: Codex's commands, file changes, tool calls and
+  message and, under it, the newest note after it (a commit, for example) or step line, one per action: Codex's commands, file changes, tool calls and
   web searches when they finish, Claude's tool calls as it makes them; OpenCode shows text
-  only; the user's own instructions are not repeated), while it runs what it is doing now (a running command, for example), pending approvals and questions answered in place, and a message field enabled
+  only; the user's own instructions are not repeated), while it runs what it is doing now (a running command, for example), pending approvals and questions answered in place (Codex's `requestUserInput`; Claude's
+  AskUserQuestion, a `can_use_tool` request answered with its input plus `answers`, question
+  text → the chosen option or a written answer, once each of its questions has one; an agent
+  may also simply end its turn with a question, answered with the next message), and a message field enabled
   in Review. A successful turn leaves the task In Progress with **Review**; a message sent
   there continues the same session. When the provider's process has ended (a restart, an
   interruption) Mozaik starts it again on the saved conversation in the task's folder

@@ -140,13 +140,13 @@ handle to reorder or change status, or use **Ctrl+Up/Down** on a focused task. A
 (900 px or more) shows the sections as a board of cards, as in JIRA. Click a task to open its
 details in a panel that slides in from the right beside the board (close it with its ×,
 **Escape** or by clicking the card again; another card replaces it): its title, list, status, priority (Medium by default)
-and Markdown description, with explicit Edit and Preview at the top right of its box. The details have two folding groups, as Workspace Settings has sections: **Task** (title, list, status, priority, description) and **Agent**, which starts work in the same
+and Markdown description, with explicit Edit and Preview at the bottom right of its box. The details have two folding groups, as Workspace Settings has sections: **Task** (title, list, status, priority, description) and **Agent**, which starts work in the same
 panel to hand the task to a coding agent (it is given the task's title and description): pick the agent and, beside it, its model and effort
 (Default keeps the agent's own). A local repository offers its branches as the base ref; a
 remote one offers the projects of the GitLab group set in Workspace Settings → Tasks and their
 branches. A local task works in its own Git worktree of that repository, on the task's branch:
 each successful turn is committed there (never pushed), so the main checkout sees the branch at
-once. The Agent section shows the agent's latest output (its last message, or the command it ran last) and what it is doing now, where you answer its questions and approvals and, in Review, write the next instruction to the same agent (also after a restart). **Stop agent** ends its process; **Continue**, or a message you send, then starts it again on the same conversation. **Open Worktree** shows the agent's folder. **Open in IDE** opens your project folder, where you
+once. The Agent section shows the agent's last message, the newest step or note after it and what it is doing now, where you answer its questions (pick one of the choices it offers, or write an answer) and approvals and, in Review, write the next instruction to the same agent (also after a restart). **Stop agent** ends its process; **Continue**, or a message you send, then starts it again on the same conversation. **Open Worktree** shows the agent's folder. **Open in IDE** opens your project folder, where you
 merge the branch yourself (`git merge <branch>`) when you like it (the branch cannot be checked
 out there while its worktree exists, and the worktree cannot check out your project's branch); Done removes the worktree
 and keeps the branch. Start needs Git `user.name` and `user.email` set. **Delete** on a focused task and the Delete button ask first. Every

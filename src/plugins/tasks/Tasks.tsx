@@ -1102,7 +1102,7 @@ function TaskDetail({
                   <span className="task-field-name" aria-hidden="true">
                     Description
                   </span>
-                  {/* Edit and Preview sit in the text's own box, at its top right. */}
+                  {/* Edit and Preview sit in the text's own box, at its bottom right. */}
                   <div className="task-description-box">
                     <div
                       className="task-modes"
@@ -1339,25 +1339,48 @@ function QuestionForm({
 }) {
   const [text, setText] = useState("");
   const { busy, error, act } = useAgentAction();
+  const answer = (value: string) =>
+    void act(() =>
+      taskAgentsBackend.answerInput(session.taskId, question.id, value),
+    );
   return (
     <form
       className="task-agent-question"
       onSubmit={(event) => {
         event.preventDefault();
-        void act(() =>
-          taskAgentsBackend.answerInput(session.taskId, question.id, text),
-        );
+        if (text.trim()) answer(text);
       }}
     >
-      <label>
-        <span>{question.prompt}</span>
+      <p className="task-agent-question-prompt">{question.prompt}</p>
+      {(question.options ?? []).length > 0 && (
+        <div className="task-agent-options" role="group" aria-label="Choices">
+          {question.options!.map((option) => (
+            <button
+              type="button"
+              key={option}
+              disabled={busy}
+              onClick={() => answer(option)}
+            >
+              {option}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="task-agent-input">
         <textarea
           aria-label="Answer agent question"
+          placeholder={
+            (question.options ?? []).length > 0
+              ? "Or write another answer"
+              : "Write your answer"
+          }
           value={text}
           onChange={(event) => setText(event.target.value)}
         />
-      </label>
-      <button disabled={busy || !text.trim()}>Answer</button>
+      </div>
+      <button className="primary" disabled={busy || !text.trim()}>
+        Answer
+      </button>
       {error && (
         <p className="tasks-error" role="alert">
           {error}
@@ -1380,9 +1403,13 @@ function AgentWork({
   const working = session.state === "running" || session.state === "starting";
   const [text, setText] = useState("");
   const { busy, error, act } = useAgentAction();
-  const latest = [...session.messages]
-    .reverse()
-    .find((message) => message.role !== "user");
+  // The agent's last message stays; under it only the newest step or note after it.
+  const newest = [...session.messages].reverse();
+  const agentAt = newest.findIndex((message) => message.role === "agent");
+  const lastAgent = agentAt < 0 ? undefined : newest[agentAt];
+  const after = (agentAt < 0 ? newest : newest.slice(0, agentAt)).find(
+    (message) => message.role === "step" || message.role === "system",
+  );
   const canSend =
     session.state === "review" ||
     (!done &&
@@ -1396,30 +1423,30 @@ function AgentWork({
     <section className="task-agent-work" aria-label="Agent work">
       <AgentActions session={session} done={done} busy={busy} act={act} />
       <div className="task-agent-output" role="status" aria-live="polite">
-        {latest &&
-          (latest.role === "agent" ? (
-            <div key={latest.id} className="task-agent-message role-agent">
-              <Markdown
-                source={latest.text}
-                className="task-preview"
-                label="Agent message"
-                empty=""
-              />
-            </div>
-          ) : (
-            <p
-              key={latest.id}
-              className={`task-agent-message role-${latest.role}`}
-            >
-              {latest.text}
-            </p>
-          ))}
-        {working && (
+        {lastAgent && (
+          <div className="task-agent-message role-agent">
+            <Markdown
+              source={lastAgent.text}
+              className="task-preview"
+              label="Agent message"
+              empty=""
+            />
+          </div>
+        )}
+        {working ? (
           <p className="task-agent-message role-working">
             {session.activity
               ? `${session.activity}…`
-              : "The agent is working…"}
+              : after?.role === "step"
+                ? `${after.text}…`
+                : "The agent is working…"}
           </p>
+        ) : (
+          after && (
+            <p className={`task-agent-message role-${after.role}`}>
+              {after.text}
+            </p>
+          )
         )}
         {session.approvals
           .filter((approval) => approval.decision === "pending")
@@ -1481,19 +1508,21 @@ function AgentWork({
           void send();
         }}
       >
-        <textarea
-          aria-label="Message to the agent"
-          disabled={!canSend}
-          placeholder={
-            canSend
-              ? "Ask for a correction or another change"
-              : activeStates.includes(session.state)
-                ? "The agent is working; you can write when its turn ends"
-                : "This session has ended"
-          }
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-        />
+        <div className="task-agent-input">
+          <textarea
+            aria-label="Message to the agent"
+            disabled={!canSend}
+            placeholder={
+              canSend
+                ? "Ask for a correction or another change"
+                : activeStates.includes(session.state)
+                  ? "The agent is working; you can write when its turn ends"
+                  : "This session has ended"
+            }
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+          />
+        </div>
         <button className="primary" disabled={!canSend || busy || !text.trim()}>
           Send
         </button>

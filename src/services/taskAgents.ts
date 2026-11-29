@@ -74,6 +74,8 @@ export interface AgentSession {
     answer: string | null;
     createdAt: string;
     answeredAt: string | null;
+    /** The choices the agent offered; another answer may still be written. */
+    options?: string[];
   }>;
   resultSummary: string | null;
   publishError: string | null;

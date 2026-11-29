@@ -1053,6 +1053,30 @@ fn read_claude(
                             .to_owned();
                         complete_turn(&app, &task_id, ok, summary);
                     }
+                    Some("control_request")
+                        if value.pointer("/request/tool_name").and_then(Value::as_str)
+                            == Some("AskUserQuestion") =>
+                    {
+                        // Claude asks the user: each question is answered in the task's
+                        // details, and the answers return as the tool's input.
+                        let input = value
+                            .pointer("/request/input")
+                            .cloned()
+                            .unwrap_or(Value::Null);
+                        let request_id = value.get("request_id").cloned();
+                        let _ = update(&app, &task_id, |session| {
+                            for (text, options) in claude_questions(&input) {
+                                session.request_choice(
+                                    text.clone(),
+                                    Some(text),
+                                    request_id.clone(),
+                                    options,
+                                    Some(input.clone()),
+                                )?;
+                            }
+                            Ok(())
+                        });
+                    }
                     Some("control_request") => {
                         let description = value
                             .pointer("/request/tool_name")
@@ -1099,6 +1123,46 @@ fn read_claude(
         }
         drop(running);
     });
+}
+
+/// The questions of Claude's AskUserQuestion input: each text and its options' labels.
+fn claude_questions(input: &Value) -> Vec<(String, Vec<String>)> {
+    input
+        .get("questions")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|question| {
+            let text = question.get("question").and_then(Value::as_str)?.trim();
+            let options = question
+                .get("options")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|option| option.get("label").and_then(Value::as_str))
+                .map(str::to_owned)
+                .collect();
+            (!text.is_empty()).then(|| (text.to_owned(), options))
+        })
+        .collect()
+}
+
+/// Claude's AskUserQuestion answered: its input with `answers` (question text → answer).
+fn claude_answers(input: &Value, questions: &[crate::task_agents::Question]) -> Value {
+    let answers: serde_json::Map<String, Value> = questions
+        .iter()
+        .filter_map(|question| {
+            Some((
+                question.question_id.clone()?,
+                Value::String(question.answer.clone()?),
+            ))
+        })
+        .collect();
+    let mut updated = input.clone();
+    if let Some(object) = updated.as_object_mut() {
+        object.insert("answers".into(), Value::Object(answers));
+    }
+    updated
 }
 
 fn event_value<'a>(value: &'a Value, name: &str) -> Option<&'a Value> {
@@ -1888,6 +1952,34 @@ pub fn task_agent_answer_input(
                 }),
             )?;
         }
+        Provider::Claude if question.provider_input.is_some() => {
+            // AskUserQuestion: its answers return together once each question has one.
+            let request_id = question.provider_request_id.clone();
+            let session = update(&app, &task_id, |session| {
+                session.add_message(MessageRole::User, answer.into())?;
+                session.answer_input(&question_id, answer.into())
+            })?;
+            let asked: Vec<_> = session
+                .questions
+                .iter()
+                .filter(|question| question.provider_request_id == request_id)
+                .cloned()
+                .collect();
+            if asked.iter().all(|question| question.answer.is_some()) {
+                let input = asked
+                    .first()
+                    .and_then(|question| question.provider_input.clone())
+                    .unwrap_or(Value::Null);
+                send(
+                    stdio(&running)?,
+                    &json!({"type":"control_response","response":{
+                        "subtype":"success","request_id":request_id,
+                        "response":{"behavior":"allow","updatedInput":claude_answers(&input, &asked)}
+                    }}),
+                )?;
+            }
+            return Ok(session);
+        }
         Provider::Claude => send(stdio(&running)?, &claude_message(answer))?,
         Provider::Opencode => running
             .opencode
@@ -1907,6 +1999,64 @@ pub fn task_agent_answer_input(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn claude_questions_are_asked_one_by_one_and_answered_together() {
+        let input = json!({"questions":[
+            {"question":"Which database?","header":"DB","multiSelect":false,
+             "options":[{"label":"SQLite","description":""},{"label":"Postgres","description":""}]},
+            {"question":"Add tests?","header":"Tests","multiSelect":false,"options":[]}
+        ]});
+        let asked = claude_questions(&input);
+        assert_eq!(
+            asked,
+            [
+                (
+                    "Which database?".to_owned(),
+                    vec!["SQLite".to_owned(), "Postgres".to_owned()]
+                ),
+                ("Add tests?".to_owned(), vec![])
+            ]
+        );
+        let task = uuid::Uuid::new_v4().to_string();
+        let mut session = Session::new(
+            task,
+            Provider::Claude,
+            Workspace::Local(crate::task_agents::LocalWorkspace {
+                repository: "C:/repo".into(),
+                worktree: "C:/wt".into(),
+                base_ref: "main".into(),
+                branch: "task/one".into(),
+            }),
+            "Do it".into(),
+        );
+        session.transition(AgentState::Running).unwrap();
+        let ids: Vec<String> = asked
+            .into_iter()
+            .map(|(text, options)| {
+                session
+                    .request_choice(
+                        text.clone(),
+                        Some(text),
+                        Some(json!("r1")),
+                        options,
+                        Some(input.clone()),
+                    )
+                    .unwrap()
+            })
+            .collect();
+        session.answer_input(&ids[0], "Postgres".into()).unwrap();
+        // One answer of two: Claude still waits.
+        assert_eq!(session.state, AgentState::NeedsInput);
+        session.answer_input(&ids[1], "Yes".into()).unwrap();
+        assert_eq!(session.state, AgentState::Running);
+        let updated = claude_answers(&input, &session.questions);
+        assert_eq!(
+            updated["answers"],
+            json!({"Which database?":"Postgres","Add tests?":"Yes"})
+        );
+        assert_eq!(updated["questions"], input["questions"]);
+    }
 
     #[test]
     fn model_and_effort_are_names_and_empty_keeps_the_provider_default() {
