@@ -282,6 +282,10 @@ button:where(:not(.excalidraw *)):focus-visible {
   /* The tab is one surface: the label and the close button share its background. */
   background: transparent;
 }
+/* A tab without a close button (a Text Editor's page) keeps its label centred. */
+.tabs button[role="tab"]:last-child {
+  padding-right: calc(12px * var(--ide-zoom));
+}
 /* A tab named in place (Rename). */
 .tabs .tab .inline-name {
   width: calc(160px * var(--ide-zoom));

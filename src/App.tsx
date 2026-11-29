@@ -632,6 +632,15 @@ export default function App() {
       shortcut: keyLabel("open"),
       run: () => void (bound ? openBound(bound.module) : open()),
     },
+    ...(focused && textPanel(focused.id)
+      ? [
+          {
+            id: "open.folder",
+            label: "Open Folder…",
+            run: () => openFolderIn(focused.id),
+          },
+        ]
+      : []),
     {
       id: "save",
       label: "Save",
@@ -1324,19 +1333,15 @@ export default function App() {
         action: () => void openIn(panelId),
       },
       ...(textPanel(panelId)
-        ? [
-            {
-              label: "Open Folder…",
-              action: () =>
-                void browseFolder("Open Folder")
-                  .then((folder) =>
-                    folder ? openPanelFolder(panelId, folder) : false,
-                  )
-                  .catch(report),
-            },
-          ]
+        ? [{ label: "Open Folder…", action: () => openFolderIn(panelId) }]
         : []),
     ];
+  }
+  /** A folder browsed to in the palette, shown at the left of a Text Editor panel. */
+  function openFolderIn(panelId: string) {
+    void browseFolder("Open Folder")
+      .then((folder) => (folder ? openPanelFolder(panelId, folder) : false))
+      .catch(report);
   }
   /**
    * Files from the File Manager open as Text Editor tabs: in the panel they were dropped on,
