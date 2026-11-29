@@ -1781,11 +1781,9 @@ button.danger:hover {
   flex-wrap: wrap;
   gap: 8px 12px;
 }
-/* A field's name above it, as the selects' labels: Title, Agent and Description. */
+/* A field's name above it, as the Agent form's labels: Title and Description. */
 .task-field-name {
   margin-bottom: -6px;
-  color: var(--muted);
-  font-size: calc(11px * var(--ide-zoom));
 }
 .task-description > .task-field-name {
   margin-bottom: 0;
@@ -1793,9 +1791,7 @@ button.danger:hover {
 .task-fields label {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  color: var(--muted);
-  font-size: calc(11px * var(--ide-zoom));
+  gap: 4px;
 }
 .task-fields select {
   min-width: 110px;
