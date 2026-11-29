@@ -297,6 +297,8 @@ pub fn run() {
             task_agent_processes::task_agents_stop_all,
             task_agent_processes::task_agent_follow_up,
             task_agent_processes::task_agent_stop,
+            task_agent_processes::task_agent_continue_in_terminal,
+            task_agent_processes::task_agent_commit_changes,
             task_agent_processes::task_agent_complete,
             task_agent_processes::task_agent_retry_publish,
             task_agent_processes::task_agent_resolve_approval,

@@ -60,7 +60,7 @@ import {
   textEditor,
   type FileModule,
 } from "./plugins/registry";
-import { createSession } from "./terminal-core/sessions";
+import { createSession, taskTerminal } from "./terminal-core/sessions";
 import {
   setModuleFiles,
   setPicker,
@@ -1439,8 +1439,16 @@ export default function App() {
    * A terminal in `directory` (the File Manager's Open in Terminal): a tab of the last
    * focused Terminal panel (or any), else a new panel beside.
    */
-  function openTerminal(directory: string) {
-    const id = createSession(directory);
+  /** A Tasks agent session continued in a terminal: its open tab is shown again. */
+  function openTaskTerminal(task: string) {
+    const open = taskTerminal(task);
+    const panel = open && panelWith(open);
+    if (open && panel)
+      return dispatch({ type: "activate", panelId: panel.id, tabId: open });
+    openTerminal(null, task);
+  }
+  function openTerminal(directory: string | null, task: string | null = null) {
+    const id = createSession(directory, null, null, null, null, task);
     const target =
       (lastTerminal.current &&
         terminalPanel(lastTerminal.current) &&
@@ -2848,7 +2856,7 @@ export default function App() {
       openFolder: openTextFolder,
       accepts: textPanel,
     });
-    setTerminalOpener(openTerminal);
+    setTerminalOpener({ open: openTerminal, task: openTaskTerminal });
     // A Markdown preview's link: beside code as code (pictures as file tabs), else as text.
     setMarkdownLinkOpener((from, path) => {
       const panel = panelWith(from);

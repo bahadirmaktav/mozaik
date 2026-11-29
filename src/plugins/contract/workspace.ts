@@ -35,7 +35,7 @@ export type Picker = (
 
 interface Handlers {
   text: TextOpener | null;
-  terminal: ((directory: string) => void) | null;
+  terminal: TerminalOpener | null;
   files: ModuleFiles[];
   pick: Picker | null;
 }
@@ -49,9 +49,13 @@ const handlers: Handlers = {
 export function setTextOpener(opener: TextOpener | null) {
   handlers.text = opener;
 }
-export function setTerminalOpener(
-  opener: ((directory: string) => void) | null,
-) {
+/** Opens a terminal in a folder, or the one resuming a Tasks agent session (shown again
+ * when it is open). */
+export interface TerminalOpener {
+  open(directory: string): void;
+  task(taskId: string): void;
+}
+export function setTerminalOpener(opener: TerminalOpener | null) {
   handlers.terminal = opener;
 }
 export function setModuleFiles(files: ModuleFiles[]) {
@@ -84,7 +88,13 @@ export const terminals = {
   /** Returns false when no workspace takes terminals (nothing is opened). */
   open(directory: string) {
     if (!handlers.terminal) return false;
-    handlers.terminal(directory);
+    handlers.terminal.open(directory);
+    return true;
+  },
+  /** The terminal of a task whose agent session continues there; false without one. */
+  openTask(taskId: string) {
+    if (!handlers.terminal) return false;
+    handlers.terminal.task(taskId);
     return true;
   },
 };

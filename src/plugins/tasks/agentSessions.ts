@@ -18,6 +18,7 @@ const labels: Record<AgentState, string> = {
   failed: "Failed",
   cancelled: "Cancelled",
   interrupted: "Interrupted",
+  in_terminal: "In Terminal",
 };
 
 let sessions = new Map<string, AgentSession>();

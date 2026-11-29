@@ -21,6 +21,8 @@ export interface TerminalSession {
   request: string | null;
   /** The coding agent the shell starts with. */
   agent: AgentName | null;
+  /** A Tasks agent session this terminal resumes; Rust finds its folder and command. */
+  task: string | null;
   /**
    * No process: the owner writes text into it (a debugged program's output). It takes no
    * input.
@@ -62,6 +64,9 @@ export function subscribe(fn: () => void) {
   };
 }
 export const hasSession = (id: string) => sessions.has(id);
+/** The terminal that resumes a Tasks agent session, if one is open. */
+export const taskTerminal = (task: string) =>
+  [...sessions.values()].find((session) => session.task === task)?.id ?? null;
 export function getSession(id: string) {
   const session = sessions.get(id);
   if (!session) throw new Error("Terminal was closed");
@@ -73,6 +78,7 @@ export function createSession(
   request: string | null = null,
   output: string | null = null,
   agent: AgentName | null = null,
+  task: string | null = null,
 ) {
   const id = crypto.randomUUID();
   sessions.set(id, {
@@ -86,6 +92,7 @@ export function createSession(
     run,
     request,
     agent,
+    task,
     output: output !== null,
   });
   emit();

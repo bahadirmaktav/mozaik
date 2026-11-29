@@ -39,6 +39,8 @@ pub enum AgentState {
     Failed,
     Cancelled,
     Interrupted,
+    /// The user continues the session in a terminal; Mozaik commits when it closes.
+    InTerminal,
 }
 
 impl AgentState {
@@ -54,7 +56,8 @@ impl AgentState {
                 )
                 | (NeedsInput, Running | Cancelled | Interrupted)
                 | (NeedsApproval, Running | Cancelled | Interrupted)
-                | (Review, Running | PublishFailed | Cancelled)
+                | (Review, Running | PublishFailed | Cancelled | InTerminal)
+                | (InTerminal, Review | PublishFailed | Cancelled)
                 | (PublishFailed, Review | Running | Cancelled)
                 | (Interrupted, Running | Cancelled)
         ) || self == next
@@ -165,6 +168,33 @@ pub struct Session {
     pub updated_at: String,
 }
 
+/// What a terminal needs to continue a session in the provider's own interface: the
+/// program, its fixed arguments with the stored conversation id, and the task's folder.
+/// Rust builds it from the saved session only; the id is checked to be a plain token.
+pub fn resume_command(session: &Session) -> Result<(String, String), String> {
+    let id = session
+        .provider_session_id
+        .as_deref()
+        .ok_or("This session has no conversation to continue")?;
+    if id.is_empty()
+        || id.len() > 128
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err("The stored conversation id is not valid".into());
+    }
+    let line = match session.provider {
+        Provider::Claude => format!("claude --resume {id} --permission-mode auto"),
+        Provider::Codex => format!("codex resume {id}"),
+        Provider::Opencode => format!("opencode --session {id}"),
+    };
+    let folder = match &session.workspace {
+        Workspace::Local(workspace) => workspace.worktree.clone(),
+        Workspace::Remote(workspace) => workspace.cache_path.clone(),
+    };
+    Ok((line, folder))
+}
 impl Session {
     pub fn new(task_id: String, provider: Provider, workspace: Workspace, prompt: String) -> Self {
         let now = crate::tasks::now();
@@ -743,6 +773,34 @@ refs/remotes/origin
         session.transition(AgentState::Review).unwrap();
         assert_eq!(session.provider, Provider::Codex);
         assert!(session.transition(AgentState::Starting).is_err());
+    }
+
+    #[test]
+    fn a_reviewed_session_continues_in_a_terminal_with_its_own_conversation() {
+        let task = uuid::Uuid::new_v4().to_string();
+        let mut session = Session::new(task, Provider::Claude, local(), "Do it".into());
+        assert!(resume_command(&session).is_err());
+        session.provider_session_id = Some("0f6c-1a_b".into());
+        assert_eq!(
+            resume_command(&session).unwrap(),
+            (
+                "claude --resume 0f6c-1a_b --permission-mode auto".to_owned(),
+                "C:/data/task".to_owned()
+            )
+        );
+        session.provider = Provider::Codex;
+        assert_eq!(
+            resume_command(&session).unwrap().0,
+            "codex resume 0f6c-1a_b"
+        );
+        // Only a plain token reaches a shell's command line.
+        session.provider_session_id = Some("x; rm -rf ~".into());
+        assert!(resume_command(&session).is_err());
+        session.transition(AgentState::Running).unwrap();
+        assert!(session.transition(AgentState::InTerminal).is_err());
+        session.transition(AgentState::Review).unwrap();
+        session.transition(AgentState::InTerminal).unwrap();
+        session.transition(AgentState::Review).unwrap();
     }
 
     #[test]

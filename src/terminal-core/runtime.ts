@@ -239,6 +239,7 @@ export async function start(id: string, shell: string | null = null) {
       directory: getSession(id).directory,
       run: getSession(id).run,
       agent: getSession(id).agent,
+      task: getSession(id).task,
       cols: runtime.term.cols,
       rows: runtime.term.rows,
       events,
