@@ -774,6 +774,82 @@ fn complete_turn(app: &tauri::AppHandle, task_id: &str, ok: bool, summary: Strin
     }
 }
 
+/// A step's line, cut to a readable length.
+fn step_text(text: String) -> String {
+    let text = text.trim().replace(['\r', '\n'], " ");
+    if text.chars().count() > 300 {
+        format!("{}…", text.chars().take(299).collect::<String>())
+    } else {
+        text
+    }
+}
+
+/// A finished Codex item as a step: commands, file changes, tools and searches.
+fn codex_step(item: &Value) -> Option<String> {
+    let text = |key: &str| item.get(key).and_then(Value::as_str).unwrap_or_default();
+    let line = match text("type") {
+        "commandExecution" => match item.get("exitCode").and_then(Value::as_i64) {
+            Some(code) if code != 0 => format!("Ran {} (exit {code})", text("command")),
+            _ => format!("Ran {}", text("command")),
+        },
+        "fileChange" => {
+            let paths: Vec<&str> = item
+                .get("changes")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|change| change.get("path").and_then(Value::as_str))
+                .collect();
+            if paths.is_empty() {
+                return None;
+            }
+            format!("Changed {}", paths.join(", "))
+        }
+        "mcpToolCall" => format!("Used {}.{}", text("server"), text("tool")),
+        "dynamicToolCall" => format!("Used {}", text("tool")),
+        "webSearch" => format!("Searched the web: {}", text("query")),
+        _ => return None,
+    };
+    Some(step_text(line))
+}
+
+/// What a started Codex item is doing while it runs (a long command, for example).
+fn codex_activity(item: &Value) -> Option<String> {
+    let text = |key: &str| item.get(key).and_then(Value::as_str).unwrap_or_default();
+    match text("type") {
+        "commandExecution" => Some(step_text(format!("Running {}", text("command")))),
+        "fileChange" => Some("Editing files".into()),
+        "mcpToolCall" => Some(step_text(format!(
+            "Using {}.{}",
+            text("server"),
+            text("tool")
+        ))),
+        "webSearch" => Some("Searching the web".into()),
+        "reasoning" => Some("Thinking".into()),
+        _ => None,
+    }
+}
+
+/// A Claude tool call as a step: the command, the file or the pattern it works on.
+fn claude_step(name: &str, input: &Value) -> String {
+    let field = |key: &str| input.get(key).and_then(Value::as_str);
+    let detail = match name {
+        "Bash" => field("command"),
+        "Edit" | "Write" | "MultiEdit" | "Read" | "NotebookEdit" => {
+            field("file_path").or(field("notebook_path"))
+        }
+        "Grep" | "Glob" => field("pattern"),
+        "WebFetch" => field("url"),
+        "WebSearch" => field("query"),
+        "Task" | "Agent" => field("description"),
+        _ => None,
+    };
+    step_text(match detail {
+        Some(detail) => format!("{name}: {detail}"),
+        None => name.to_owned(),
+    })
+}
+
 fn read_codex(
     app: tauri::AppHandle,
     task_id: String,
@@ -795,10 +871,30 @@ fn read_codex(
                             answer.push_str(delta);
                         }
                     }
+                    Some("item/started") => {
+                        if let Some(activity) =
+                            value.pointer("/params/item").and_then(codex_activity)
+                        {
+                            let _ = update(&app, &task_id, |session| {
+                                session.activity = Some(activity);
+                                Ok(())
+                            });
+                        }
+                    }
                     Some("item/completed")
                         if value.pointer("/params/item/type").and_then(Value::as_str)
-                            == Some("agentMessage") =>
+                            != Some("agentMessage") =>
                     {
+                        let step = value.pointer("/params/item").and_then(codex_step);
+                        let _ = update(&app, &task_id, |session| {
+                            session.activity = None;
+                            match step {
+                                Some(step) => session.add_message(MessageRole::Step, step),
+                                None => Ok(()),
+                            }
+                        });
+                    }
+                    Some("item/completed") => {
                         answer.clear();
                         let text = value
                             .pointer("/params/item/text")
@@ -906,6 +1002,21 @@ fn read_claude(
             if let Ok(value) = serde_json::from_str::<Value>(&line) {
                 match value.get("type").and_then(Value::as_str) {
                     Some("assistant") => {
+                        let steps: Vec<String> = value
+                            .pointer("/message/content")
+                            .and_then(Value::as_array)
+                            .into_iter()
+                            .flatten()
+                            .filter(|item| {
+                                item.get("type").and_then(Value::as_str) == Some("tool_use")
+                            })
+                            .map(|item| {
+                                claude_step(
+                                    item.get("name").and_then(Value::as_str).unwrap_or("Tool"),
+                                    item.get("input").unwrap_or(&Value::Null),
+                                )
+                            })
+                            .collect();
                         let text = value
                             .pointer("/message/content")
                             .and_then(Value::as_array)
@@ -915,9 +1026,17 @@ fn read_claude(
                             .filter_map(|item| item.get("text").and_then(Value::as_str))
                             .collect::<Vec<_>>()
                             .join("\n");
-                        if !text.is_empty() {
+                        if !text.is_empty() || !steps.is_empty() {
                             let _ = update(&app, &task_id, |session| {
-                                session.add_message(MessageRole::Agent, text)
+                                if !text.is_empty() {
+                                    session.add_message(MessageRole::Agent, text)?;
+                                }
+                                // The last call is what Claude does now; it ends with the turn.
+                                session.activity = steps.last().cloned();
+                                for step in steps {
+                                    session.add_message(MessageRole::Step, step)?;
+                                }
+                                Ok(())
                             });
                         }
                     }
@@ -1806,6 +1925,27 @@ mod tests {
         }
         assert!(agent_options(Provider::Claude, None, Some("--max".into())).is_err());
         assert!(agent_options(Provider::Opencode, None, Some("high".into())).is_err());
+    }
+
+    #[test]
+    fn agent_actions_become_short_steps() {
+        let command = json!({"type":"commandExecution","command":"npm test","exitCode":1});
+        assert_eq!(codex_step(&command).unwrap(), "Ran npm test (exit 1)");
+        let edit = json!({"type":"fileChange","changes":[{"path":"src/a.ts"},{"path":"b.md"}]});
+        assert_eq!(codex_step(&edit).unwrap(), "Changed src/a.ts, b.md");
+        assert!(codex_step(&json!({"type":"reasoning"})).is_none());
+        assert_eq!(
+            codex_activity(&json!({"type":"commandExecution","command":"cargo build"})).unwrap(),
+            "Running cargo build"
+        );
+        assert_eq!(
+            claude_step("Edit", &json!({"file_path":"src/main.rs"})),
+            "Edit: src/main.rs"
+        );
+        assert_eq!(claude_step("TodoWrite", &json!({})), "TodoWrite");
+        let long = claude_step("Bash", &json!({"command": "x".repeat(400)}));
+        assert_eq!(long.chars().count(), 300);
+        assert!(!step_text("a\nb".into()).contains('\n'));
     }
 
     #[test]

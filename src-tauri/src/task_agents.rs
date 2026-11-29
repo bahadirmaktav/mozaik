@@ -98,6 +98,8 @@ pub enum MessageRole {
     User,
     Agent,
     System,
+    /// One action the agent took (a command, an edit), shown as the work goes on.
+    Step,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -161,6 +163,9 @@ pub struct Session {
     pub publish_error: Option<String>,
     #[serde(default)]
     pub cleanup_required: bool,
+    /// What the agent is doing right now (a command that runs); cleared when its turn ends.
+    #[serde(default)]
+    pub activity: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -178,6 +183,7 @@ impl Session {
             provider,
             work_mode,
             provider_session_id: None,
+            activity: None,
             state: AgentState::Starting,
             workspace,
             messages: vec![Message {
@@ -202,6 +208,9 @@ impl Session {
                 "The agent cannot move from {:?} to {:?}",
                 self.state, next
             ));
+        }
+        if next != AgentState::Running {
+            self.activity = None;
         }
         self.state = next;
         self.updated_at = crate::tasks::now();

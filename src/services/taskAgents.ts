@@ -40,7 +40,8 @@ export type AgentWorkspace =
 
 export interface AgentMessage {
   id: string;
-  role: "user" | "agent" | "system";
+  /** `step`: one action the agent took (a command, an edit). */
+  role: "user" | "agent" | "system" | "step";
   text: string;
   createdAt: string;
 }
@@ -77,6 +78,8 @@ export interface AgentSession {
   resultSummary: string | null;
   publishError: string | null;
   cleanupRequired?: boolean;
+  /** What the agent is doing right now, while it runs. */
+  activity?: string | null;
   createdAt: string;
   updatedAt: string;
 }
