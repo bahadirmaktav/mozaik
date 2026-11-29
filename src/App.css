@@ -1431,13 +1431,9 @@ button.danger:hover {
   color: inherit;
   resize: vertical;
 }
+/* The repository field opens the palette's pick list when pressed. */
 .task-path-picker {
-  display: flex;
-  gap: 6px;
-}
-.task-path-picker input {
-  flex: 1;
-  min-width: 0;
+  cursor: pointer;
 }
 .task-start-form .task-start-check {
   display: flex;

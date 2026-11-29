@@ -634,8 +634,11 @@ test("a local task's repository is typed or browsed to in the palette", async ({
     .getByRole("button")
     .click();
   const form = page.getByRole("region", { name: "Start work" });
-  await form.getByRole("button", { name: "Browse…" }).click();
-  // No system dialog: the palette's folder browser, as Add to Workspace: IDE uses.
+  const field = form.getByRole("textbox", { name: /^Repository/ });
+  await expect(form.getByRole("button", { name: /Browse/ })).toHaveCount(0);
+  // With nothing opened before, the field goes straight to the palette's folder browser
+  // (no system dialog), as Add to Workspace: IDE's Browse… does.
+  await field.click();
   const browser = page.getByRole("dialog", { name: "Choose Repository" });
   const path = browser.getByRole("combobox");
   await path.fill("/work/");
@@ -645,10 +648,29 @@ test("a local task's repository is typed or browsed to in the palette", async ({
   await expect(path).toHaveValue("/work/api/");
   await page.keyboard.press("Enter");
   await expect(browser).toHaveCount(0);
-  await expect(form.getByRole("textbox", { name: /^Repository/ })).toHaveValue(
-    "/work/api",
-  );
+  await expect(field).toHaveValue("/work/api");
   await expect(form.getByLabel("Base ref")).toHaveValue("develop");
+
+  // The IDE's recent folders follow Browse…, and one is picked at once.
+  await page.evaluate(async () => {
+    const path = "/src/services/ide.ts";
+    const loaded =
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find((url) => new URL(url).pathname === path) ?? path;
+    const { ideBackend } = await import(loaded);
+    ideBackend.recents = async () => ["/work/web", "/work/api"];
+  });
+  await field.click();
+  const options = page.getByRole("listbox").getByRole("option");
+  await expect(options).toHaveCount(3);
+  await expect(options.nth(0)).toContainText("Browse…");
+  await expect(options.nth(1)).toContainText("/work/web");
+  await expect(options.nth(2)).toContainText("/work/api");
+  await options.nth(1).click();
+  await expect(field).toHaveValue("/work/web");
+  await expect(form.getByLabel("Base ref")).toHaveValue("main");
 });
 
 /** Fake GitLab, JIRA and agent adapters: GitLab connected with a group, JIRA not connected. */

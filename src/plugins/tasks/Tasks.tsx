@@ -42,8 +42,11 @@ import {
   agentStateLabel,
   useAgentSession,
   useAgentSessions,
+  usedRepositories,
 } from "./agentSessions";
-import { browseFolder } from "../contract/workspace";
+import { browseFolder, pick } from "../contract/workspace";
+import { ideBackend } from "../../services/ide";
+import { baseName } from "../../lib/paths";
 import { windowBackend } from "../../services/windows";
 import {
   taskAgentsBackend,
@@ -1726,13 +1729,37 @@ function StartWorkForm({ task }: { task: Task }) {
       setBusy(false);
     }
   }
-  /** The repository is typed or browsed to in the palette, as an IDE project is. */
-  function chooseRepository() {
-    void browseFolder("Choose Repository").then((path) => {
-      if (!path) return;
-      setError(null);
-      setRepository(path);
-    });
+  /**
+   * The repository is picked in the palette, as an IDE project is: Browse… types or browses
+   * to a folder; then the tasks' repositories (used last first) and the IDE's recent folders.
+   */
+  async function chooseRepository() {
+    const BROWSE = "<browse>"; // never a folder: those are absolute paths
+    const ide = await ideBackend.recents().catch(() => [] as string[]);
+    const recents = [...new Set([...usedRepositories(), ...ide])];
+    const choice = recents.length
+      ? await pick(
+          "Choose Repository",
+          [
+            {
+              id: BROWSE,
+              label: "Browse…",
+              detail: "type or browse to a folder",
+            },
+            ...recents.map((path) => ({
+              id: path,
+              label: baseName(path),
+              detail: path,
+            })),
+          ],
+          repository ? { selected: repository } : undefined,
+        )
+      : BROWSE;
+    const path =
+      choice === BROWSE ? await browseFolder("Choose Repository") : choice;
+    if (!path) return;
+    setError(null);
+    setRepository(path);
   }
   const defaultModel = models?.find((item) => item.isDefault);
   const defaultEffort = model ? undefined : effortModel?.defaultEffort;
@@ -1818,17 +1845,18 @@ function StartWorkForm({ task }: { task: Task }) {
         <>
           <label>
             <span>Repository</span>
-            <span className="task-path-picker">
-              <input
-                readOnly
-                value={repository}
-                placeholder="Browse to a Git repository"
-                onClick={chooseRepository}
-              />
-              <button type="button" onClick={chooseRepository}>
-                Browse…
-              </button>
-            </span>
+            <input
+              readOnly
+              className="task-path-picker"
+              value={repository}
+              placeholder="Choose a Git repository"
+              onClick={() => void chooseRepository()}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" && event.key !== " ") return;
+                event.preventDefault();
+                void chooseRepository();
+              }}
+            />
           </label>
           <label>
             <span>Base ref</span>

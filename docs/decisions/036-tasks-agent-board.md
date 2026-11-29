@@ -99,7 +99,9 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
 
 ## Local repository
 
-- The user picks a Git clone, typed or browsed to in the palette's folder browser (the one
+- The user picks a Git clone in the palette, as Add to Workspace: IDE picks a project: Browse…,
+  then the tasks' repositories (used last first) and the IDE's recent folders. Browse… is the
+  palette's folder browser (the one
   Add to Workspace: IDE uses, from the new terminals' start folder; the workspace contract's
   `browseFolder`, not the system's folder dialog), then a base ref from its local and
   remote-tracking branches

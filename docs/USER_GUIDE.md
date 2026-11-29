@@ -142,7 +142,7 @@ details in a panel that slides in from the right beside the board (close it with
 **Escape** or by clicking the card again; another card replaces it): its title, list, status, priority (Medium by default)
 and Markdown description, with explicit Edit and Preview at the bottom right of its box. The details have two folding groups, as Workspace Settings has sections: **Task** (title, list, status, priority, description) and **Agent**, which starts work in the same
 panel to hand the task to a coding agent (it is given the task's title and description): pick the agent and, beside it, its model and effort
-(Default keeps the agent's own). A local repository is typed or browsed to in the palette (**Browse…**, from the new terminals' start folder, as Add to Workspace: IDE's Browse… does) and offers its branches as the base ref; a
+(Default keeps the agent's own). Pressing the **Repository** field picks a local repository in the palette, as Add to Workspace: IDE picks a project: **Browse…** types or browses to a folder from the new terminals' start folder, then come the repositories of earlier tasks and the IDE's recent folders. The repository offers its branches as the base ref; a
 remote one offers the projects of the GitLab group set in Workspace Settings → Tasks and their
 branches. A local task works in its own Git worktree of that repository, on the task's branch:
 each successful turn is committed there (never pushed), so the main checkout sees the branch at

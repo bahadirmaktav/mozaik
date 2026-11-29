@@ -93,4 +93,11 @@ export function useAgentSessions() {
   return [...sessions.values()];
 }
 export const agentSessionFor = (taskId: string) => sessions.get(taskId) ?? null;
+/** The local repositories of the tasks' sessions, the one used last first. */
+export const usedRepositories = () =>
+  [...sessions.values()]
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .flatMap((s) =>
+      s.workspace.mode === "local" ? [s.workspace.workspace.repository] : [],
+    );
 export const agentStateLabel = (state: AgentState) => labels[state];
