@@ -568,6 +568,17 @@ test("Start work can switch modes without task side effects", async ({
   await expect(form).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await form.getByLabel("Workspace").selectOption("remote");
+  // Task and Agent fold as Workspace Settings sections do.
+  const agentGroup = page.getByRole("button", { name: "Agent", exact: true });
+  await expect(agentGroup).toHaveAttribute("aria-expanded", "true");
+  await agentGroup.click();
+  await expect(form).toHaveCount(0);
+  await page.getByRole("button", { name: "Task", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Task title" })).toHaveCount(
+    0,
+  );
+  await agentGroup.click();
+  await expect(form).toBeVisible();
   expect(await fake(page)).toEqual(before);
 });
 

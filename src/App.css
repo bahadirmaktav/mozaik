@@ -1744,7 +1744,7 @@ button.danger:hover {
   flex-direction: column;
   gap: 10px;
 }
-.task-group:first-child {
+.task-group.open:first-child {
   flex: 1;
   min-height: min-content;
 }
@@ -1753,11 +1753,20 @@ button.danger:hover {
 }
 .task-group-title {
   margin: 0;
-  padding: 4px 0;
-  border-bottom: 1px solid var(--border);
-  color: var(--text);
   font-size: inherit;
+}
+.task-group-title > button {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
   font-weight: 600;
+  text-align: left;
 }
 .task-title-input {
   width: 100%;
