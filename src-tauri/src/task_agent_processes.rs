@@ -497,10 +497,13 @@ fn sandbox_path() -> Option<std::ffi::OsString> {
 
 fn without_app_aliases(paths: impl Iterator<Item = std::path::PathBuf>) -> Vec<std::path::PathBuf> {
     paths
+        // Split on both separators, not `components()`, so the rule (and its test) reads a
+        // Windows path the same way on every host.
         .filter(|path| {
             !path
-                .components()
-                .any(|part| part.as_os_str().eq_ignore_ascii_case("WindowsApps"))
+                .to_string_lossy()
+                .split(['\\', '/'])
+                .any(|part| part.eq_ignore_ascii_case("WindowsApps"))
         })
         .collect()
 }
