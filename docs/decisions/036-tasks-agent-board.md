@@ -32,10 +32,16 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
 - Providers are driven by their structured protocols, never by reading a terminal
   (`task_agent_processes.rs`): `codex app-server --stdio` (JSON-RPC `thread/start`,
   `turn/start`, approvals and `requestUserInput`), `claude -p --input-format stream-json
---output-format stream-json --permission-mode manual --permission-prompts host` with its own
+--output-format stream-json --permission-mode auto --permission-prompts host` with its own
   `--session-id`, and `opencode serve` on a free loopback port with a random password
   (`/api/session`, `/api/event`, permission replies). The installed CLIs' own logins are used;
   Mozaik keeps no provider key. Different tasks run in parallel, each in its own folder.
+- Agents run in their auto modes, so they ask rarely: Codex in its `workspace-write` sandbox
+  with `approvalsReviewer: "auto_review"` (its own reviewer decides what would leave the
+  sandbox), Claude with `--permission-mode auto` (its classifier allows or blocks each action)
+  and OpenCode with `edit`, `bash` and `webfetch` allowed in `OPENCODE_CONFIG_CONTENT` (no
+  sandbox: the task folder is a worktree or a cache clone). What they still ask appears in the
+  session view.
 - **Start work** folds open in the task's detail panel (no dialog) and asks for the workspace
   mode, provider, model and effort; the prompt is the task's title and description, with no
   separate field. Model and Effort sit beside Agent; Default keeps

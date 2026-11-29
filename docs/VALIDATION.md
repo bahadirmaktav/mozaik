@@ -766,7 +766,7 @@ Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent s
 2. Start work → Cancel at each step: no worktree, clone, branch, process or request appears.
 3. Local: with uncommitted changes in the chosen clone, start a Codex, a Claude and an OpenCode
    task in parallel. Each runs in its own `task-agents/worktrees/<id>`; the main checkout,
-   its branch and its changes are unchanged. Approve and deny a request, answer a question,
+   its branch and its changes are unchanged. Ordinary edits and commands run without asking (auto modes); approve and deny a request when one comes, answer a question,
    Open Session and send a message after Review. In Review, Open in IDE opens the project folder (merge the task
    branch there) and Open Worktree the worktree, each in a new IDE window. Each turn with changes
    adds one commit to the task branch (visible with `git log <branch>` in the main checkout), a
