@@ -1776,7 +1776,7 @@ All in [033](decisions/033-rust.md).
 ## Tasks agent board ([036](decisions/036-tasks-agent-board.md), branch `feature/tasks-agent-board`)
 
 Specification: the user's approved plan (outside the repository), recorded in decision 036.
-Not merged into `main`; that waits for the user's acceptance.
+Merged into `main` for v0.20.0.
 
 - **Delivered:** Kanban from 900 px; per-task agent sessions (Claude stream-json, Codex
   app-server, OpenCode serve) with Review, follow-ups and approvals answered in
@@ -1793,6 +1793,67 @@ Not merged into `main`; that waits for the user's acceptance.
   fake provider processes and the full Review-to-Done flow in Playwright.
 - **Not run:** any real GitLab, JIRA or provider session, OS notifications, the credential
   store, and the Tauri window close flow; see `docs/VALIDATION.md`.
+
+## v0.20.0 release preparation
+
+- Version 0.20.0 in `package.json`, `src-tauri/Cargo.toml` and `tauri.conf.json` (and the lock
+  files), and the README. A minor release: the Tasks agent board (decision 036, now merged
+  into `main`) and a new Terminal setting.
+- **Upgrading from v0.19.0:** nothing to migrate. Behavior a user will notice:
+  - **Terminals keep 1,000 lines of scrollback**, no longer 5,000. Settings → Terminal →
+    Scrollback chooses 500 to 50,000 ([003](decisions/003-terminal.md)).
+- Main changes since v0.19.0: the Tasks agent board (Kanban, Claude Code/Codex/OpenCode
+  sessions in task worktrees or GitLab clones, JIRA import), the palette's repository pick,
+  README screenshots of an example C++ project.
+- **Memory and responsiveness.** Measured in Edge on the production build (`vite preview`):
+  an empty window's JS heap after GC is about 3.3 MB; opening and closing each module (Text
+  Editor, Excalidraw, Mermaid, Calculator, File Manager, Terminal) 40 times returns its DOM
+  nodes and listeners, and the heap levels off (+0.2 MB over cycles 10–40, code caches), so
+  no leak was found there. The running v0.19 install's process tree (one window with an IDE,
+  terminals and agent panels) used about 810 MB private memory: WebView GPU process ~260 MB,
+  renderers ~314 and ~127 MB, Rust ~27 MB. Fixed:
+  - Task agent sessions: every step reread and rewrote the whole session file and sent the
+    whole conversation to every window, and any agent's step re-rendered the whole board.
+    Now at most 200 step lines are kept, unchanged updates are neither saved nor sent,
+    windows get only the last agent message, the 20 newest messages and pending approvals,
+    and a card re-renders only for its own session ([036](decisions/036-tasks-agent-board.md)).
+  - Commands that blocked the main thread now run on the blocking pool: the agent sessions
+    list (read on every window focus), Stop, an approval's answer (OpenCode's HTTP reply),
+    `lsp_servers`/`lsp_reset_server` (`rustup which`), the GitLab and JIRA settings
+    (credential store); a remote start's provider handshake left the async runtime.
+  - Terminal scrollback 5,000 → 1,000 by default (12 bytes a cell: a full
+    200-column terminal held ~12 MB at 5,000 lines, ~2.4 MB at 1,000), as a setting.
+  - The task details panel no longer keeps a lasting `will-change` GPU layer.
+  - **Not changed, for a later decision:** an empty window still loads the IDE's editor, LSP,
+    debug and CMake code (~500 KB of JS with CodeMirror) because `App.tsx` imports them
+    statically; splitting it is a larger refactor. The GPU process size was not
+    investigated natively.
+- **Security check.**
+  - **`npm audit`**: no vulnerability. **`cargo audit`** (1571 advisories, 565 crates): no
+    vulnerability; its nine warnings are those of v0.19.0.
+  - **Dependencies:** none added; `reqwest` gained its `json` and `blocking` features for the
+    agent board (since v0.19.0). The CSP and the capability are unchanged.
+  - **Review of the diff since v0.19.0** (task agents, GitLab, JIRA, the Tasks UI): task ids
+    are UUIDs before any path; Git runs with fixed argument vectors and refs that cannot start
+    with `-`; worktrees and clones are checked to be inside Mozaik's folders before Git or a
+    removal touches them; tokens stay in the credential store and go only to their origin
+    (redirects elsewhere refused); merge request links must match the GitLab origin; JIRA keys
+    are validated; agent text is shown through the safe Markdown component; no new `eval`,
+    `innerHTML` or network use in the renderer. One hardening, now done:
+    - **Fixed:** the GitLab clone URL from the server's answer went to `git clone` as it was.
+      It must now have the chosen protocol's form, and task Git commands run with
+      `GIT_ALLOW_PROTOCOL=https:http:ssh` (no `ext::` or `file://`); a Rust test covers it.
+  - **Not changed, for a later decision**, as in v0.19.0: actions by tag in the release
+    workflow, the unsigned installer, `style-src 'unsafe-inline'`, an `http://` SonarQube or
+    GitLab/JIRA address sends its token unencrypted, the File Manager's program deny list.
+    New: agents run in their auto modes (OpenCode without a sandbox), as decision 036 chose;
+    the README now says so. Provider handshakes have no timeout of their own.
+- **Checks run for this release (2026-11-29, Windows):** Rust tests (177 passed, 1 ignored),
+  Clippy with `-D warnings`, `cargo fmt --check`; vitest (209), the full Playwright suite
+  (157), the production offline test, the build and the format check.
+  - Not done: the installer was not built, and nothing was run natively here. Open in
+    `docs/VALIDATION.md`: the earlier items, the Tasks agent board and the new Memory and
+    responsiveness section.
 
 ## Platform checks still required
 

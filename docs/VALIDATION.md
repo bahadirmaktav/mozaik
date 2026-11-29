@@ -795,3 +795,24 @@ Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent s
 9. Close the last window while an agent runs: Back to Work keeps it; Stop Agents and Exit
    stops it after the unsaved-document questions. Closing another window does not ask.
 10. Tokens never appear in logs, clone URLs, `tasks-gitlab.json` or the renderer's state.
+
+## Memory and responsiveness (v0.20.0)
+
+Run on Windows and on Linux Wayland:
+
+1. Settings → Terminal → Scrollback shows 1,000 lines (default). In a wide terminal print
+   5,000 numbered lines (`1..5000 | % { $_ }` or `seq 5000`): only the last 1,000 stay above
+   the screen. Choose 5,000 and Save: the terminal keeps the next 5,000; choose 500 and Save:
+   the oldest lines of every open terminal go at once. Note the WebView renderer's private
+   memory with a few full terminals at 5,000 and at 1,000 lines.
+2. Run a long Codex task (hundreds of commands): the Tasks board and the other windows stay
+   responsive, the details show the last message and the newest step, and
+   `task-agents/<task id>.json` keeps at most 200 step lines while its user and agent messages
+   stay. After restarting Mozaik the details show the same.
+3. Answer an OpenCode approval, and Stop an agent: the window stays responsive while Mozaik
+   waits for the server or the process.
+4. On GNOME Wayland with a locked keyring, open Settings → Tasks: the window stays live while
+   the unlock dialog is shown. Settings → IDE lists rust-analyzer found through rustup without
+   freezing the window.
+5. A GitLab task still clones and pushes over SSH and over HTTPS (Git runs with
+   `GIT_ALLOW_PROTOCOL=https:http:ssh`).
