@@ -14,7 +14,7 @@ It runs on Windows and Linux (Wayland) and is built with Tauri 2, Rust and React
 | **Text Editor**  | Plain, simple text editing that keeps your encoding and line endings intact |
 | **Terminal**     | Your own shell in as many tabs as you like                                  |
 | **File Manager** | Browse, copy, move and rename local files; deletes go to the Trash          |
-| **Tasks**        | A small personal to-do list with lists, statuses and priorities             |
+| **Tasks**        | Lists and a Kanban board; hand a task to a coding agent in its own worktree |
 | **Notes**        | Quick Markdown pages that save themselves                                   |
 | **Excalidraw**   | The original Excalidraw whiteboard                                          |
 | **Mermaid**      | Diagrams written as text, with a live preview                               |
@@ -81,6 +81,8 @@ anything. Each one is optional and only unlocks its own feature:
 | gcovr or llvm-cov (run from your own CMake target)       | Coverage reports Mozaik can show                               |
 | `rust-analyzer` (`rustup component add rust-analyzer`)   | Rust completion, diagnostics, go to definition, formatting     |
 | [Cargo](https://rustup.rs) (through rustup)              | Build, check, Clippy, run and debug Rust targets               |
+| Claude Code, Codex or OpenCode, signed in                | Coding agents beside the code and on the Tasks board           |
+| A GitLab or JIRA personal access token                   | Tasks that publish a merge request, or JIRA issues as tasks    |
 
 ## Build from source
 
@@ -104,20 +106,26 @@ On PowerShell with script execution disabled, use `npm.cmd` instead of `npm`.
 
 ## Security
 
-Mozaik works offline: no accounts, telemetry, updater or remote assets. The one exception is
-the IDE's SonarQube view, which sends read-only requests to the server you enter, only when
-you connect or refresh; its token stays in your system's credential store.
+Mozaik works offline: no accounts, telemetry, updater or remote assets. There are two
+exceptions, both only when you act: the IDE's SonarQube view sends read-only requests to the
+server you enter when you connect or refresh, and the Tasks board talks to the GitLab or JIRA
+server you entered when you connect, search, start, publish, import, move or finish a task (a
+GitLab task clones and pushes its branch). Nothing polls, and every token stays in your
+system's credential store.
 
 Mozaik only starts programs you ask for: your shell in a Terminal, and in the IDE the tools
 listed above. A PowerShell terminal also runs the prompt file you chose in Settings → Terminal
 (an example is in [examples/powershell](examples/powershell/path-venv-git-prompt.ps1)). The
 File Manager won't launch programs or scripts. Like VS Code, rust-analyzer runs a project's
 build scripts and procedural macros; turn that off in **Settings → IDE → Rust** for code you
-don't trust. Settings, tasks and notes live in your local app data folder.
+don't trust. A task you hand to an agent runs it in that agent's auto mode, in a worktree or
+clone Mozaik made for the task: Codex in its sandbox, Claude Code with its permission
+classifier, OpenCode without a sandbox. Review what an agent did before you merge it.
+Settings, tasks and notes live in your local app data folder.
 
 ## Status
 
-The current release is **v0.19.0**. It's developed and tested on Windows, where the automated
+The current release is **v0.20.0**. It's developed and tested on Windows, where the automated
 tests pass. Linux Wayland builds and several native flows (dialogs, drag and drop, the
 installer) haven't been checked by hand yet, so expect rough edges there. [STATUS](docs/STATUS.md) and [VALIDATION](docs/VALIDATION.md) track
 exactly what has been verified, and [docs/decisions](docs/decisions/) explains why things work
