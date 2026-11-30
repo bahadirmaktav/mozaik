@@ -1992,12 +1992,12 @@ Merged into `main` for v0.20.0.
 - Checks: the Tasks E2E scenarios (13) with the project search, Vitest (210), the build and
   Prettier passed. Not run on a native WebView.
 
-## Tasks JIRA board: details read JIRA's status, priority and labels (2026-11-30)
+## Tasks details: Labels beside Status and Priority (2026-11-30)
 
-- A JIRA card's details show its **Status**, **Priority** and **Labels** as JIRA has them,
-  without the selects or the label editing; a card moves by dragging it on the board, and only
-  the title and description are edited there. In the labels field (local and JIRA) the name no
-  longer overlaps the chips, and chips and Add label share one height.
+- A task's **Labels** sit in the Status and Priority row, taking the rest of it and wrapping
+  under them in a narrow panel; their first line lines up with the selects. The name no longer
+  overlaps the chips, and chips and Add label share one height. A JIRA card's status,
+  priority and labels stay editable there (a read-only version was tried and dropped).
 - Checks: the Tasks E2E scenarios (13), Vitest (210), `tsc`, the build and Prettier passed;
   the details were looked at in Playwright's Chromium. Not run on a native WebView.
 

@@ -1025,30 +1025,30 @@ test("the JIRA board mirrors JIRA's columns and saves every change in JIRA", asy
   await expect(details.locator(".task-detail-key")).toHaveText("JIRA · MOZ-7");
   await expect(details.getByRole("button", { name: "Delete" })).toHaveCount(0);
 
-  // Status, priority and labels are JIRA's, shown and not set here.
-  await expect(details.locator(".task-fields select")).toHaveCount(0);
-  await expect(
-    details.getByRole("combobox", { name: "Add label" }),
-  ).toHaveCount(0);
-  await expect(details.locator(".task-field")).toHaveText([
-    "StatusTo Do",
-    "PriorityMedium",
-  ]);
-  await expect(details.locator(".task-label-chips")).toHaveText("backend");
-  await expect(
-    details.getByRole("button", { name: /^Remove label/ }),
-  ).toHaveCount(0);
-
-  // The title is saved in JIRA.
+  // The title, priority and labels are saved in JIRA.
   const title = details.getByRole("textbox", { name: "Task title" });
   await title.fill("Renamed in Mozaik");
   await title.press("Enter");
-  await expect
-    .poll(sent)
-    .toEqual([["edit", "Issue", { summary: "Renamed in Mozaik" }]]);
+  const priority = details.getByRole("combobox", { name: "Priority" });
+  await expect(priority.locator("option")).toHaveText(["Highest", "Medium"]);
+  await priority.selectOption("1");
+  const add = details.getByRole("combobox", { name: "Add label" });
+  await add.fill("two words");
+  await add.press("Enter");
+  await expect(page.locator(".tasks-notice")).toContainText(
+    "JIRA labels cannot contain spaces",
+  );
+  await add.fill("ui");
+  await add.press("Enter");
+  await expect.poll(sent).toEqual([
+    ["edit", "Issue", { summary: "Renamed in Mozaik" }],
+    ["edit", "Issue", { priorityId: "1" }],
+    ["edit", "Issue", { labels: ["backend", "two words"] }],
+    ["edit", "Issue", { labels: ["backend", "ui"] }],
+  ]);
   await expect(
     section(page, "To Do").getByRole("button", {
-      name: "Renamed in Mozaik, JIRA MOZ-7, Medium, backend",
+      name: "Renamed in Mozaik, JIRA MOZ-7, Highest, backend, ui",
     }),
   ).toBeVisible();
 
@@ -1061,17 +1061,28 @@ test("the JIRA board mirrors JIRA's columns and saves every change in JIRA", asy
   await expect(text).toHaveValue("h2. Why\n\nBecause *JIRA* says so");
   await text.fill("Now *mine*");
   await page.waitForTimeout(800);
-  expect(await sent()).toHaveLength(1);
+  expect(await sent()).toHaveLength(4);
   await details.getByRole("button", { name: "Preview" }).click();
   await expect(details.locator(".task-preview strong")).toHaveText("mine");
-  await expect.poll(sent).toHaveLength(2);
-  expect((await sent())[1]).toEqual([
+  await expect.poll(sent).toHaveLength(5);
+  expect((await sent())[4]).toEqual([
     "edit",
     "Issue",
     { description: "Now *mine*" },
   ]);
 
-  // Nothing here writes the local board.
+  // The status is the board's column, changed through JIRA.
+  const status = details.getByRole("combobox", { name: "Status" });
+  await expect(status.locator("option")).toHaveText([
+    "To Do",
+    "In Progress",
+    "In Review",
+    "Done",
+  ]);
+  await status.selectOption({ label: "In Review" });
+  await expect.poll(sent).toHaveLength(6);
+  expect((await sent())[5]).toEqual(["move", "Issue", 2, "In Review"]);
+  await expect(titles(page, "In Review")).toHaveText(["Renamed in Mozaik"]);
   expect(
     (await page.evaluate(() => (window as any).__tasks.calls)).filter(
       (c: string) => c === "updateTask" || c === "moveTask",
@@ -1087,20 +1098,21 @@ test("the JIRA board mirrors JIRA's columns and saves every change in JIRA", asy
     /All Tasks$/,
     "No Label",
     "backend",
+    "ui",
   ]);
   await page.getByRole("menuitemcheckbox", { name: "No Label" }).click();
   await expect(picker).toHaveAccessibleName("Label: No Label");
-  await expect(titles(page, "To Do")).toHaveCount(0);
+  await expect(titles(page, "In Review")).toHaveCount(0);
   await picker.click();
-  await page.getByRole("menuitemcheckbox", { name: "backend" }).click();
-  await expect(titles(page, "To Do")).toHaveText(["Renamed in Mozaik"]);
+  await page.getByRole("menuitemcheckbox", { name: "ui" }).click();
+  await expect(titles(page, "In Review")).toHaveText(["Renamed in Mozaik"]);
   const prefs = (await fake(page)).preferences;
-  expect(prefs.jiraSelection).toEqual({ kind: "label", name: "backend" });
+  expect(prefs.jiraSelection).toEqual({ kind: "label", name: "ui" });
   expect(prefs.selection).toEqual({ kind: "all" });
   await board.getByRole("button", { name: "Local" }).click();
   await expect(picker).toHaveAccessibleName("Label: All Tasks");
   await board.getByRole("button", { name: "JIRA" }).click();
-  await expect(picker).toHaveAccessibleName("Label: backend");
+  await expect(picker).toHaveAccessibleName("Label: ui");
 });
 
 test("dragging a JIRA issue to another column moves it in JIRA", async ({

@@ -1068,6 +1068,20 @@ function TaskDetail({
     }
     await completeAgentTask(task);
   }
+  /** A JIRA issue's column: JIRA's transition, after the agent's Done checks. */
+  async function changeColumn(index: number) {
+    const column = doc.jiraBoard?.columns[index];
+    if (!column) return;
+    const move = () => tasks.jiraMove(task.id, index, column.name);
+    if (column.category === "done" && task.status !== "done" && agentSession)
+      await completeAgentTask(task, move);
+    else await move();
+  }
+  const jiraColumn = task.jira
+    ? (doc.jiraBoard?.columns.findIndex((c) =>
+        c.statusIds.includes(task.jira!.statusId),
+      ) ?? -1)
+    : -1;
   // A description draft in wiki markup is previewed through Rust's converter.
   const [wikiPreview, setWikiPreview] = useState<string | null>(null);
   const wikiDraft = task.jira ? description?.value : undefined;
@@ -1218,31 +1232,50 @@ function TaskDetail({
                 </p>
               )}
               <div className="task-fields">
-                {task.jira ? (
-                  <>
-                    {/* Read from JIRA; a card moves by dragging it on the board. */}
-                    <div className="task-field">
-                      <span>Status</span>
-                      <span className="task-field-value">
-                        {task.jira.statusName || "None"}
-                      </span>
-                    </div>
-                    <div className="task-field">
-                      <span>Priority</span>
-                      <span className="task-field-value">
-                        {task.jira.priorityName || "None"}
-                      </span>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    {select(
+                {task.jira
+                  ? select(
+                      "Status",
+                      jiraColumn < 0 ? "" : String(jiraColumn),
+                      [
+                        ...(jiraColumn < 0
+                          ? [["", task.jira.statusName] as [string, string]]
+                          : []),
+                        ...(doc.jiraBoard?.columns ?? []).map(
+                          (c, i): [string, string] => [String(i), c.name],
+                        ),
+                      ],
+                      (index) => index && void changeColumn(Number(index)),
+                    )
+                  : select(
                       "Status",
                       task.status,
                       statuses.map((s) => [s, statusLabel[s]]),
                       (status) => void changeStatus(status as Status),
                     )}
-                    {select(
+                {task.jira
+                  ? select(
+                      "Priority",
+                      task.jira.priorityId,
+                      [
+                        ...(doc.jiraBoard?.priorities.some(
+                          (p) => p.id === task.jira!.priorityId,
+                        )
+                          ? []
+                          : [
+                              [
+                                task.jira.priorityId,
+                                task.jira.priorityName || "None",
+                              ] as [string, string],
+                            ]),
+                        ...(doc.jiraBoard?.priorities ?? []).map(
+                          (p): [string, string] => [p.id, p.name],
+                        ),
+                      ],
+                      (priorityId) =>
+                        priorityId &&
+                        void tasks.jiraEdit(task.id, { priorityId }),
+                    )
+                  : select(
                       "Priority",
                       task.priority,
                       priorities.map((p) => [p, priorityLabel[p]]),
@@ -1251,10 +1284,9 @@ function TaskDetail({
                           priority: priority as Task["priority"],
                         }),
                     )}
-                  </>
-                )}
+                {/* Beside Priority; it wraps under them when the panel is narrow. */}
+                <LabelsField doc={doc} task={task} />
               </div>
-              <LabelsField doc={doc} task={task} />
               <div className="task-description">
                 <span className="task-field-name" aria-hidden="true">
                   Description
@@ -2195,10 +2227,11 @@ function AgentBadge({ taskId }: { taskId: string }) {
 function LabelsField({ doc, task }: { doc: TasksDocument; task: Task }) {
   const [text, setText] = useState("");
   const suggestions = `task-labels-${task.id}`;
-  // A JIRA issue's labels are JIRA's: shown, not changed here.
-  const editable = !task.jira;
-  const save = (labels: string[]) => void tasks.update(task.id, { labels });
-  const known = allLabels(doc, "local");
+  const save = (labels: string[]) =>
+    void (task.jira
+      ? tasks.jiraEdit(task.id, { labels })
+      : tasks.update(task.id, { labels }));
+  const known = allLabels(doc, task.jira ? "jira" : "local");
   function add() {
     const name = text.trim();
     setText("");
@@ -2217,28 +2250,23 @@ function LabelsField({ doc, task }: { doc: TasksDocument; task: Task }) {
             style={tint(labelColor(name))}
           >
             {name}
-            {editable && (
-              <button
-                className="task-label-remove"
-                aria-label={`Remove label ${name}`}
-                onClick={() => save(task.labels.filter((l) => l !== name))}
-              >
-                ×
-              </button>
-            )}
+            <button
+              className="task-label-remove"
+              aria-label={`Remove label ${name}`}
+              onClick={() => save(task.labels.filter((l) => l !== name))}
+            >
+              ×
+            </button>
           </span>
         ))}
-        {!editable && task.labels.length === 0 && (
-          <span className="task-field-value">None</span>
-        )}
-        {editable && (
+        {
           <>
             <input
               className="task-label-input"
               aria-label="Add label"
               placeholder="Add label"
               list={suggestions}
-              maxLength={80}
+              maxLength={task.jira ? 255 : 80}
               value={text}
               onChange={(event) => setText(event.target.value)}
               onBlur={add}
@@ -2258,7 +2286,7 @@ function LabelsField({ doc, task }: { doc: TasksDocument; task: Task }) {
                 ))}
             </datalist>
           </>
-        )}
+        }
       </div>
     </div>
   );

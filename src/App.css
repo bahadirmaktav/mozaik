@@ -1821,22 +1821,10 @@ button.danger:hover {
 .task-labels-field > .task-field-name {
   margin-bottom: 0;
 }
-.task-fields label,
-.task-field {
+.task-fields label {
   display: flex;
   flex-direction: column;
   gap: 4px;
-}
-/* A JIRA issue's status, priority or missing labels: read from JIRA, not set here. */
-.task-field {
-  min-width: 110px;
-}
-.task-field-value {
-  display: flex;
-  align-items: center;
-  min-height: 24px;
-  color: var(--text);
-  font-size: calc(12px * var(--ide-zoom));
 }
 .task-fields select {
   min-width: 110px;
@@ -1844,16 +1832,21 @@ button.danger:hover {
   color: var(--text);
   font-size: calc(12px * var(--ide-zoom));
 }
+/* Labels take the rest of the Status and Priority row, and wrap under them when narrow. */
 .task-labels-field {
+  flex: 1 1 220px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
+/* Its first row lines up with the selects beside it. */
 .task-label-chips {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+  min-height: 32px;
 }
 /* Chips and the Add label field share one height, so a row of them lines up. */
 .task-label-chips .task-label-name {
@@ -1874,8 +1867,8 @@ button.danger:hover {
 }
 .task-label-input {
   box-sizing: border-box;
-  flex: 0 1 160px;
-  min-width: 80px;
+  flex: 1 1 90px;
+  min-width: 90px;
   height: 24px;
   padding: 0 6px;
   font-size: calc(12px * var(--ide-zoom));
