@@ -163,6 +163,12 @@ async function installFakeBackend(page: Page, seed: boolean | "jira" = false) {
         find(id);
         doc.tasks = doc.tasks.filter((t) => t.id !== id);
       });
+    b.clearDone = (ids: string[]) =>
+      save("clearDone", () => {
+        doc.tasks = doc.tasks.filter(
+          (t) => t.status !== "done" || !ids.includes(t.id),
+        );
+      });
     b.selectList = (id: string) =>
       save("selectList", () => (doc.preferences.selectedListId = id));
   }, seed);
@@ -366,6 +372,10 @@ test("task details edit fields, render Markdown safely and confirm deletion", as
   await page.getByRole("button", { name: "Cancel" }).click();
   expect((await fake(page)).tasks).toHaveLength(4);
   await page.getByRole("button", { name: "Close task details" }).click();
+  // Closing returns the focus to the card on the next frame; wait so it is not taken back.
+  await expect(
+    section(page, "Done").getByRole("button", { name: /^Alpha 2/ }),
+  ).toBeFocused();
   const row = section(page, "Todo").getByRole("button", { name: /^Beta/ });
   await row.focus();
   await page.keyboard.press("Delete");
@@ -556,6 +566,13 @@ test("the command palette offers Tasks commands while Tasks is in the workspace"
   await page.keyboard.type("tasks: new list");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog", { name: "New list" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  // Clear Done asks only when the shown lists have Done tasks.
+  await page.keyboard.press("Control+Shift+p");
+  await page.keyboard.type("tasks: clear done");
+  await expect(palette.getByRole("option")).toHaveText([
+    "Tasks: Clear Done Tasks…",
+  ]);
 });
 
 test("Start work can switch modes without task side effects", async ({
@@ -866,6 +883,37 @@ test("a card opens its details in a side panel beside the board", async ({
   await expect(
     section(page, "Todo").getByRole("button", { name: /^Gamma/ }),
   ).toBeFocused();
+});
+
+test("Clear Done deletes the shown Done tasks after a confirmation", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".titlebar")).toBeVisible();
+  await installFakeBackend(page, "jira");
+  await page.evaluate(() => {
+    for (const task of (window as any).__tasks.doc.tasks)
+      if (["Alpha", "Beta", "Issue"].includes(task.id)) task.status = "done";
+  });
+  await openTasks(page);
+  const clear = section(page, "Done").getByRole("button", { name: "Clear" });
+  await clear.click();
+  const dialog = page.getByRole("dialog", { name: "Clear Done tasks" });
+  await expect(dialog).toContainText(
+    "3 Done tasks in all lists will be deleted permanently.",
+  );
+  await expect(dialog).toContainText(
+    "1 of them are from JIRA: only Mozaik's copy goes, JIRA is not changed.",
+  );
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  expect((await fake(page)).tasks).toHaveLength(5);
+  await clear.click();
+  await dialog.getByRole("button", { name: "Delete" }).click();
+  await expect
+    .poll(async () => (await fake(page)).tasks.map((t: any) => t.id))
+    .toEqual(["Gamma", "Delta"]);
+  await expect(page.getByRole("button", { name: /^Done 0$/ })).toBeVisible();
+  await expect(clear).toHaveCount(0);
 });
 
 test("JIRA tasks keep JIRA's title, description and priority, the rest stays editable", async ({

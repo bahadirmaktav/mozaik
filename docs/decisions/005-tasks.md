@@ -71,6 +71,13 @@ Specification: local `.plans/Tessera_v0.4_Tasks_Plan.md` (gitignored like earlie
 - Titles: trimmed, 1–500 characters. Descriptions: up to 100,000 characters.
 - Deleting a list moves its tasks to the Inbox and removes the list in one save; if it was
   selected, the selection becomes the Inbox.
+- **Clear Done** (2026-11-30; the Done header's Clear button and the palette's Tasks: Clear
+  Done Tasks…) deletes the Done tasks of the shown list, or of all lists, after a confirmation
+  that names their number. Rust deletes only those of the confirmed tasks that are still Done
+  (`tasks_clear_done`), so one reopened meanwhile stays. A JIRA task goes only from Mozaik;
+  JIRA is not changed, and the issue comes back only if an import returns it again. Agent work
+  goes as for a single delete ([036](036-tasks-agent-board.md)); a task whose folder has
+  changes stays and the reason is shown. Clearing is never automatic.
 
 ## Editing and saving
 

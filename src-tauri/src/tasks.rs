@@ -423,6 +423,14 @@ impl Document {
         self.tasks.retain(|t| t.id != id);
         Ok(())
     }
+    /// Clear Done: deletes the confirmed tasks that are still Done. One moved out of Done or
+    /// deleted meanwhile is left alone; returns how many were deleted.
+    pub fn clear_done(&mut self, ids: &[String]) -> usize {
+        let before = self.tasks.len();
+        self.tasks
+            .retain(|t| t.status != Status::Done || !ids.contains(&t.id));
+        before - self.tasks.len()
+    }
     pub fn select_list(&mut self, id: &str) -> Result<(), String> {
         if id != ALL {
             self.list(id)?;
@@ -671,6 +679,14 @@ pub async fn tasks_delete_task(
     change(app, &tasks, move |d| d.delete_task(&id)).await
 }
 #[tauri::command]
+pub async fn tasks_clear_done(
+    app: tauri::AppHandle,
+    tasks: State<'_, Tasks>,
+    ids: Vec<String>,
+) -> Result<Document, String> {
+    change(app, &tasks, move |d| Ok(d.clear_done(&ids))).await
+}
+#[tauri::command]
 pub async fn tasks_select_list(
     app: tauri::AppHandle,
     tasks: State<'_, Tasks>,
@@ -877,6 +893,33 @@ mod tests {
         let t = document.tasks[0].id.clone();
         let (document, _) = tasks.update(move |d| d.delete_task(&t)).unwrap();
         assert!(document.tasks.is_empty());
+    }
+
+    #[test]
+    fn clear_done_deletes_only_confirmed_tasks_still_done() {
+        let (_dir, tasks) = store();
+        for (status, title) in [
+            (Status::Done, "a"),
+            (Status::Done, "b"),
+            (Status::Done, "c"),
+            (Status::Todo, "d"),
+        ] {
+            tasks
+                .update(move |d| d.create_task(INBOX, status, title))
+                .unwrap();
+        }
+        let document = tasks.snapshot().unwrap();
+        let (a, b, d) = (id(&document, "a"), id(&document, "b"), id(&document, "d"));
+        // b was reopened after the user confirmed; c was not confirmed.
+        let reopened = b.clone();
+        tasks
+            .update(move |doc| doc.move_task(&reopened, Status::Todo, None, None))
+            .unwrap();
+        let ids = vec![a, b, d, "gone".into()];
+        let (document, cleared) = tasks.update(move |doc| Ok(doc.clear_done(&ids))).unwrap();
+        assert_eq!(cleared, 1);
+        assert_eq!(titles(&document, Status::Done), ["c"]);
+        assert_eq!(titles(&document, Status::Todo), ["d", "b"]);
     }
 
     #[test]

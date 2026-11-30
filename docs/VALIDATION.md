@@ -793,10 +793,12 @@ Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent s
    or Done in JIRA moves its card on the next import, one with agent work does not), apply
    In Progress on Start, Done with an edited comment and a worklog; the merge request links
    the issue.
-8. With the window unfocused, an approval request shows an OS notification.
-9. Close the last window while an agent runs: Back to Work keeps it; Stop Agents and Exit
-   stops it after the unsaved-document questions. Closing another window does not ask.
-10. Tokens never appear in logs, clone URLs, `tasks-gitlab.json` or the renderer's state.
+8. Clear Done with a task whose worktree has uncommitted changes: that task stays, with the
+   reason; the others and their clean worktrees go.
+9. With the window unfocused, an approval request shows an OS notification.
+10. Close the last window while an agent runs: Back to Work keeps it; Stop Agents and Exit
+    stops it after the unsaved-document questions. Closing another window does not ask.
+11. Tokens never appear in logs, clone URLs, `tasks-gitlab.json` or the renderer's state.
 
 ## Memory and responsiveness (v0.20.0)
 

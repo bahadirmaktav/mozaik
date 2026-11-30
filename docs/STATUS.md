@@ -1916,6 +1916,17 @@ Merged into `main` for v0.20.0.
   `cargo fmt`, Rust tests (182), vitest, the build, the format check and the Tasks Playwright
   scenarios. Not run natively: an import against a real JIRA.
 
+## Clear Done in Tasks ([005](decisions/005-tasks.md), 2026-11-30)
+
+- The Done header's Clear button and Tasks: Clear Done Tasks… delete the shown Done tasks after
+  a confirmation (JIRA is not changed; agent work goes as for a single delete, a folder with
+  changes keeps its task). Rust deletes only those still Done.
+- The task details Playwright scenario now waits for the closed card to take the focus back
+  before focusing another row; it deleted the wrong task when that frame came late.
+- Checks: a Rust test for clearing only tasks still Done; Clippy with `-D warnings`,
+  `cargo fmt`, Rust tests (183), vitest, the build, the format check and the Tasks Playwright
+  scenarios (13, the details scenario ten times). Not run natively: Clear Done with agent work.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

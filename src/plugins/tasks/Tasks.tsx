@@ -83,6 +83,7 @@ type Prompt =
   | { kind: "new-list" }
   | { kind: "manage" }
   | { kind: "delete-task"; task: Task }
+  | { kind: "clear-done"; tasks: Task[]; where: string }
   | null;
 type DropTarget = { status: Status; index: number };
 interface Drag {
@@ -163,6 +164,7 @@ export default function TasksPanel({ instanceId, focused }: ViewProps) {
         },
         { label: "New List…", action: () => ask({ kind: "new-list" }) },
         { label: "Manage Lists…", action: () => ask({ kind: "manage" }) },
+        { label: "Clear Done Tasks…", action: () => askClearDone(doc, ask) },
       ]
     : [];
   const focusRow = (id: string) =>
@@ -256,6 +258,13 @@ export default function TasksPanel({ instanceId, focused }: ViewProps) {
       {prompt?.kind === "manage" && (
         <ManageLists doc={doc} onClose={closePrompt} />
       )}
+      {prompt?.kind === "clear-done" && (
+        <ClearDoneDialog
+          tasks={prompt.tasks}
+          where={prompt.where}
+          onClose={closePrompt}
+        />
+      )}
       {prompt?.kind === "delete-task" && (
         <Dialog title="Delete task" onCancel={closePrompt}>
           <p>
@@ -287,6 +296,67 @@ export default function TasksPanel({ instanceId, focused }: ViewProps) {
         </Dialog>
       )}
     </div>
+  );
+}
+
+/** Clear Done asks first, for the Done tasks of the shown list (or of all lists). */
+function askClearDone(doc: TasksDocument, ask: (prompt: Prompt) => void) {
+  const list = selectedList(doc);
+  const done = groups(doc, list).done;
+  if (done.length === 0) return;
+  ask({
+    kind: "clear-done",
+    tasks: done,
+    where: list === ALL ? "all lists" : `“${listName(doc, list)}”`,
+  });
+}
+
+function ClearDoneDialog({
+  tasks: done,
+  where,
+  onClose,
+}: {
+  tasks: Task[];
+  where: string;
+  onClose: () => void;
+}) {
+  const fromJira = done.filter((t) => t.jira).length;
+  const withAgents = done.filter((t) => agentSessionFor(t.id)).length;
+  const count = done.length === 1 ? "1 Done task" : `${done.length} Done tasks`;
+  return (
+    <Dialog title="Clear Done tasks" onCancel={onClose}>
+      <p>
+        {count} in {where} will be deleted permanently. This cannot be undone.
+      </p>
+      {fromJira > 0 && (
+        <p>
+          {fromJira === done.length ? "They are" : `${fromJira} of them are`}{" "}
+          from JIRA: only Mozaik's copy goes, JIRA is not changed.
+        </p>
+      )}
+      {withAgents > 0 && (
+        <p>
+          Their agent work goes too: the worktree or clone is removed (the
+          branch stays). A folder with uncommitted or unpushed changes keeps its
+          task.
+        </p>
+      )}
+      <div className="dialog-actions">
+        <button data-autofocus onClick={onClose}>
+          Cancel
+        </button>
+        <button
+          className="danger"
+          onClick={() => {
+            const ids = done.map((t) => t.id);
+            onClose();
+            void tasks.clearDone(ids);
+          }}
+        >
+          Delete
+        </button>
+      </div>
+    </Dialog>
   );
 }
 
@@ -621,6 +691,15 @@ function ListScreen({
                 >
                   +
                 </button>
+                {status === "done" && grouped.done.length > 0 && (
+                  <button
+                    className="tasks-clear"
+                    title="Delete the Done tasks shown here"
+                    onClick={() => askClearDone(doc, ask)}
+                  >
+                    Clear
+                  </button>
+                )}
               </header>
               {!collapsed && (
                 <>

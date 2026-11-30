@@ -134,7 +134,7 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
 - Deleting a task (confirmed) deletes its agent work first (`task_agent_discard`): the process
   ends, the clean worktree (or a remote task's clean, pushed clone) is removed, the branch is
   kept, and the session file goes. A folder with uncommitted or unpushed changes refuses the
-  delete and keeps task and session. Sessions whose task was deleted before this (their
+  delete and keeps task and session; Clear Done treats each of its tasks the same way. Sessions whose task was deleted before this (their
   worktrees lingered) are discarded the same way when Mozaik starts; one with changes stays.
   A damaged session file is left unchanged and out of the list, no longer hiding the others;
   `in_terminal`, written by a reverted build, reads as Review.

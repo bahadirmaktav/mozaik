@@ -141,6 +141,27 @@ export const tasks = {
       if (agentSessionFor(id)) await taskAgentsBackend.discard(id);
       return tasksBackend.deleteTask(id);
     }),
+  /** Clear Done: tasks with agent work lose it first; one whose folder has changes keeps
+   * its task, and the first such reason is shown. */
+  clearDone: (ids: string[]) =>
+    run(async () => {
+      const clear: string[] = [];
+      let kept: unknown = null;
+      for (const id of ids) {
+        try {
+          if (agentSessionFor(id)) await taskAgentsBackend.discard(id);
+          clear.push(id);
+        } catch (failure) {
+          kept ??= failure;
+        }
+      }
+      const document = await tasksBackend.clearDone(clear);
+      if (kept) {
+        apply(document);
+        throw kept;
+      }
+      return document;
+    }),
   dismissError() {
     store.error = null;
     emit();

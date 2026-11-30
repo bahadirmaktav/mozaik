@@ -76,6 +76,9 @@ export const tasksBackend = {
   ) => native<TasksDocument>("tasks_move_task", { id, status, before, after }),
   deleteTask: (id: string) =>
     native<TasksDocument>("tasks_delete_task", { id }),
+  /** Deletes those of `ids` still Done; the rest stay. */
+  clearDone: (ids: string[]) =>
+    native<TasksDocument>("tasks_clear_done", { ids }),
   selectList: (id: string) =>
     native<TasksDocument>("tasks_select_list", { id }),
   /** False when another window already shows the Tasks panel; that window is focused. */

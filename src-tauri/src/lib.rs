@@ -289,6 +289,7 @@ pub fn run() {
             tasks::tasks_update_task,
             tasks::tasks_move_task,
             tasks::tasks_delete_task,
+            tasks::tasks_clear_done,
             tasks::tasks_select_list,
             tasks::tasks_claim_panel,
             tasks::tasks_release_panel,
