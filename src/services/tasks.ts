@@ -34,6 +34,17 @@ export interface JiraIssue {
   updated: string;
   /** False once a refresh no longer returned it; kept only for its agent work. */
   onBoard: boolean;
+  /** JIRA's time tracking, read only; empty strings when JIRA has none. */
+  timeTracking?: TimeTracking;
+}
+/** As JIRA writes the times ("1d 3h") and in seconds. */
+export interface TimeTracking {
+  originalEstimate: string;
+  remainingEstimate: string;
+  timeSpent: string;
+  originalEstimateSeconds: number | null;
+  remainingEstimateSeconds: number | null;
+  timeSpentSeconds: number | null;
 }
 export interface JiraColumn {
   name: string;

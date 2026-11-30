@@ -156,3 +156,42 @@ export function priorityLevel(name: string): PriorityLevel {
   if (["lowest", "trivial"].includes(key)) return "lowest";
   return "medium";
 }
+
+const pad = (value: number, length = 2) =>
+  String(Math.trunc(Math.abs(value))).padStart(length, "0");
+
+/** A `datetime-local` value (`YYYY-MM-DDTHH:MM`) for a moment, in local time. */
+export function localDateTime(date: Date): string {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}`;
+}
+
+/**
+ * A `datetime-local` value as JIRA's worklog `started` (`YYYY-MM-DDTHH:MM:SS.000±HHMM`) with
+ * the local offset of that moment; null when it is not a valid local time.
+ */
+export function jiraStarted(local: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local)) return null;
+  const date = new Date(local);
+  if (Number.isNaN(date.getTime())) return null;
+  const offset = -date.getTimezoneOffset();
+  const sign = offset < 0 ? "-" : "+";
+  return `${local}:00.000${sign}${pad(offset / 60)}${pad(offset % 60)}`;
+}
+
+/** The share of an issue's time already logged, as JIRA's bar shows it: logged against
+ * logged plus remaining (or the estimate when nothing remains to compare); 0–1, or null. */
+export function loggedShare(tracking: {
+  timeSpentSeconds: number | null;
+  remainingEstimateSeconds: number | null;
+  originalEstimateSeconds: number | null;
+}): number | null {
+  const spent = tracking.timeSpentSeconds ?? 0;
+  const whole =
+    tracking.remainingEstimateSeconds !== null
+      ? spent + tracking.remainingEstimateSeconds
+      : (tracking.originalEstimateSeconds ?? 0);
+  if (whole <= 0) return spent > 0 ? 1 : null;
+  return Math.min(1, spent / whole);
+}

@@ -160,15 +160,16 @@ Priorities are colored (High red, Medium amber, Low green); under **All Lists** 
 starts with its list as a colored label (Inbox gray, other lists a fixed color each).
 
 The toolbar's right side shows whether GitLab and JIRA are connected (a filled dot) and
-**Import Tasks from JIRA** (with a JIRA connection in Workspace Settings → Tasks), which adds the unresolved
-issues of your board that are assigned to you to the Inbox. Every task is labeled **JIRA** (with
-its issue key) or **Local**. A JIRA task's title and description come from JIRA and are
-read-only; importing again refreshes them. Its first column follows the issue's status in JIRA;
-after that you move it, and you choose its list and priority, as for a local task. When you
-move a JIRA task to another column yourself (by dragging it or with its Status), Mozaik asks
-whether to apply the matching transition in JIRA too; for Done it also asks for an optional
-comment and worklog. If you say no, or JIRA's workflow has no such transition, only Mozaik's
-column changes.
+switches between the **Local** board and the **JIRA** board (with a JIRA connection in
+Workspace Settings → Tasks). The JIRA board shows the issues of your board assigned to you in
+the board's own columns; it is read when you show it or press Refresh. Moving a card to
+another column (by dragging it or with its Status) applies JIRA's transition, and a card's
+title, description (JIRA wiki markup), priority and labels are saved in JIRA. Under the
+description, **Time tracking** shows the issue's logged time, remaining estimate and original
+estimate as JIRA keeps them (read only). **Log work** there logs time on the issue whenever
+you like, independently of its column: the time spent as JIRA writes it (`30m`, `2h 30m`,
+`1d`), when the work started (now by default) and an optional comment. JIRA lowers the
+remaining estimate by it, as its own Log work does.
 
 ## Excalidraw
 

@@ -49,7 +49,17 @@ the user places a card, and the agent state on it (Running, Review, …) says th
   work to Done (a local Done, or a JIRA column whose category is Done) still runs the agent's
   completion checks and cleanup first (decision 036); on the JIRA board the transition follows
   only after they passed.
-- Done no longer offers a JIRA comment or worklog; those are made in JIRA.
+- Done no longer offers a JIRA comment or worklog.
+- **Time tracking and Log work** (added 2026-11-30 at the user's request): the details show,
+  under the description, the issue's `timetracking` (logged, remaining and original estimate
+  as JIRA writes them, with JIRA's bar: logged against logged plus remaining), read only and
+  read with the board. **Log work** there posts a worklog whenever the user likes, not tied
+  to Done or any column: the time spent in JIRA's duration format (`w`/`d`/`h`/`m` parts,
+  checked in Rust), the start time (the user's local time with its offset, now by default)
+  and an optional wiki-markup comment, with `adjustEstimate=auto` so JIRA lowers the remaining
+  estimate as its own dialog does. The issue is read again after. Estimates are not edited in
+  Mozaik and earlier worklogs are not listed. A worklog adds to the issue rather than
+  replacing anything, so it needs no `updated` check.
 
 ## Data
 
@@ -57,7 +67,8 @@ the user places a card, and the agent state on it (Running, Review, …) says th
 reads as before. `preferences.mode` is `local` or `jira`; `preferences.jiraSelection` is the
 JIRA board's label selection. A JIRA issue's task keeps its Mozaik
 id (agent sessions are keyed by it) and has `jira.statusId`, `statusName`, `priorityId`,
-`priorityName`, `descriptionWiki`, `updated` and `onBoard`; its `status` is the status
+`priorityName`, `descriptionWiki`, `updated`, `onBoard` and `timeTracking` (JIRA's strings and
+seconds; empty by default); its `status` is the status
 category and its `descriptionMarkdown` the converted preview. `jiraBoard` holds the columns,
 priorities and refresh time. Tasks imported before this have none of the new fields: they
 show under Other until the first refresh updates them by issue key or removes them.
@@ -65,11 +76,12 @@ show under Other until the first refresh updates them by issue key or removes th
 ## Network
 
 Besides connect, the JIRA requests are the user's Refresh (or showing the JIRA board), a move
-(transitions, then the issue) and an edit (the issue's `updated`, the change, the issue). The
+(transitions, then the issue), an edit (the issue's `updated`, the change, the issue) and the
+user's Log work (`POST /rest/api/2/issue/{key}/worklog`, then the issue). The
 import, transition list and Start/Done transitions are gone.
 
 ## Out of scope
 
 Reordering by rank, issues not assigned to the user, other boards or quick filters, creating
-or deleting issues, comments and worklogs, fields beyond title, description, priority and
+or deleting issues, comments, editing estimates, listing or changing earlier worklogs, fields beyond title, description, priority and
 labels, and periodic refresh.

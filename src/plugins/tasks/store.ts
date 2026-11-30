@@ -12,7 +12,11 @@ import {
 import { defaultCollapsed, isCollapsed, type Collapsed } from "./model";
 import { agentSessionFor } from "./agentSessions";
 import { taskAgentsBackend } from "../../services/taskAgents";
-import { taskJiraBackend, type JiraEdit } from "../../services/taskJira";
+import {
+  taskJiraBackend,
+  type JiraEdit,
+  type JiraWork,
+} from "../../services/taskJira";
 
 export type Screen = { kind: "list" } | { kind: "task"; id: string };
 export interface TasksView {
@@ -130,6 +134,9 @@ export const tasks = {
     run(() => taskJiraBackend.move(id, column, name)),
   jiraEdit: (id: string, edit: JiraEdit) =>
     run(() => taskJiraBackend.edit(id, edit)),
+  /** Resolves with JIRA's reason, or null once logged; the form shows the reason. */
+  jiraLogWork: (id: string, work: JiraWork) =>
+    attempt(() => taskJiraBackend.logWork(id, work)),
   createTask: (labels: string[], status: Status, title: string) =>
     attempt(() => tasksBackend.createTask(labels, status, title)),
   update: (id: string, patch: TaskPatch) =>

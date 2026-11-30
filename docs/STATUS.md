@@ -1966,6 +1966,20 @@ Merged into `main` for v0.20.0.
   scenario failed again, and once in three runs alone: intermittent, outside Tasks) passed. Not run: anything against a real JIRA (board configuration, transitions, a refused
   transition's reason, edits, the `updated` check), and the board in WebView2 or WebKitGTK.
 
+## Tasks: JIRA time tracking and Log work ([039](decisions/039-tasks-jira-board.md), 2026-11-30)
+
+- A JIRA issue's details show, under the description, its logged time, remaining and original
+  estimate as JIRA writes them, with a bar, read only (`timetracking`, read with the board).
+  **Log work** there sends a worklog (time spent in JIRA's format, start time, optional
+  comment) with `adjustEstimate=auto`, whenever the user likes; Done is unchanged. The
+  user guide's stale import/Done worklog paragraph now describes the JIRA board.
+- Checks: Rust tests for reading `timetracking` and for the duration, start time and body
+  validation; vitest for the start time's offset and the bar's share; a Playwright scenario
+  with a fake JIRA adapter (times shown, Escape cancels, a refused entry, a logged one).
+  Clippy with `-D warnings`, `cargo fmt`, Rust tests (191), vitest (213), the build, the
+  format check and the Tasks Playwright suite (16 passed). Not run: Log work against a real
+  JIRA, and the form in WebView2 or WebKitGTK (`VALIDATION.md`, agent board item 7).
+
 ## Tasks agents without a console window (2026-11-30)
 
 - On Windows the Tasks agents (`claude`, `codex app-server`, `opencode serve`/`models`) and

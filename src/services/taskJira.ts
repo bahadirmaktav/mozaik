@@ -16,6 +16,16 @@ export interface JiraEdit {
   labels?: string[];
 }
 
+/** Work logged on an issue; JIRA lowers its remaining estimate by it. */
+export interface JiraWork {
+  /** JIRA's duration, for example "2h 30m" or "1d". */
+  timeSpent: string;
+  /** `YYYY-MM-DDTHH:MM:SS.mmm±HHMM`, local time. */
+  started: string;
+  /** Wiki markup; may be empty. */
+  comment: string;
+}
+
 export const taskJiraBackend = {
   settings: () => native<JiraSettings>("task_jira_settings"),
   connect: (origin: string, boardId: number, token: string) =>
@@ -27,6 +37,8 @@ export const taskJiraBackend = {
     native<TasksDocument>("task_jira_move", { taskId, column, columnName }),
   edit: (taskId: string, edit: JiraEdit) =>
     native<TasksDocument>("task_jira_edit", { taskId, edit }),
+  logWork: (taskId: string, work: JiraWork) =>
+    native<TasksDocument>("task_jira_log_work", { taskId, work }),
   /** The Markdown preview of wiki markup; nothing leaves Mozaik. */
   preview: (wiki: string) => native<string>("task_jira_preview", { wiki }),
 };

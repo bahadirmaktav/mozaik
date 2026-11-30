@@ -69,7 +69,8 @@ These invariants must remain true:
   is the Tasks agent board (`docs/decisions/036-tasks-agent-board.md`): Rust's GitLab and JIRA
   requests (tokens in `credentials.json`, same-origin redirects only) and remote
   tasks' `git clone`/`git push`, only on the user's connect, search, start, publish, retry or
-  Done, and the JIRA board's refresh (on Refresh or when the board is shown), moves and edits
+  Done, and the JIRA board's refresh (on Refresh or when the board is shown), moves, edits and the
+  user's Log work
   (`docs/decisions/039-tasks-jira-board.md`); nothing polls.
 - Shell execution exists only as user-driven interactive PTY sessions in the Terminal plugin,
   the IDE bottom panel's Terminal view (the same sessions, started in the project folder

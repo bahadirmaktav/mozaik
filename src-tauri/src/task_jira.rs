@@ -7,6 +7,7 @@ use crate::{
     task_jira_markup::wiki_to_markdown,
     tasks::{
         Document, ImportedIssue, JiraBoard, JiraColumn, JiraIssue, JiraPriority, Status, Tasks,
+        TimeTracking,
     },
 };
 use reqwest::{StatusCode, Url};
@@ -303,6 +304,23 @@ fn text(value: &Value, pointer: &str) -> String {
     }
 }
 
+/// JIRA's `timetracking` field; an empty object (or none, time tracking off) is empty.
+fn parse_time_tracking(value: Option<&Value>) -> TimeTracking {
+    let Some(value) = value else {
+        return TimeTracking::default();
+    };
+    let short = |pointer| text(value, pointer).chars().take(64).collect();
+    let seconds = |pointer| value.pointer(pointer).and_then(Value::as_u64);
+    TimeTracking {
+        original_estimate: short("/originalEstimate"),
+        remaining_estimate: short("/remainingEstimate"),
+        time_spent: short("/timeSpent"),
+        original_estimate_seconds: seconds("/originalEstimateSeconds"),
+        remaining_estimate_seconds: seconds("/remainingEstimateSeconds"),
+        time_spent_seconds: seconds("/timeSpentSeconds"),
+    }
+}
+
 fn parse_issue(origin: &str, value: &Value) -> Option<ImportedIssue> {
     let key = issue_key(value.get("key")?.as_str()?).ok()?.to_owned();
     let fields = value.get("fields")?;
@@ -325,6 +343,7 @@ fn parse_issue(origin: &str, value: &Value) -> Option<ImportedIssue> {
             description_wiki: wiki,
             updated: text(fields, "/updated"),
             on_board: true,
+            time_tracking: parse_time_tracking(fields.get("timetracking")),
         },
         summary,
         status: category(
@@ -402,7 +421,7 @@ fn parse_priorities(priorities: &Value) -> Vec<JiraPriority> {
         .collect()
 }
 
-const FIELDS: &str = "summary,description,status,priority,labels,updated";
+const FIELDS: &str = "summary,description,status,priority,labels,updated,timetracking";
 /// Assigned issues still open, and those resolved in the last 14 days (the Done column).
 const JQL: &str = "assignee = currentUser() AND (resolution = Unresolved OR resolved >= -14d)";
 
@@ -648,6 +667,115 @@ pub async fn task_jira_edit(
     })
 }
 
+/// Work the user logs on an issue: JIRA's duration ("1d 4h", "30m"), when it started and
+/// an optional comment in wiki markup.
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct JiraWork {
+    time_spent: String,
+    /// `YYYY-MM-DDTHH:MM:SS.mmm±HHMM`, the user's local time; JIRA's own format.
+    started: String,
+    #[serde(default)]
+    comment: String,
+}
+
+/// JIRA's duration: numbers with a unit each (w, d, h, m), at least one above zero.
+fn time_spent(value: &str) -> Result<String, String> {
+    let invalid = || "Enter the time spent as JIRA writes it, for example 2h 30m or 1d".to_owned();
+    let value = value.trim().to_ascii_lowercase();
+    let parts: Vec<&str> = value.split_whitespace().collect();
+    if parts.is_empty() || parts.len() > 4 || value.len() > 40 || !value.is_ascii() {
+        return Err(invalid());
+    }
+    let mut any = false;
+    for part in &parts {
+        let (number, unit) = part.split_at(part.len() - 1);
+        let mut pieces = number.split('.');
+        let whole = pieces.next().unwrap_or_default();
+        let fraction = pieces.next();
+        if !matches!(unit, "w" | "d" | "h" | "m")
+            || whole.is_empty()
+            || pieces.next().is_some()
+            || !whole.chars().all(|c| c.is_ascii_digit())
+            || fraction.is_some_and(|f| f.is_empty() || !f.chars().all(|c| c.is_ascii_digit()))
+        {
+            return Err(invalid());
+        }
+        any |= number.chars().any(|c| matches!(c, '1'..='9'));
+    }
+    if !any {
+        return Err("The time spent must be more than zero".into());
+    }
+    Ok(parts.join(" "))
+}
+
+/// `YYYY-MM-DDTHH:MM:SS.mmm±HHMM`, as JIRA's worklog `started` takes it.
+fn started(value: &str) -> Result<&str, String> {
+    let bytes = value.as_bytes();
+    let shape = b"0000-00-00T00:00:00.000+0000";
+    let valid = bytes.len() == shape.len()
+        && bytes
+            .iter()
+            .zip(shape)
+            .all(|(byte, pattern)| match pattern {
+                b'0' => byte.is_ascii_digit(),
+                b'+' => matches!(byte, b'+' | b'-'),
+                other => byte == other,
+            });
+    if valid {
+        Ok(value)
+    } else {
+        Err("Invalid start time".into())
+    }
+}
+
+fn worklog_body(work: JiraWork) -> Result<Value, String> {
+    let mut body = json!({
+        "timeSpent": time_spent(&work.time_spent)?,
+        "started": started(work.started.trim())?,
+    });
+    let comment = work.comment.trim();
+    if comment.chars().count() > 32_000 {
+        return Err("A worklog comment has at most 32000 characters".into());
+    }
+    if !comment.is_empty() {
+        body["comment"] = json!(comment);
+    }
+    Ok(body)
+}
+
+/// Logs the user's work on an issue; JIRA lowers the remaining estimate by it
+/// (`adjustEstimate=auto`, as its Log work dialog does). The issue is read again after.
+#[tauri::command]
+pub async fn task_jira_log_work(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Jira>,
+    tasks: tauri::State<'_, Tasks>,
+    task_id: String,
+    work: JiraWork,
+) -> Result<Document, String> {
+    let body = worklog_body(work)?;
+    let issue = tasks.snapshot()?.jira_of(&task_id)?;
+    let config = state.load()?.ok_or("JIRA is not configured")?;
+    if issue.origin != config.origin {
+        return Err("This issue is from another JIRA than the one connected".into());
+    }
+    let api = Api::new(&config)?;
+    let key = issue_key(&issue.key)?;
+    api.request(
+        reqwest::Method::POST,
+        &format!("/rest/api/2/issue/{key}/worklog"),
+        &[("adjustEstimate", "auto".into())],
+        Some(body),
+    )
+    .await?;
+    let read = read_issue(&api, &config.origin, key).await?;
+    save(&app, &tasks, move |document| {
+        document.apply_jira_issue(read);
+        Ok(())
+    })
+}
+
 /// The Markdown preview of a description typed in wiki markup; nothing is sent anywhere.
 #[tauri::command]
 pub fn task_jira_preview(wiki: String) -> String {
@@ -781,6 +909,65 @@ mod tests {
         ] {
             assert!(edit_fields(bad).is_err());
         }
+    }
+
+    #[test]
+    fn time_tracking_is_read_and_worklogs_send_only_valid_values() {
+        let tracking = parse_time_tracking(Some(&json!({
+            "originalEstimate":"2d","remainingEstimate":"1d 3h","timeSpent":"5h",
+            "originalEstimateSeconds":57600,"remainingEstimateSeconds":39600,
+            "timeSpentSeconds":18000
+        })));
+        assert_eq!(tracking.remaining_estimate, "1d 3h");
+        assert_eq!(tracking.time_spent_seconds, Some(18000));
+        assert_eq!(
+            parse_time_tracking(Some(&json!({}))),
+            TimeTracking::default()
+        );
+        assert_eq!(parse_time_tracking(None), TimeTracking::default());
+
+        assert_eq!(time_spent(" 1D  4h ").unwrap(), "1d 4h");
+        assert_eq!(time_spent("1.5h").unwrap(), "1.5h");
+        for bad in [
+            "",
+            "2",
+            "h",
+            "2x",
+            "1.h",
+            "1..5h",
+            "0m",
+            "2ğ",
+            "1h 2h 3h 4h 5m",
+            "-1h",
+        ] {
+            assert!(time_spent(bad).is_err(), "{bad}");
+        }
+        assert!(started("2026-11-30T09:15:00.000+0300").is_ok());
+        assert!(started("2026-11-30T09:15:00.000-0500").is_ok());
+        for bad in [
+            "2026-11-30",
+            "2026-11-30T09:15:00+03:00",
+            "2026-11-30T09:15:00.000Z",
+        ] {
+            assert!(started(bad).is_err(), "{bad}");
+        }
+        let body = worklog_body(JiraWork {
+            time_spent: "2h".into(),
+            started: "2026-11-30T09:15:00.000+0300".into(),
+            comment: "  ".into(),
+        })
+        .unwrap();
+        assert_eq!(
+            body,
+            json!({"timeSpent":"2h","started":"2026-11-30T09:15:00.000+0300"})
+        );
+        let body = worklog_body(JiraWork {
+            time_spent: "30m".into(),
+            started: "2026-11-30T09:15:00.000+0300".into(),
+            comment: " Review ".into(),
+        })
+        .unwrap();
+        assert_eq!(body["comment"], "Review");
     }
 
     #[test]

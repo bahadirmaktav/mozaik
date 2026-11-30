@@ -32,7 +32,10 @@ import {
   groups,
   isCollapsed,
   jiraColumns,
+  jiraStarted,
   labelColor,
+  localDateTime,
+  loggedShare,
   priorityLevel,
   projectColors,
   projectKey,
@@ -1393,6 +1396,7 @@ function TaskDetail({
                   </p>
                 )}
               </div>
+              {task.jira && <TimeTrackingField key={task.id} task={task} />}
             </>
           )}
         </section>
@@ -2325,6 +2329,172 @@ function AgentBadge({ taskId }: { taskId: string }) {
 
 /** A task's labels: chips to remove and a field to add one (the labels in use on the same
  * board suggested). A JIRA issue's are saved in JIRA. */
+/**
+ * A JIRA issue's time tracking, read only as JIRA keeps it, and Log work: the time spent,
+ * when it started and a comment, sent to JIRA only on the user's Log (decision 039).
+ */
+function TimeTrackingField({ task }: { task: Task }) {
+  const tracking = task.jira?.timeTracking;
+  const [form, setForm] = useState<{
+    spent: string;
+    started: string;
+    comment: string;
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [logging, setLogging] = useState(false);
+  const spentField = useRef<HTMLInputElement>(null);
+  const formOpen = form !== null;
+  useEffect(() => {
+    if (formOpen) spentField.current?.focus();
+  }, [formOpen]);
+  const share = tracking ? loggedShare(tracking) : null;
+  const facts = tracking
+    ? [
+        ["Logged", tracking.timeSpent],
+        ["Remaining", tracking.remainingEstimate],
+        ["Estimate", tracking.originalEstimate],
+      ].filter(([, value]) => value)
+    : [];
+  function open() {
+    setError(null);
+    setForm({ spent: "", started: localDateTime(new Date()), comment: "" });
+  }
+  async function log() {
+    if (!form || logging) return;
+    const started = jiraStarted(form.started);
+    if (!form.spent.trim()) {
+      setError("Enter the time spent, for example 2h 30m or 1d");
+      return;
+    }
+    if (!started) {
+      setError("Enter when the work started");
+      return;
+    }
+    setLogging(true);
+    const failure = await tasks.jiraLogWork(task.id, {
+      timeSpent: form.spent,
+      started,
+      comment: form.comment,
+    });
+    setLogging(false);
+    setError(failure);
+    if (!failure) setForm(null);
+  }
+  return (
+    <div className="task-time" role="group" aria-label="Time tracking">
+      <span className="task-field-name" aria-hidden="true">
+        Time tracking
+      </span>
+      <div className="task-time-box">
+        {share !== null && (
+          <div
+            className="task-time-bar"
+            role="meter"
+            aria-label="Time logged"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(share * 100)}
+          >
+            <span style={{ width: `${share * 100}%` }} />
+          </div>
+        )}
+        <div className="task-time-row">
+          <span className="task-time-facts">
+            {facts.length === 0
+              ? "No estimate or logged time"
+              : facts.map(([name, value]) => (
+                  <span key={name}>
+                    <span className="muted">{name}</span> {value}
+                  </span>
+                ))}
+          </span>
+          {!form && (
+            <button type="button" onClick={open}>
+              Log work
+            </button>
+          )}
+        </div>
+        {form && (
+          <form
+            className="task-time-form"
+            aria-label="Log work"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void log();
+            }}
+            onKeyDown={(event) => {
+              // Escape cancels the form, not the details panel.
+              if (event.key !== "Escape" || event.nativeEvent.isComposing)
+                return;
+              event.preventDefault();
+              setForm(null);
+              setError(null);
+            }}
+          >
+            <div className="task-time-fields">
+              <label>
+                <span>Time spent</span>
+                <input
+                  ref={spentField}
+                  placeholder="e.g. 2h 30m"
+                  maxLength={40}
+                  value={form.spent}
+                  aria-invalid={!!error}
+                  onChange={(event) => {
+                    setForm({ ...form, spent: event.target.value });
+                    setError(null);
+                  }}
+                />
+              </label>
+              <label>
+                <span>Started</span>
+                <input
+                  type="datetime-local"
+                  value={form.started}
+                  onChange={(event) =>
+                    setForm({ ...form, started: event.target.value })
+                  }
+                />
+              </label>
+            </div>
+            <label>
+              <span>Comment</span>
+              <textarea
+                className="task-markdown"
+                placeholder="Optional, in JIRA wiki markup"
+                spellCheck={false}
+                value={form.comment}
+                onChange={(event) =>
+                  setForm({ ...form, comment: event.target.value })
+                }
+              />
+            </label>
+            {error && (
+              <p className="tasks-error" role="alert">
+                {error}
+              </p>
+            )}
+            <div className="task-start-actions">
+              <button
+                type="button"
+                onClick={() => {
+                  setForm(null);
+                  setError(null);
+                }}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="primary" disabled={logging}>
+                {logging ? "Logging…" : "Log work"}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function LabelsField({ doc, task }: { doc: TasksDocument; task: Task }) {
   const [text, setText] = useState("");
   const suggestions = `task-labels-${task.id}`;

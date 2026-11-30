@@ -64,6 +64,27 @@ pub struct JiraIssue {
     /// False once a refresh no longer returned it; kept only for its agent work.
     #[serde(default = "yes")]
     pub on_board: bool,
+    /// JIRA's time tracking, shown read only; work is logged through JIRA (decision 039).
+    #[serde(default)]
+    pub time_tracking: TimeTracking,
+}
+/// An issue's estimate, remaining estimate and logged time as JIRA writes them ("1d 3h")
+/// and in seconds; empty when JIRA has none.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TimeTracking {
+    #[serde(default)]
+    pub original_estimate: String,
+    #[serde(default)]
+    pub remaining_estimate: String,
+    #[serde(default)]
+    pub time_spent: String,
+    #[serde(default)]
+    pub original_estimate_seconds: Option<u64>,
+    #[serde(default)]
+    pub remaining_estimate_seconds: Option<u64>,
+    #[serde(default)]
+    pub time_spent_seconds: Option<u64>,
 }
 /// One issue read from JIRA: `status` is its status category.
 pub(crate) struct ImportedIssue {
@@ -1198,6 +1219,7 @@ mod tests {
                 description_wiki: String::new(),
                 updated: "1".into(),
                 on_board: true,
+                time_tracking: Default::default(),
             },
             summary: summary.into(),
             description: String::new(),

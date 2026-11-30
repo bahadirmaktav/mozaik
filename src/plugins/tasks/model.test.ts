@@ -5,7 +5,10 @@ import {
   anchors,
   groups,
   jiraColumns,
+  jiraStarted,
   labelColor,
+  localDateTime,
+  loggedShare,
   priorityLevel,
   projectColors,
   projectKey,
@@ -238,5 +241,39 @@ describe("markdown preview", () => {
       href: "javascript:alert(1)",
       children: ["link"],
     });
+  });
+});
+
+describe("JIRA time tracking", () => {
+  it("writes a local start time in JIRA's worklog format with its offset", () => {
+    const local = localDateTime(new Date(2026, 10, 30, 9, 5));
+    expect(local).toBe("2026-11-30T09:05");
+    const started = jiraStarted(local)!;
+    expect(started).toMatch(/^2026-11-30T09:05:00\.000[+-]\d{4}$/);
+    const offset = -new Date(2026, 10, 30, 9, 5).getTimezoneOffset();
+    const sign = started.slice(-5, -4) === "-" ? -1 : 1;
+    const minutes =
+      sign * (Number(started.slice(-4, -2)) * 60 + Number(started.slice(-2)));
+    expect(minutes).toBe(offset);
+    expect(jiraStarted("")).toBeNull();
+    expect(jiraStarted("2026-11-30")).toBeNull();
+  });
+
+  it("shares logged time against logged plus remaining", () => {
+    const share = (
+      spent: number | null,
+      remaining: number | null,
+      original: number | null,
+    ) =>
+      loggedShare({
+        timeSpentSeconds: spent,
+        remainingEstimateSeconds: remaining,
+        originalEstimateSeconds: original,
+      });
+    expect(share(3600, 3600, 7200)).toBe(0.5);
+    expect(share(7200, 0, 3600)).toBe(1);
+    expect(share(null, null, 7200)).toBe(0);
+    expect(share(null, null, null)).toBeNull();
+    expect(share(1800, null, null)).toBe(1);
   });
 });

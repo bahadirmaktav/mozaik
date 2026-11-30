@@ -318,6 +318,7 @@ pub fn run() {
             task_jira::task_jira_refresh,
             task_jira::task_jira_move,
             task_jira::task_jira_edit,
+            task_jira::task_jira_log_work,
             task_jira::task_jira_preview,
             notes::notes_snapshot,
             notes::notes_read,

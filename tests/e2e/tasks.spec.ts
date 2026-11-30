@@ -82,6 +82,14 @@ async function installFakeBackend(page: Page, seed: boolean | "jira" = false) {
           descriptionWiki: wiki,
           updated: "1",
           onBoard: true,
+          timeTracking: {
+            originalEstimate: "1d",
+            remainingEstimate: "6h",
+            timeSpent: "2h",
+            originalEstimateSeconds: 28800,
+            remainingEstimateSeconds: 21600,
+            timeSpentSeconds: 7200,
+          },
         },
       });
       doc.jiraBoard = {
@@ -140,6 +148,20 @@ async function installFakeBackend(page: Page, seed: boolean | "jira" = false) {
             )!.name;
           }
           if (edit.labels !== undefined) t.labels = edit.labels;
+        });
+      // Rust checks the duration; here only whole hours, which JIRA takes off the remaining.
+      jira.logWork = (id: string, work: Record<string, string>) =>
+        send("logWork", [id, work], () => {
+          const hours = /^(\d+)h$/.exec(work.timeSpent.trim());
+          if (!hours) throw new Error("Enter the time spent as JIRA writes it");
+          const t = issue(id).jira.timeTracking;
+          t.timeSpentSeconds += Number(hours[1]) * 3600;
+          t.remainingEstimateSeconds = Math.max(
+            0,
+            t.remainingEstimateSeconds - Number(hours[1]) * 3600,
+          );
+          t.timeSpent = `${t.timeSpentSeconds / 3600}h`;
+          t.remainingEstimate = `${t.remainingEstimateSeconds / 3600}h`;
         });
       jira.preview = async (wiki: string) => toMarkdown(wiki);
     }
@@ -1202,6 +1224,61 @@ test("dragging a JIRA issue to another column moves it in JIRA", async ({
     .getByRole("button", { name: "Local" })
     .click();
   await expect(titles(page, "Todo")).toHaveText(["Alpha", "Beta", "Gamma"]);
+});
+
+test("a JIRA issue shows its time tracking and logs work from its details", async ({
+  page,
+}) => {
+  await start(page, "jira");
+  await page
+    .getByRole("group", { name: "Board" })
+    .getByRole("button", { name: "JIRA" })
+    .click();
+  await page.locator(".task-row", { hasText: "Imported issue" }).click();
+  const details = page.getByRole("complementary", { name: "Task details" });
+  const time = details.getByRole("group", { name: "Time tracking" });
+  await expect(time.locator(".task-time-facts")).toHaveText(
+    "Logged 2hRemaining 6hEstimate 1d",
+  );
+  await expect(
+    time.getByRole("meter", { name: "Time logged" }),
+  ).toHaveAttribute("aria-valuenow", "25");
+  const logged = () =>
+    page.evaluate(() =>
+      (window as any).__tasks.jira.filter((c: unknown[]) => c[0] === "logWork"),
+    );
+
+  // Escape closes the form, not the details; nothing is sent.
+  await time.getByRole("button", { name: "Log work" }).click();
+  const spent = time.getByRole("textbox", { name: "Time spent" });
+  await expect(spent).toBeFocused();
+  await spent.press("Escape");
+  await expect(time.getByRole("form", { name: "Log work" })).toHaveCount(0);
+  await expect(details).toBeVisible();
+
+  // JIRA's refusal stays in the form; a valid entry is sent once and the times update.
+  await time.getByRole("button", { name: "Log work" }).click();
+  await spent.fill("soon");
+  await time.getByRole("button", { name: "Log work" }).click();
+  await expect(time.getByRole("alert")).toContainText("Enter the time spent");
+  await spent.fill("2h");
+  await time.getByRole("textbox", { name: "Comment" }).fill("Reviewed");
+  await time.getByRole("button", { name: "Log work" }).click();
+  await expect(time.getByRole("form", { name: "Log work" })).toHaveCount(0);
+  await expect(time.locator(".task-time-facts")).toHaveText(
+    "Logged 4hRemaining 4hEstimate 1d",
+  );
+  const calls = await logged();
+  expect(calls).toHaveLength(2);
+  const [, id, work] = calls[1];
+  expect(id).toBe("Issue");
+  expect(work.timeSpent).toBe("2h");
+  expect(work.comment).toBe("Reviewed");
+  expect(work.started).toMatch(
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000[+-]\d{4}$/,
+  );
+  // Logging work moves no card.
+  await expect(titles(page, "To Do")).toHaveText(["Imported issue"]);
 });
 
 test("Settings keep the saved connections and reconnect with the kept token", async ({

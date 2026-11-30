@@ -1960,6 +1960,64 @@ button.danger:hover {
   border-radius: 4px;
   background: color-mix(in srgb, var(--canvas) 85%, transparent);
 }
+/* A JIRA issue's time tracking under its description: JIRA's bar and times, read only,
+   and the Log work form. */
+.task-time {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.task-time-box {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--canvas);
+}
+.task-time-bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--border);
+}
+.task-time-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.task-time-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+.task-time-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: calc(12px * var(--ide-zoom));
+}
+.task-time-form {
+  display: grid;
+  gap: 8px;
+}
+.task-time-form label,
+.task-time-fields > label {
+  display: grid;
+  gap: 4px;
+}
+.task-time-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+.task-time-form textarea {
+  min-height: 60px;
+  background: var(--surface);
+  resize: vertical;
+}
 .task-markdown {
   resize: none;
   color: inherit;
