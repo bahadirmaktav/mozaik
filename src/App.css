@@ -1839,6 +1839,7 @@ button.danger:hover {
   margin-bottom: -6px;
 }
 .task-description > .task-field-name,
+.task-time > .task-field-name,
 .task-labels-field > .task-field-name {
   margin-bottom: 0;
 }
@@ -2003,15 +2004,12 @@ button.danger:hover {
   display: grid;
   gap: 8px;
 }
-.task-time-form label,
-.task-time-fields > label {
+.task-time-form label {
   display: grid;
   gap: 4px;
 }
-.task-time-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 8px;
+.task-time-form input {
+  max-width: 220px;
 }
 .task-time-form textarea {
   min-height: 60px;

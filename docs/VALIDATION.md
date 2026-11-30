@@ -796,8 +796,8 @@ Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent s
    transition; the merge request links the issue. Unassign an issue with agent work: after
    Refresh it is under Other, off board, and can be deleted.
    Time tracking: an issue with an estimate and logged work shows the same times and bar as
-   JIRA; one without shows none. Log work (`2h 30m`, a start time yesterday, a comment) appears
-   in the issue's Work Log with that start and lowers its remaining estimate; an invalid
+   JIRA; one without shows none. Log work (`2h 30m`, a comment) appears in the issue's
+   Work Log, started at the moment of Log in your time zone, and lowers its remaining estimate; an invalid
    duration is refused in Mozaik, and a board without time tracking shows JIRA's reason.
 8. Open Tasks with a `tasks.json` from v0.20.1 that has lists: each task shows its list as a
    label, Inbox tasks none; `tasks-v1.json` appears after the first change. Add a label with

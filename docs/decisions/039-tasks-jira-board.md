@@ -55,8 +55,9 @@ the user places a card, and the agent state on it (Running, Review, …) says th
   as JIRA writes them, with JIRA's bar: logged against logged plus remaining), read only and
   read with the board. **Log work** there posts a worklog whenever the user likes, not tied
   to Done or any column: the time spent in JIRA's duration format (`w`/`d`/`h`/`m` parts,
-  checked in Rust), the start time (the user's local time with its offset, now by default)
-  and an optional wiki-markup comment, with `adjustEstimate=auto` so JIRA lowers the remaining
+  checked in Rust) and an optional wiki-markup comment. JIRA needs a start time; it is the
+  moment of the user's Log, in local time with its offset, not asked (as JIRA's dialog
+  defaults to now), with `adjustEstimate=auto` so JIRA lowers the remaining
   estimate as its own dialog does. The issue is read again after. Estimates are not edited in
   Mozaik and earlier worklogs are not listed. A worklog adds to the issue rather than
   replacing anything, so it needs no `updated` check.
