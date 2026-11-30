@@ -171,7 +171,7 @@ fn codex_model_list(result: &Value) -> Vec<AgentModel> {
 /// Asks the user's `codex app-server` for its models, then ends it. A watchdog ends a server
 /// that does not answer, so the read below returns.
 fn codex_models() -> Result<Vec<AgentModel>, String> {
-    let mut child = Command::new("codex")
+    let mut child = Command::new(agent_program("codex"))
         .args(["app-server", "--stdio"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -245,7 +245,7 @@ fn opencode_model_list(output: &str) -> Vec<AgentModel> {
 }
 
 fn opencode_models() -> Result<Vec<AgentModel>, String> {
-    let mut child = Command::new("opencode")
+    let mut child = Command::new(agent_program("opencode"))
         .arg("models")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -483,6 +483,51 @@ const CODEX_TASK_CONFIG: [&str; 8] = [
     "features.in_app_browser=false",
 ];
 
+/// The program started for an agent CLI. On Windows Rust finds only `<name>.exe` on PATH,
+/// while npm installs a `<name>.cmd` shim: the executable that shim runs is started instead
+/// (through cmd.exe, Stop would end cmd.exe and leave the agent running).
+fn agent_program(name: &str) -> std::path::PathBuf {
+    if cfg!(windows)
+        && let Some(path) = std::env::var_os("PATH")
+        && let Some(found) = windows_program(std::env::split_paths(&path), name)
+    {
+        return found;
+    }
+    name.into()
+}
+
+fn windows_program(
+    dirs: impl Iterator<Item = std::path::PathBuf>,
+    name: &str,
+) -> Option<std::path::PathBuf> {
+    dirs.into_iter().find_map(|dir| {
+        let exe = dir.join(format!("{name}.exe"));
+        if exe.is_file() {
+            return Some(exe);
+        }
+        let shim = std::fs::read_to_string(dir.join(format!("{name}.cmd"))).ok()?;
+        shim_target(&dir, &shim)
+    })
+}
+
+/// The executable an npm `.cmd` shim runs: `"%dp0%\node_modules\…\<name>.exe" %*`. Shims that
+/// run a script through Node are left alone.
+fn shim_target(dir: &std::path::Path, shim: &str) -> Option<std::path::PathBuf> {
+    shim.lines().find_map(|line| {
+        let (relative, _) = line.trim().strip_prefix("\"%dp0%\\")?.split_once('"')?;
+        let parts: Vec<&str> = relative.split('\\').collect();
+        if !relative.to_ascii_lowercase().ends_with(".exe")
+            || parts.iter().any(|part| part.is_empty() || *part == "..")
+        {
+            return None;
+        }
+        let path = parts
+            .iter()
+            .fold(dir.to_path_buf(), |path, part| path.join(part));
+        path.is_file().then_some(path)
+    })
+}
+
 /// PATH for Codex's Windows sandbox, without the Store's app execution aliases
 /// (`%LOCALAPPDATA%\Microsoft\WindowsApps`): its restricted token cannot start them, so
 /// Codex, which prefers the Store's `pwsh` alias found there, failed every command with
@@ -514,7 +559,7 @@ fn start_codex(
     options: &AgentOptions,
     resume: Option<&str>,
 ) -> Result<(Child, ChildStdin, BufReader<ChildStdout>, String), String> {
-    let mut command = Command::new("codex");
+    let mut command = Command::new(agent_program("codex"));
     command
         .args(["app-server", "--stdio"])
         .args(CODEX_TASK_CONFIG);
@@ -634,7 +679,7 @@ fn start_claude(
     let session_id = resume
         .map(str::to_owned)
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let mut child = Command::new("claude")
+    let mut child = Command::new(agent_program("claude"))
         .args(claude_args(&session_id, resume.is_some(), options))
         .current_dir(directory)
         .stdin(Stdio::piped())
@@ -675,7 +720,7 @@ fn start_opencode(
         .port();
     drop(listener);
     let password = uuid::Uuid::new_v4().to_string();
-    let mut command = Command::new("opencode");
+    let mut command = Command::new(agent_program("opencode"));
     command
         .args([
             "serve",
@@ -2089,6 +2134,40 @@ mod tests {
             [r"C:\Windows\System32", r"C:\Program Files\Git\cmd"].map(std::path::PathBuf::from)
         );
         assert!(CODEX_TASK_CONFIG.contains(&"features.computer_use=false"));
+    }
+
+    #[test]
+    fn an_npm_shim_starts_the_executable_it_runs() {
+        use std::fs;
+        let root = tempfile::tempdir().unwrap();
+        let (npm, native) = (root.path().join("npm"), root.path().join("native"));
+        let bin = npm.join("node_modules").join("opencode-ai").join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        fs::create_dir_all(&native).unwrap();
+        fs::write(bin.join("opencode.exe"), b"").unwrap();
+        fs::write(
+            npm.join("opencode.cmd"),
+            "@ECHO off\r\nSETLOCAL\r\nCALL :find_dp0\r\n\"%dp0%\\node_modules\\opencode-ai\\bin\\opencode.exe\"   %*\r\n",
+        )
+        .unwrap();
+        // A Node shim, a shim reaching outside its folder and a missing target are not used.
+        fs::write(
+            npm.join("codex.cmd"),
+            "\"%_prog%\"  \"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\r\n",
+        )
+        .unwrap();
+        fs::write(npm.join("claude.cmd"), "\"%dp0%\\..\\claude.exe\" %*\r\n").unwrap();
+        fs::write(native.join("claude.exe"), b"").unwrap();
+        let dirs = || [npm.clone(), native.clone()].into_iter();
+        assert_eq!(
+            windows_program(dirs(), "opencode"),
+            Some(bin.join("opencode.exe"))
+        );
+        assert_eq!(windows_program(dirs(), "codex"), None);
+        assert_eq!(
+            windows_program(dirs(), "claude"),
+            Some(native.join("claude.exe"))
+        );
     }
 
     #[test]

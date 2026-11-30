@@ -1865,6 +1865,16 @@ Merged into `main` for v0.20.0.
   test runs on Unix only), Clippy with `-D warnings`, `cargo fmt`. Not run natively: connecting
   GitLab, JIRA and SonarQube on Windows or Linux.
 
+## Tasks agents installed with npm on Windows ([036](decisions/036-tasks-agent-board.md), 2026-11-30)
+
+- A Tasks OpenCode agent failed with "program not found" when `opencode` came from
+  `npm i -g opencode-ai`: npm puts `opencode.cmd`, not an `.exe`, on `PATH`. Rust now starts the
+  `.exe` such a shim runs (`agent_program` in `task_agent_processes.rs`), for Claude, Codex and
+  OpenCode alike; Node-script shims are not resolved.
+- Checks: a Rust test of the shim reading; on Windows 11 the resolver found the npm
+  `opencode.exe` (1.19.6), `codex.exe` and `claude.exe` on the real `PATH` and each ran
+  `--version`. Not run natively: a Tasks agent started with OpenCode from the app.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

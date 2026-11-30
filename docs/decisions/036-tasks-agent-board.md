@@ -43,6 +43,9 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   `--session-id`, and `opencode serve` on a free loopback port with a random password
   (`/api/session`, `/api/event`, permission replies). The installed CLIs' own logins are used;
   Mozaik keeps no provider key. Different tasks run in parallel, each in its own folder.
+  On Windows, where Rust finds only `<name>.exe` on `PATH`, an npm `<name>.cmd` shim that runs
+  an `.exe` below its own folder (`opencode-ai`) starts that executable directly; the shim is
+  never run through cmd.exe, whose end on Stop would leave the agent running.
 - Agents run in their auto modes, so they ask rarely: Codex in its `workspace-write` sandbox
   with `approvalsReviewer: "auto_review"` (its own reviewer decides what would leave the
   sandbox), Claude with `--permission-mode auto` (its classifier allows or blocks each action)
