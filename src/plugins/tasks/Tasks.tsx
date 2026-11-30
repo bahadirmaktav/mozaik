@@ -429,14 +429,14 @@ function ListScreen({
   addRequest: number;
 }) {
   const attention = useAgentAttention();
-  const list = selection(doc);
+  const shown = selection(doc);
   // The selection is a new object with every document; its key keeps memos and effects.
-  const listKey = JSON.stringify(list);
-  const grouped = useMemo(() => groups(doc, list), [doc, listKey]);
+  const shownKey = JSON.stringify(shown);
+  const grouped = useMemo(() => groups(doc, shown), [doc, shownKey]);
   const mode: Mode = doc.preferences.mode === "jira" ? "jira" : "local";
   const sections = useMemo(
-    () => sectionsOf(doc, grouped, list),
-    [doc, grouped, listKey],
+    () => sectionsOf(doc, grouped, shown),
+    [doc, grouped, shownKey],
   );
   const sectionOf = (key: string) => sections.find((s) => s.key === key);
   const { jira } = useIntegrations();
@@ -466,7 +466,7 @@ function ListScreen({
       ?.querySelector<HTMLElement>(`[data-task="${CSS.escape(id)}"] .task-open`)
       ?.focus();
   // Adding moves with the selection: another label starts without an open quick add.
-  useEffect(() => setAdding(null), [listKey]);
+  useEffect(() => setAdding(null), [shownKey]);
   useEffect(() => {
     if (!pendingAdd.current) return;
     pendingAdd.current = false;
@@ -634,7 +634,7 @@ function ListScreen({
   const labels = allLabels(doc);
   const pick = (selected: Selection) => ({
     label: selectionName(selected),
-    checked: sameSelection(list, selected),
+    checked: sameSelection(shown, selected),
     action: () => void tasks.select(selected),
   });
   const pickerItems: MenuItem[] = [
@@ -643,7 +643,7 @@ function ListScreen({
     ...(labels.length > 0 ? ["separator" as const] : []),
     ...labels.map((name) => pick({ kind: "label", name })),
   ];
-  const label = selectionName(list);
+  const label = selectionName(shown);
   const rest = (key: string) =>
     (sectionOf(key)?.tasks ?? []).filter((t) => t.id !== dragView?.id);
   const dropBefore =
@@ -710,7 +710,7 @@ function ListScreen({
   const quickAdd = (status: Status) => (
     <QuickAdd
       status={status}
-      labels={list.kind === "label" ? [list.name] : []}
+      labels={shown.kind === "label" ? [shown.name] : []}
       onClose={() => setAdding(null)}
     />
   );

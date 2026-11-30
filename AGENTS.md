@@ -169,7 +169,7 @@ These invariants must remain true:
 - Tasks is one application-wide panel over tasks with labels (shown all, without a label or
   by one label; `docs/decisions/038-tasks-labels.md`), three statuses, manual order,
   priorities and a Markdown description, stored in one local JSON file owned by
-  Rust. Never delete a task or list without confirmation, never overwrite a damaged or newer
+  Rust. Never delete a task without confirmation, never overwrite a damaged or newer
   `tasks.json`, and keep search, other filters, due dates, reminders, subtasks, task context
   menus, sync and SQLite out of scope (see `docs/decisions/005-tasks.md`). From 900 px it is a
   Kanban board whose tasks can be handed to one coding agent session each, in a local worktree
