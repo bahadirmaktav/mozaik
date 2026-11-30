@@ -660,6 +660,43 @@ test("Start work can switch modes without task side effects", async ({
   expect(await fake(page)).toEqual(before);
 });
 
+test("Start work refuses a new branch outside the branch name rule", async ({
+  page,
+}) => {
+  await start(page, true);
+  await page.evaluate(async () => {
+    const path = "/src/services/preferences.ts";
+    const loaded =
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find((url) => new URL(url).pathname === path) ?? path;
+    const { preferencesBackend, defaultPreferences } = await import(loaded);
+    await preferencesBackend.set({
+      ...defaultPreferences,
+      taskBranchRule: "^feature/[A-Z]+-\\d+-[a-z0-9-]+$",
+    });
+  });
+  await page
+    .locator(".task-row", { hasText: "Alpha" })
+    .getByRole("button")
+    .click();
+  const form = page.getByRole("region", { name: "Start work" });
+  const refusal = form.getByRole("alert");
+  await expect(form.getByLabel("Branch", { exact: true })).toHaveValue(
+    "mozaik/alpha",
+  );
+  await expect(refusal).toContainText(
+    "does not follow the branch name rule of Settings → Tasks",
+  );
+  await expect(form.getByRole("button", { name: "Start" })).toBeDisabled();
+  await form.getByLabel("Branch", { exact: true }).fill("feature/ABC-12-alpha");
+  await expect(refusal).toHaveCount(0);
+  // A remote task's source branch follows the same rule.
+  await form.getByLabel("Workspace").selectOption("remote");
+  await expect(refusal).toContainText("branch name rule");
+});
+
 test("a local task's repository is typed or browsed to in the palette", async ({
   page,
 }) => {

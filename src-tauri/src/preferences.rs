@@ -140,6 +140,10 @@ pub struct Preferences {
     /// Where a File Manager shows pinned items: `menu` behind its button, `sidebar` at its left.
     #[serde(rename = "pinsPlacement")]
     pub pins_placement: String,
+    /// A regular expression new task branches must match (as a GitLab push rule's branch name
+    /// rule): Start work refuses another name. `None` lets any valid name start.
+    #[serde(rename = "taskBranchRule")]
+    pub task_branch_rule: Option<String>,
 }
 pub const DEFAULT_THEME: &str = "mozaik-dark";
 pub const DEFAULT_ICON_THEME: &str = "seti";
@@ -174,6 +178,7 @@ impl Default for Preferences {
             ide_diff_changes_only: false,
             palette_size: 100,
             pins_placement: "menu".into(),
+            task_branch_rule: None,
         }
     }
 }
@@ -309,6 +314,9 @@ impl Preferences {
                 return Err(format!("Invalid font {name:?}: one font family name"));
             }
         }
+        if let Some(rule) = &self.task_branch_rule {
+            branch_rule(rule)?;
+        }
         if self.keybindings.len() > 200 {
             return Err("Too many shortcuts".into());
         }
@@ -347,6 +355,39 @@ fn load(path: &std::path::Path) -> Result<Preferences, String> {
                 path.display()
             )
         })
+}
+
+/// The branch rule as a regular expression: at most 500 characters, compiled with a size
+/// limit (Rust's `regex` is RE2's syntax, as GitLab's push rules are).
+fn branch_rule(rule: &str) -> Result<regex::Regex, String> {
+    if rule.trim().is_empty() || rule.chars().count() > 500 || rule.chars().any(char::is_control) {
+        return Err("The branch name rule must be one line of at most 500 characters".into());
+    }
+    regex::RegexBuilder::new(rule)
+        .size_limit(1 << 20)
+        .build()
+        .map_err(|error| format!("The branch name rule is not a valid regular expression: {error}"))
+}
+/// Refuses a new task branch that does not match the branch name rule of Settings → Tasks.
+/// The rule is read again for every start, so a change applies at once.
+pub fn check_task_branch(app: &tauri::AppHandle, branch: &str) -> Result<(), String> {
+    let preferences = {
+        let _guard = LOCK.lock().map_err(|e| e.to_string())?;
+        load(&path(app)?)?
+    };
+    check_branch(preferences.task_branch_rule.as_deref(), branch)
+}
+fn check_branch(rule: Option<&str>, branch: &str) -> Result<(), String> {
+    let Some(rule) = rule else {
+        return Ok(());
+    };
+    if branch_rule(rule)?.is_match(branch) {
+        Ok(())
+    } else {
+        Err(format!(
+            "The branch {branch} does not follow the branch name rule of Settings → Tasks ({rule})"
+        ))
+    }
 }
 
 /// Which start folder: new terminals or new File Manager panels.
@@ -471,6 +512,25 @@ pub fn set_preferences(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_task_branches_follow_the_branch_rule() {
+        let rule = r"^(feature|bugfix)/[A-Z]+-\d+-[a-z0-9-]+$";
+        assert!(check_branch(None, "anything").is_ok());
+        assert!(check_branch(Some(rule), "feature/ABC-1234-fix-login").is_ok());
+        let refused = check_branch(Some(rule), "mozaik/fix-login").unwrap_err();
+        assert!(refused.contains("mozaik/fix-login"), "{refused}");
+        assert!(check_branch(Some("(unclosed"), "x").is_err());
+        let mut preferences = Preferences {
+            task_branch_rule: Some("(unclosed".into()),
+            ..Default::default()
+        };
+        assert!(preferences.validate().is_err());
+        preferences.task_branch_rule = Some(" ".into());
+        assert!(preferences.validate().is_err());
+        preferences.task_branch_rule = Some(rule.into());
+        assert!(preferences.validate().is_ok());
+    }
 
     #[test]
     fn only_sensible_preferences_are_kept() {

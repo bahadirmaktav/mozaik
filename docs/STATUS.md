@@ -2001,6 +2001,16 @@ Merged into `main` for v0.20.0.
 - Checks: the Tasks E2E scenarios (13), Vitest (210), `tsc`, the build and Prettier passed;
   the details were looked at in Playwright's Chromium. Not run on a native WebView.
 
+## Tasks agents: a branch name rule (2026-11-30)
+
+- Settings → Tasks → **Branch name rule** takes a regular expression (for example the GitLab
+  push rule's branch name rule). Start work refuses a new local branch or a remote source
+  branch that does not match it, in the form and again in Rust (`regex`, RE2 syntax) before
+  any Git command; an existing local branch is not checked.
+- Checks: the Tasks E2E scenarios (14) with the refusal, the workspace E2E scenarios (32),
+  Vitest (210), the build, Prettier, `cargo fmt`, Clippy and the Rust tests (190) passed. Not
+  run in the desktop app or against a GitLab push rule.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

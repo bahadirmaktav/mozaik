@@ -454,6 +454,7 @@ export function Settings({
         fileManagerFolder: folder(draft.preferences.fileManagerFolder),
         notesFolder: folder(draft.preferences.notesFolder),
         powershellPrompt: folder(draft.preferences.powershellPrompt),
+        taskBranchRule: draft.preferences.taskBranchRule?.trim() || null,
       },
     };
     const { terminalFolder, fileManagerFolder, notesFolder } =
@@ -1650,6 +1651,39 @@ export function Settings({
         ...d,
         preferences: { ...d.preferences, pinsPlacement: "menu" },
       }),
+    },
+    {
+      tab: "tasks",
+      section: "Agent work",
+      label: "Branch name rule",
+      description:
+        "A regular expression every new task branch must match, such as your GitLab push rule's branch name rule. Start work refuses another name; empty allows any.",
+      keywords:
+        "branch naming regex regular expression push rule gitlab jira convention",
+      control: (
+        <input
+          type="text"
+          aria-label="Branch name rule"
+          placeholder="^(feature|bugfix)/[A-Z]+-\d+-[a-z0-9-]+$"
+          spellCheck={false}
+          maxLength={500}
+          value={draft.preferences.taskBranchRule ?? ""}
+          onChange={(e) =>
+            setDraft({
+              ...draft,
+              preferences: {
+                ...draft.preferences,
+                taskBranchRule: e.target.value || null,
+              },
+            })
+          }
+        />
+      ),
+      reset: (d) => ({
+        ...d,
+        preferences: { ...d.preferences, taskBranchRule: null },
+      }),
+      wide: true,
     },
     {
       tab: "tasks",

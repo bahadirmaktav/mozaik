@@ -164,6 +164,14 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   offers the chosen project's branches with its default as target, proposes a source branch (checked with `git check-ref-format`)
   and says that successful turns commit and push. Start is refused without Git
   `user.name`/`user.email`; Mozaik never changes Git config.
+- **Branch name rule:** Settings → Tasks → Agent work takes one regular expression (the
+  team's convention, such as a GitLab push rule's branch name rule; preference
+  `taskBranchRule`). A new task branch, local or a remote source branch, must match it: Start
+  work shows the refusal and stays disabled, and Rust checks it again with the `regex` crate
+  (RE2 syntax, as GitLab's) before any Git command. An existing local branch is not checked;
+  it was already made. Branches are linked to a JIRA issue by its key in their name, so a rule
+  that requires the key keeps every JIRA task's branch linked from its first push; Mozaik does
+  not create branches through JIRA.
 - The project is cloned into a task folder in the app cache (`task-repositories/<task id>`). A
   failed clone or start leaves the task in Todo and removes the partial clone. The clone URL
   comes from GitLab's answer, so it must have the chosen protocol's form (an `http(s)://` URL,

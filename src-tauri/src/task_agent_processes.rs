@@ -1438,6 +1438,9 @@ pub async fn task_agent_start_local(
             &crate::task_agents::task_folders(&app),
             std::path::Path::new(&request.repository),
         )?;
+        if !request.existing_branch {
+            crate::preferences::check_task_branch(&app, request.branch.trim())?;
+        }
         let options = agent_options(
             request.provider,
             request.model.take(),
@@ -1541,6 +1544,7 @@ pub async fn task_agent_start_remote(
     if request.prompt.trim().is_empty() {
         return Err("The agent prompt cannot be empty".into());
     }
+    crate::preferences::check_task_branch(&app, request.source_branch.trim())?;
     if app.state::<Sessions>().load(&request.task_id)?.is_some() {
         return Err("That task already has an agent session".into());
     }

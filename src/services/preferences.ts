@@ -85,6 +85,9 @@ export interface Preferences {
   paletteSize: number;
   /** Where a File Manager shows pinned items. */
   pinsPlacement: PinsPlacement;
+  /** A regular expression new task branches must match (a GitLab push rule's branch name
+   * rule); null lets any valid name start. Rust checks it when work starts. */
+  taskBranchRule: string | null;
 }
 /** The IDE's text sizes, in pixels: the default and the range zooming stays in. */
 export const IDE_FONT_SIZE = { default: 13, min: 8, max: 32 };
@@ -128,6 +131,7 @@ export const defaultPreferences: Preferences = {
   ideCppTheme: "follow",
   paletteSize: PALETTE_SIZE.default,
   pinsPlacement: "menu",
+  taskBranchRule: null,
 };
 
 // Outside the desktop app the choices last for the page, so the settings stay usable.

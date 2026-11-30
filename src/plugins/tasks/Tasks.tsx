@@ -49,6 +49,7 @@ import {
 import { browseFolder, pick } from "../contract/workspace";
 import { baseName, plainPath } from "../../lib/paths";
 import { windowBackend } from "../../services/windows";
+import { preferencesBackend } from "../../services/preferences";
 import {
   taskAgentsBackend,
   type AgentModel,
@@ -1733,6 +1734,36 @@ function loadModels(provider: AgentProvider) {
 const failureText = (failure: unknown) =>
   String(failure).replace(/^Error: /, "");
 
+/** The branch name rule of Settings → Tasks, followed as it changes. */
+function useBranchRule() {
+  const [rule, setRule] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void preferencesBackend
+      .get()
+      .then((preferences) => live && setRule(preferences.taskBranchRule))
+      .catch(() => {});
+    const unlisten = preferencesBackend.onChange(
+      (preferences) => live && setRule(preferences.taskBranchRule),
+    );
+    return () => {
+      live = false;
+      void unlisten.then((stop) => stop());
+    };
+  }, []);
+  return rule;
+}
+
+/** Whether a branch name matches the rule. A rule JavaScript cannot read (RE2 syntax it
+ * lacks) is left to Rust's check on start. */
+function followsRule(rule: string, branch: string) {
+  try {
+    return new RegExp(rule, "u").test(branch);
+  } catch {
+    return true;
+  }
+}
+
 /** Start work in the task's panel; the started session replaces it. */
 function StartWorkForm({ task }: { task: Task }) {
   const [started, setStarted] = useState(false);
@@ -1767,6 +1798,16 @@ function StartWorkForm({ task }: { task: Task }) {
     : `Task: ${task.title}`;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A new branch must follow the branch name rule (Rust checks it again on start).
+  const branchRule = useBranchRule();
+  const newBranch =
+    mode === "local"
+      ? existingBranch
+        ? ""
+        : branch.trim()
+      : sourceBranch.trim();
+  const ruleRefuses =
+    !!branchRule && !!newBranch && !followsRule(branchRule, newBranch);
   const gitlabReady = gitlabConnected(gitlab) && !!gitlab?.group;
 
   useEffect(() => {
@@ -2186,6 +2227,12 @@ function StartWorkForm({ task }: { task: Task }) {
           </label>
         </>
       )}
+      {ruleRefuses && (
+        <p className="tasks-error" role="alert">
+          The branch name does not follow the branch name rule of Settings →
+          Tasks: <code>{branchRule}</code>
+        </p>
+      )}
       {error && (
         <p className="tasks-error" role="alert">
           {error}
@@ -2195,6 +2242,7 @@ function StartWorkForm({ task }: { task: Task }) {
         <button
           disabled={
             busy ||
+            ruleRefuses ||
             !prompt.trim() ||
             (mode === "local"
               ? !repository || !branch || (!existingBranch && !baseRef)
