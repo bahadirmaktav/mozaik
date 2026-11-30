@@ -68,8 +68,9 @@ These invariants must remain true:
   written on the server; the renderer's CSP stays closed to the network. The other exception
   is the Tasks agent board (`docs/decisions/036-tasks-agent-board.md`): Rust's GitLab and JIRA
   requests (tokens in `credentials.json`, same-origin redirects only) and remote
-  tasks' `git clone`/`git push`, only on the user's connect, search, start, publish, retry,
-  import or Done; nothing polls.
+  tasks' `git clone`/`git push`, only on the user's connect, search, start, publish, retry or
+  Done, and the JIRA board's refresh (on Refresh or when the board is shown), moves and edits
+  (`docs/decisions/039-tasks-jira-board.md`); nothing polls.
 - Shell execution exists only as user-driven interactive PTY sessions in the Terminal plugin,
   the IDE bottom panel's Terminal view (the same sessions, started in the project folder
   the first time that view is shown) and the IDE's coding agent panels, where the user's press
@@ -172,9 +173,11 @@ These invariants must remain true:
   `tasks.json`, and keep search, other filters, due dates, reminders, subtasks, task context
   menus, sync and SQLite out of scope (see `docs/decisions/005-tasks.md`). From 900 px it is a
   Kanban board whose tasks can be handed to one coding agent session each, in a local worktree
-  or a GitLab clone that publishes one merge request, and JIRA issues can be imported; only the
-  user moves a task to Done, and dirty or unpushed task folders are never removed
-  (`docs/decisions/036-tasks-agent-board.md`).
+  or a GitLab clone that publishes one merge request; only the user moves a task (agent work
+  moves none) and dirty or unpushed task folders are never removed
+  (`docs/decisions/036-tasks-agent-board.md`). A separate JIRA board mirrors the user's issues
+  on the configured JIRA board: its columns, transitions and edits go to JIRA, never
+  overwriting a newer JIRA change (`docs/decisions/039-tasks-jira-board.md`).
 - Excalidraw is the unmodified Excalidraw editor in a panel, pinned to an exact version. Its
   toolbar, canvas, menus and shortcuts stay as they are; only file actions that would write
   outside Mozaik's save path are replaced. Drawings are local `.excalidraw` files with one

@@ -14,7 +14,9 @@ are JIRA's on JIRA tasks (2026-11-30).
   label lingers and none needs managing, renaming or deleting.
 - A **JIRA task's labels are JIRA's**: read-only in Mozaik (Rust refuses a change) and replaced
   by every import, as its title, description and priority are. Invalid JIRA labels are left
-  out rather than refused. A local task's labels are the user's.
+  out rather than refused. A local task's labels are the user's. (Since decision
+  [039](039-tasks-jira-board.md) JIRA issues are on a board of their own, where their labels
+  are edited and saved in JIRA; the label selection below is the local board's.)
 - The panel shows **All Tasks**, **No Label** (the tasks without one, what the Inbox was) or
   **one label**; the selection is kept in `tasks.json` (`preferences.selection`), and a label
   no task has any more shows All Tasks. A task added while a label is shown gets that label.

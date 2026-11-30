@@ -1943,6 +1943,28 @@ Merged into `main` for v0.20.0.
   own, unrelated to Tasks). Not run natively: converting a real schema 1 `tasks.json`, the
   label suggestions in WebView2 and WebKitGTK, an import against a real JIRA.
 
+## Tasks: a local board and a JIRA board ([039](decisions/039-tasks-jira-board.md), 2026-11-30)
+
+- The Tasks toolbar switches between **Local** and **JIRA**. The local board is the labels
+  board; the JIRA board shows the issues assigned to the user on the configured board (open,
+  or resolved in the last 14 days) in the board's own columns and order. Dragging a card to
+  another column, or its Status, applies JIRA's transition; title, description (edited as
+  wiki markup, previewed as Markdown), priority (JIRA's list) and labels are saved in JIRA,
+  refused when JIRA's copy changed since Mozaik read it. The board is read on Refresh and when
+  it is shown; nothing polls.
+- Agent work moves no card on either board; Start's JIRA transition and Done's comment and
+  worklog are gone. Done with agent work still runs the completion checks, then (JIRA) the
+  transition. The import and its status and priority rules (the three sections above) are
+  replaced by this board.
+- Checks: Rust tests for the board refresh (order, issues dropped or kept for agent work), the
+  guards that keep JIRA issues off local changes, the column and priority parsing, edit
+  validation and JIRA's error reasons; vitest for the board columns; Playwright scenarios for
+  the board, its edits and a drag to another column, with a fake JIRA adapter. Clippy with
+  `-D warnings`, `cargo fmt`, Rust tests (185), vitest (210), the build, the format check and
+  the full Playwright suite (157 passed; the File Manager's "drive without a Recycle Bin"
+  scenario failed again, and once in three runs alone: intermittent, outside Tasks) passed. Not run: anything against a real JIRA (board configuration, transitions, a refused
+  transition's reason, edits, the `updated` check), and the board in WebView2 or WebKitGTK.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

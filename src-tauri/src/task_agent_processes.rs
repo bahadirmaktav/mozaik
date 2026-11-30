@@ -1471,10 +1471,6 @@ pub async fn task_agent_start_local(
             .lock()
             .map_err(|_| "Agent processes are unavailable")?
             .insert(request.task_id.clone(), running.clone());
-        let (document, _) = app
-            .state::<Tasks>()
-            .update(|document| document.start_agent_work(&request.task_id))?;
-        let _ = app.emit("tasks-changed", document);
         let _ = app.emit("task-agent-changed", &session);
         match request.provider {
             Provider::Codex => read_codex(app, request.task_id, running, lines.unwrap()),
@@ -1587,10 +1583,6 @@ pub async fn task_agent_start_remote(
         .lock()
         .map_err(|_| "Agent processes are unavailable")?
         .insert(request.task_id.clone(), running.clone());
-    let (document, _) = app
-        .state::<Tasks>()
-        .update(|document| document.start_agent_work(&request.task_id))?;
-    let _ = app.emit("tasks-changed", document);
     let _ = app.emit("task-agent-changed", &session);
     match request.provider {
         Provider::Codex => read_codex(app, request.task_id, running, lines.unwrap()),

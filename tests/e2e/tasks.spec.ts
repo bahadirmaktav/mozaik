@@ -11,13 +11,21 @@ async function installFakeBackend(page: Page, seed: boolean | "jira" = false) {
         .find((url) => new URL(url).pathname === path) ?? path;
     const module = await import(loaded("/src/services/tasks.ts"));
     type Task = Record<string, any>;
-    const doc = {
+    const doc: Record<string, any> = {
       schemaVersion: 2,
       revision: 0,
       tasks: [] as Task[],
-      preferences: { selection: { kind: "all" } as Record<string, string> },
+      preferences: {
+        selection: { kind: "all" } as Record<string, string>,
+        mode: "local",
+      },
     };
-    const fake = { doc, fail: null as string | null, calls: [] as string[] };
+    const fake = {
+      doc,
+      fail: null as string | null,
+      calls: [] as string[],
+      jira: [] as unknown[][],
+    };
     (window as any).__tasks = fake;
     const task = (
       id: string,
@@ -43,20 +51,101 @@ async function installFakeBackend(page: Page, seed: boolean | "jira" = false) {
         task("Delta", ["Work"], "in_progress", 0),
       );
     }
-    if (seed === "jira")
+    // The JIRA board as Rust's refresh leaves it: its columns, priorities and issues.
+    const columns = [
+      { name: "To Do", statusIds: ["1"], category: "todo" },
+      { name: "In Progress", statusIds: ["3"], category: "in_progress" },
+      { name: "In Review", statusIds: ["10001"], category: "in_progress" },
+      { name: "Done", statusIds: ["6"], category: "done" },
+    ];
+    const priorities = [
+      { id: "1", name: "Highest" },
+      { id: "3", name: "Medium" },
+    ];
+    // Rust converts wiki markup to Markdown; here only *bold*.
+    const toMarkdown = (wiki: string) =>
+      wiki.replace(/^h2\. /gm, "## ").replace(/\*(\w+)\*/g, "**$1**");
+    if (seed === "jira") {
+      const wiki = "h2. Why\n\nBecause *JIRA* says so";
       doc.tasks.push({
-        ...task("Issue", ["backend"], "todo", 3),
+        ...task("Issue", ["backend"], "todo", 0),
         title: "Imported issue",
-        descriptionMarkdown: "## Why\n\nBecause **JIRA** says so",
+        descriptionMarkdown: toMarkdown(wiki),
         jira: {
           origin: "https://jira.example.com",
           key: "MOZ-7",
           url: "https://jira.example.com/browse/MOZ-7",
+          statusId: "1",
+          statusName: "To Do",
+          priorityId: "3",
+          priorityName: "Medium",
+          descriptionWiki: wiki,
+          updated: "1",
+          onBoard: true,
         },
       });
+      doc.jiraBoard = {
+        origin: "https://jira.example.com",
+        boardId: 4,
+        columns,
+        priorities,
+        refreshedAt: "",
+      };
+      const jira = (await import(loaded("/src/services/taskJira.ts")))
+        .taskJiraBackend;
+      const issue = (id: string) => {
+        const found = doc.tasks.find((t) => t.id === id);
+        if (!found?.jira) throw new Error("That task is not a JIRA issue");
+        return found;
+      };
+      const send = async (
+        name: string,
+        args: unknown[],
+        change: () => void,
+      ) => {
+        fake.jira.push([name, ...args]);
+        if (fake.fail) throw new Error(fake.fail);
+        change();
+        doc.revision++;
+        return structuredClone(doc);
+      };
+      jira.settings = async () => ({
+        origin: "https://jira.example.com",
+        boardId: 4,
+        hasToken: true,
+      });
+      jira.refresh = () => send("refresh", [], () => {});
+      jira.move = (id: string, column: number, name: string) =>
+        send("move", [id, column, name], () => {
+          const t = issue(id);
+          const target = columns[column];
+          t.jira.statusId = target.statusIds[0];
+          t.jira.statusName = target.name;
+          t.status = target.category;
+        });
+      jira.edit = (id: string, edit: Record<string, any>) =>
+        send("edit", [id, edit], () => {
+          const t = issue(id);
+          if (edit.labels?.some((l: string) => /\s/.test(l.trim())))
+            throw new Error("JIRA labels cannot contain spaces");
+          if (edit.summary !== undefined) t.title = edit.summary.trim();
+          if (edit.description !== undefined) {
+            t.jira.descriptionWiki = edit.description;
+            t.descriptionMarkdown = toMarkdown(edit.description);
+          }
+          if (edit.priorityId !== undefined) {
+            t.jira.priorityId = edit.priorityId;
+            t.jira.priorityName = priorities.find(
+              (p) => p.id === edit.priorityId,
+            )!.name;
+          }
+          if (edit.labels !== undefined) t.labels = edit.labels;
+        });
+      jira.preview = async (wiki: string) => toMarkdown(wiki);
+    }
     const ordered = (status: string) =>
       doc.tasks
-        .filter((t) => t.status === status)
+        .filter((t) => !t.jira && t.status === status)
         .sort((a, b) => a.orderKey - b.orderKey);
     const next = (status: string) =>
       Math.max(-1, ...ordered(status).map((t) => t.orderKey)) + 1;
@@ -95,16 +184,7 @@ async function installFakeBackend(page: Page, seed: boolean | "jira" = false) {
     b.updateTask = (id: string, patch: Task) =>
       save("updateTask", () => {
         const t = find(id);
-        if (
-          t.jira &&
-          (patch.title !== undefined ||
-            patch.descriptionMarkdown !== undefined ||
-            patch.priority !== undefined ||
-            patch.labels !== undefined)
-        )
-          throw new Error(
-            "A JIRA task's title, description, priority and labels come from JIRA",
-          );
+        if (t.jira) throw new Error("A JIRA issue is changed in JIRA");
         if (patch.labels) patch.labels = checkLabels(patch.labels);
         if (patch.title !== undefined && !patch.title.trim())
           throw new Error("A task needs a title");
@@ -124,6 +204,7 @@ async function installFakeBackend(page: Page, seed: boolean | "jira" = false) {
     ) =>
       save("moveTask", () => {
         const t = find(id);
+        if (t.jira) throw new Error("A JIRA issue is changed in JIRA");
         const order = ordered(status).filter((o) => o.id !== id);
         const index = before
           ? order.findIndex((o) => o.id === before)
@@ -144,11 +225,13 @@ async function installFakeBackend(page: Page, seed: boolean | "jira" = false) {
     b.clearDone = (ids: string[]) =>
       save("clearDone", () => {
         doc.tasks = doc.tasks.filter(
-          (t) => t.status !== "done" || !ids.includes(t.id),
+          (t) => t.jira || t.status !== "done" || !ids.includes(t.id),
         );
       });
     b.select = (selection: Record<string, string>) =>
       save("select", () => (doc.preferences.selection = selection));
+    b.setMode = (mode: string) =>
+      save("setMode", () => (doc.preferences.mode = mode));
   }, seed);
 }
 async function openTasks(page: Page) {
@@ -758,10 +841,17 @@ test("the toolbar shows the connections and Start work picks model, effort and a
   await expect(
     connections.locator(".task-connection:not(.connected)"),
   ).toHaveText("JIRA not connected");
-  // The import needs JIRA's connection.
+  // The JIRA board needs JIRA's connection; nothing is read without it.
+  const board = page.getByRole("group", { name: "Board" });
+  await board.getByRole("button", { name: "JIRA" }).click();
+  await expect(page.locator(".tasks-state")).toContainText(
+    "Connect JIRA in Settings → Tasks",
+  );
   await expect(
-    connections.getByRole("button", { name: "Import Tasks from JIRA" }),
+    connections.getByRole("button", { name: "Refresh" }),
   ).toBeDisabled();
+  await board.getByRole("button", { name: "Local" }).click();
+  await expect(page.locator(".tasks-picker")).toBeVisible();
 
   await page
     .locator(".task-row", { hasText: "Alpha" })
@@ -863,122 +953,139 @@ test("Clear Done deletes the shown Done tasks after a confirmation", async ({
   await installFakeBackend(page, "jira");
   await page.evaluate(() => {
     for (const task of (window as any).__tasks.doc.tasks)
-      if (["Alpha", "Beta", "Issue"].includes(task.id)) task.status = "done";
+      if (["Alpha", "Beta"].includes(task.id)) task.status = "done";
   });
   await openTasks(page);
   const clear = section(page, "Done").getByRole("button", { name: "Clear" });
   await clear.click();
   const dialog = page.getByRole("dialog", { name: "Clear Done tasks" });
+  // The JIRA board's issues are not on the local board.
   await expect(dialog).toContainText(
-    "3 Done tasks will be deleted permanently.",
+    "2 Done tasks will be deleted permanently.",
   );
-  await expect(dialog).toContainText(
-    "1 of them are from JIRA: only Mozaik's copy goes, JIRA is not changed.",
-  );
+  await expect(dialog).not.toContainText("JIRA");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   expect((await fake(page)).tasks).toHaveLength(5);
   await clear.click();
   await dialog.getByRole("button", { name: "Delete" }).click();
   await expect
     .poll(async () => (await fake(page)).tasks.map((t: any) => t.id))
-    .toEqual(["Gamma", "Delta"]);
+    .toEqual(["Gamma", "Delta", "Issue"]);
   await expect(page.getByRole("button", { name: /^Done 0$/ })).toBeVisible();
   await expect(clear).toHaveCount(0);
 });
 
-test("JIRA tasks keep JIRA's title, description, priority and labels", async ({
+test("the JIRA board mirrors JIRA's columns and saves every change in JIRA", async ({
   page,
 }) => {
   await start(page, "jira");
-  const todo = section(page, "Todo");
-  await expect(
-    todo.getByRole("button", { name: /^Alpha, Local,/ }),
-  ).toBeVisible();
-  const issue = todo.getByRole("button", {
-    name: /^Imported issue, JIRA MOZ-7,/,
+  const sent = () =>
+    page.evaluate(() =>
+      (window as any).__tasks.jira.filter((c: unknown[]) => c[0] !== "refresh"),
+    );
+  // The local board never shows the JIRA board's issues.
+  await expect(titles(page, "Todo")).toHaveText(["Alpha", "Beta", "Gamma"]);
+  const board = page.getByRole("group", { name: "Board" });
+  await board.getByRole("button", { name: "JIRA" }).click();
+  await expect(board.getByRole("button", { name: "JIRA" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect((await fake(page)).preferences.mode).toBe("jira");
+  // Showing the board reads it from JIRA.
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__tasks.jira))
+    .toEqual([["refresh"]]);
+  await expect(page.locator(".tasks-section")).toHaveCount(4);
+  await expect(page.locator(".tasks-picker")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Add task to/ })).toHaveCount(
+    0,
+  );
+  const card = section(page, "To Do").getByRole("button", {
+    name: "Imported issue, JIRA MOZ-7, Medium, backend",
   });
-  await expect(issue.locator(".task-jira")).toHaveText("JIRAMOZ-7");
-  await expect(todo.locator(".task-local").first()).toHaveText("Local");
-  await issue.click();
+  await expect(card.locator(".task-jira")).toHaveText("JIRAMOZ-7");
+  await card.click();
   const details = page.getByRole("complementary", { name: "Task details" });
   await expect(details.locator(".task-detail-key")).toHaveText("JIRA · MOZ-7");
-  const title = page.getByRole("textbox", { name: "Task title" });
-  await expect(title).toHaveAttribute("readonly", "");
-  await expect(title).toHaveValue("Imported issue");
-  // The description is JIRA's Markdown, shown and never edited.
-  await expect(details.getByRole("button", { name: "Edit" })).toHaveCount(0);
+  await expect(details.getByRole("button", { name: "Delete" })).toHaveCount(0);
+
+  // The title, priority and labels are saved in JIRA.
+  const title = details.getByRole("textbox", { name: "Task title" });
+  await title.fill("Renamed in Mozaik");
+  await title.press("Enter");
+  const priority = details.getByRole("combobox", { name: "Priority" });
+  await expect(priority.locator("option")).toHaveText(["Highest", "Medium"]);
+  await priority.selectOption("1");
+  const add = details.getByRole("combobox", { name: "Add label" });
+  await add.fill("two words");
+  await add.press("Enter");
+  await expect(page.locator(".tasks-notice")).toContainText(
+    "JIRA labels cannot contain spaces",
+  );
+  await add.fill("ui");
+  await add.press("Enter");
+  await expect.poll(sent).toEqual([
+    ["edit", "Issue", { summary: "Renamed in Mozaik" }],
+    ["edit", "Issue", { priorityId: "1" }],
+    ["edit", "Issue", { labels: ["backend", "two words"] }],
+    ["edit", "Issue", { labels: ["backend", "ui"] }],
+  ]);
   await expect(
-    details.getByRole("textbox", { name: "Description (Markdown)" }),
-  ).toHaveCount(0);
+    section(page, "To Do").getByRole("button", {
+      name: "Renamed in Mozaik, JIRA MOZ-7, Highest, backend, ui",
+    }),
+  ).toBeVisible();
+
+  // The description is JIRA's wiki markup, saved when the field is left (not while typing).
   await expect(details.locator(".task-preview strong")).toHaveText("JIRA");
-  // The priority and the labels are JIRA's too: shown, not edited.
-  await expect(page.getByRole("combobox", { name: "Priority" })).toBeDisabled();
-  await expect(details.locator(".task-label-chips")).toHaveText("backend");
-  await expect(
-    details.getByRole("combobox", { name: "Add label" }),
-  ).toHaveCount(0);
-  await expect(
-    details.getByRole("button", { name: "Remove label backend" }),
-  ).toHaveCount(0);
-  await page.keyboard.press("Escape");
-  await expect(details).toHaveCount(0);
-  // Pressing the open card again closes its panel.
-  await issue.click();
-  await expect(details).toBeVisible();
-  await issue.click();
-  await expect(details).toHaveCount(0);
+  await details.getByRole("button", { name: "Edit" }).click();
+  const text = details.getByRole("textbox", {
+    name: "Description (JIRA wiki markup)",
+  });
+  await expect(text).toHaveValue("h2. Why\n\nBecause *JIRA* says so");
+  await text.fill("Now *mine*");
+  await page.waitForTimeout(800);
+  expect(await sent()).toHaveLength(4);
+  await details.getByRole("button", { name: "Preview" }).click();
+  await expect(details.locator(".task-preview strong")).toHaveText("mine");
+  await expect.poll(sent).toHaveLength(5);
+  expect((await sent())[4]).toEqual([
+    "edit",
+    "Issue",
+    { description: "Now *mine*" },
+  ]);
+
+  // The status is the board's column, changed through JIRA.
+  const status = details.getByRole("combobox", { name: "Status" });
+  await expect(status.locator("option")).toHaveText([
+    "To Do",
+    "In Progress",
+    "In Review",
+    "Done",
+  ]);
+  await status.selectOption({ label: "In Review" });
+  await expect.poll(sent).toHaveLength(6);
+  expect((await sent())[5]).toEqual(["move", "Issue", 2, "In Review"]);
+  await expect(titles(page, "In Review")).toHaveText(["Renamed in Mozaik"]);
   expect(
     (await page.evaluate(() => (window as any).__tasks.calls)).filter(
-      (c: string) => c === "updateTask",
+      (c: string) => c === "updateTask" || c === "moveTask",
     ),
   ).toHaveLength(0);
+  await page.keyboard.press("Escape");
+  await expect(details).toHaveCount(0);
 });
 
-test("moving a JIRA task by hand asks before JIRA follows", async ({
+test("dragging a JIRA issue to another column moves it in JIRA", async ({
   page,
 }) => {
   await start(page, "jira");
-  await page.evaluate(async () => {
-    const jira = (
-      await import(
-        performance
-          .getEntriesByType("resource")
-          .map((e) => e.name)
-          .find(
-            (url) => new URL(url).pathname === "/src/services/taskJira.ts",
-          ) ?? "/src/services/taskJira.ts"
-      )
-    ).taskJiraBackend;
-    const sent: unknown[] = [];
-    (window as any).__jira = sent;
-    jira.transitions = async () => [
-      { id: "11", name: "Stop Progress", toStatus: "To Do", category: "new" },
-      {
-        id: "21",
-        name: "Start Progress",
-        toStatus: "In Progress",
-        category: "indeterminate",
-      },
-      { id: "31", name: "Resolve", toStatus: "Resolved", category: "done" },
-    ];
-    jira.transition = async (...args: unknown[]) => {
-      sent.push(args);
-    };
-  });
-  const answers: (string | boolean)[] = [];
-  const asked: string[] = [];
-  page.on("dialog", (dialog) => {
-    asked.push(dialog.message());
-    const answer = answers.shift();
-    if (answer === false) void dialog.dismiss();
-    else void dialog.accept(typeof answer === "string" ? answer : undefined);
-  });
-  const sent = () => page.evaluate(() => (window as any).__jira);
-  const status = (id: string) =>
-    fake(page).then((doc) => doc.tasks.find((t: any) => t.id === id).status);
-
-  // Dragging the card to In Progress, then accepting, sends the In Progress transition.
-  answers.push(true);
+  await page
+    .getByRole("group", { name: "Board" })
+    .getByRole("button", { name: "JIRA" })
+    .click();
+  await expect(titles(page, "To Do")).toHaveText(["Imported issue"]);
   const handle = page
     .locator(".task-row", { hasText: "Imported issue" })
     .locator(".task-handle");
@@ -988,41 +1095,21 @@ test("moving a JIRA task by hand asks before JIRA follows", async ({
   await page.mouse.move(box.x + box.width / 2 + 10, box.y + box.height / 2, {
     steps: 3,
   });
-  const delta = (await page
-    .locator(".tasks-section .task-row", { hasText: "Delta" })
-    .boundingBox())!;
-  await page.mouse.move(delta.x + 40, delta.y + delta.height - 3, { steps: 6 });
+  const target = (await section(page, "In Progress").boundingBox())!;
+  await page.mouse.move(target.x + 40, target.y + 40, { steps: 6 });
   await page.mouse.up();
-  await expect.poll(sent).toEqual([["MOZ-7", "21"]]);
-  expect(asked).toEqual(["Move MOZ-7 to In Progress in JIRA?"]);
-  expect(await status("Issue")).toBe("in_progress");
-
-  // Dismissing sends nothing; the Mozaik column stays as moved.
-  answers.push(false);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (window as any).__tasks.jira.filter((c: unknown[]) => c[0] === "move"),
+      ),
+    )
+    .toEqual([["move", "Issue", 1, "In Progress"]]);
+  await expect(titles(page, "In Progress")).toHaveText(["Imported issue"]);
+  // Back to the local board: the next panel shows it.
   await page
-    .getByRole("button", { name: /^Imported issue, JIRA MOZ-7,/ })
+    .getByRole("group", { name: "Board" })
+    .getByRole("button", { name: "Local" })
     .click();
-  await page.getByRole("combobox", { name: "Status" }).selectOption("todo");
-  await expect.poll(() => asked.length).toBe(2);
-  expect(asked[1]).toBe("Move MOZ-7 to To Do in JIRA?");
-  expect(await status("Issue")).toBe("todo");
-  expect(await sent()).toHaveLength(1);
-
-  // Done asks for the transition, a comment and a worklog.
-  answers.push(true, "Fixed by hand", "45");
-  await page.getByRole("combobox", { name: "Status" }).selectOption("done");
-  await expect.poll(sent).toEqual([
-    ["MOZ-7", "21"],
-    ["MOZ-7", "31", "Fixed by hand", 45],
-  ]);
-
-  // A local task's move asks nothing.
-  await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: /^Alpha, Local,/ }).click();
-  await page
-    .getByRole("combobox", { name: "Status" })
-    .selectOption("in_progress");
-  await expect.poll(() => status("Alpha")).toBe("in_progress");
-  expect(asked).toHaveLength(5);
-  expect(await sent()).toHaveLength(2);
+  await expect(titles(page, "Todo")).toHaveText(["Alpha", "Beta", "Gamma"]);
 });

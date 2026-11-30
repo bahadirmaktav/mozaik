@@ -75,8 +75,8 @@ selection ([038](038-tasks-labels.md)); the sections below are updated where lis
 - **Clear Done** (2026-11-30; the Done header's Clear button and the palette's Tasks: Clear
   Done Tasks…) deletes the Done tasks shown (all, without a label, or of one label) after a confirmation
   that names their number. Rust deletes only those of the confirmed tasks that are still Done
-  (`tasks_clear_done`), so one reopened meanwhile stays. A JIRA task goes only from Mozaik;
-  JIRA is not changed, and the issue comes back only if an import returns it again. Agent work
+  (`tasks_clear_done`), so one reopened meanwhile stays. It clears the local board only (JIRA
+  issues are on their own board, [039](039-tasks-jira-board.md)). Agent work
   goes as for a single delete ([036](036-tasks-agent-board.md)); a task whose folder has
   changes stays and the reason is shown. Clearing is never automatic.
 

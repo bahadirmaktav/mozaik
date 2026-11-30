@@ -1,15 +1,23 @@
-//! JIRA Server/Data Center task import and explicit workflow updates.
+//! JIRA Server/Data Center: the JIRA board's mirror (decision 039). Rust reads the board and
+//! the user's issues on Refresh and sends the user's moves and edits; nothing polls.
 //! The PAT stays in Mozaik's token file (`secrets.rs`) and is never serialized for the renderer.
 use crate::{
     files::atomic_write,
     task_agents::Sessions,
     task_jira_markup::wiki_to_markdown,
-    tasks::{Document, ImportedIssue, JiraIssue, Priority, Status, Tasks},
+    tasks::{
+        Document, ImportedIssue, JiraBoard, JiraColumn, JiraIssue, JiraPriority, Status, Tasks,
+    },
 };
 use reqwest::{StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{collections::HashSet, fs, path::PathBuf, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    path::PathBuf,
+    time::Duration,
+};
 use tauri::{Emitter, Manager};
 
 const SERVICE: &str = "mozaik.tasks.jira";
@@ -28,15 +36,6 @@ pub struct JiraSettings {
     origin: Option<String>,
     board_id: Option<u64>,
     has_token: bool,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct JiraTransition {
-    id: String,
-    name: String,
-    to_status: String,
-    category: Option<String>,
 }
 
 pub struct Jira {
@@ -182,12 +181,7 @@ impl Api {
             bytes.extend_from_slice(&chunk);
         }
         if !status.is_success() {
-            return Err(match status {
-                StatusCode::UNAUTHORIZED => "JIRA refused the token (401)".into(),
-                StatusCode::FORBIDDEN => "The JIRA token lacks permission (403)".into(),
-                StatusCode::TOO_MANY_REQUESTS => "JIRA rate-limited the request (429)".into(),
-                _ => format!("JIRA answered {status}"),
-            });
+            return Err(jira_error(status, &bytes));
         }
         if bytes.is_empty() {
             Ok(Value::Null)
@@ -201,6 +195,44 @@ impl Api {
     async fn post(&self, path: &str, body: Value) -> Result<Value, String> {
         self.request(reqwest::Method::POST, path, &[], Some(body))
             .await
+    }
+    async fn put(&self, path: &str, body: Value) -> Result<Value, String> {
+        self.request(reqwest::Method::PUT, path, &[], Some(body))
+            .await
+    }
+}
+
+/// A failed request's message, with JIRA's own reasons (a required field, a refused value).
+fn jira_error(status: StatusCode, body: &[u8]) -> String {
+    match status {
+        StatusCode::UNAUTHORIZED => return "JIRA refused the token (401)".into(),
+        StatusCode::FORBIDDEN => return "The JIRA token lacks permission (403)".into(),
+        StatusCode::TOO_MANY_REQUESTS => return "JIRA rate-limited the request (429)".into(),
+        _ => {}
+    }
+    let mut reasons: Vec<String> = Vec::new();
+    if let Ok(value) = serde_json::from_slice::<Value>(body) {
+        reasons.extend(
+            value
+                .get("errorMessages")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|message| message.as_str().map(str::to_owned)),
+        );
+        if let Some(errors) = value.get("errors").and_then(Value::as_object) {
+            reasons.extend(errors.iter().filter_map(|(field, message)| {
+                message
+                    .as_str()
+                    .map(|message| format!("{field}: {message}"))
+            }));
+        }
+    }
+    let reasons: String = reasons.join("; ").chars().take(500).collect();
+    if reasons.is_empty() {
+        format!("JIRA answered {status}")
+    } else {
+        format!("JIRA answered {status}: {reasons}")
     }
 }
 
@@ -250,26 +282,53 @@ pub async fn task_jira_connect(
     })
 }
 
+/// JIRA's status category as a Mozaik status (Done tasks are what agent cleanup follows).
+fn category(key: Option<&str>) -> Status {
+    match key {
+        Some("indeterminate") => Status::InProgress,
+        Some("done") => Status::Done,
+        _ => Status::Todo,
+    }
+}
+
+/// A string or number field as text; anything else is empty.
+fn text(value: &Value, pointer: &str) -> String {
+    match value.pointer(pointer) {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Number(number)) => number.to_string(),
+        _ => String::new(),
+    }
+}
+
 fn parse_issue(origin: &str, value: &Value) -> Option<ImportedIssue> {
     let key = issue_key(value.get("key")?.as_str()?).ok()?.to_owned();
     let fields = value.get("fields")?;
     let summary = fields.get("summary")?.as_str()?.to_owned();
-    let description = fields
+    let wiki = fields
         .get("description")
         .and_then(Value::as_str)
-        .map(wiki_to_markdown)
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .to_owned();
     Some(ImportedIssue {
+        description: wiki_to_markdown(&wiki),
         jira: JiraIssue {
             origin: origin.into(),
             url: format!("{origin}/browse/{key}"),
             key,
-            status: None,
+            status_id: text(fields, "/status/id"),
+            status_name: text(fields, "/status/name"),
+            priority_id: text(fields, "/priority/id"),
+            priority_name: text(fields, "/priority/name"),
+            description_wiki: wiki,
+            updated: text(fields, "/updated"),
+            on_board: true,
         },
         summary,
-        description,
-        status: status_category(fields),
-        priority: priority(fields),
+        status: category(
+            fields
+                .pointer("/status/statusCategory/key")
+                .and_then(Value::as_str),
+        ),
         labels: fields
             .get("labels")
             .and_then(Value::as_array)
@@ -280,45 +339,118 @@ fn parse_issue(origin: &str, value: &Value) -> Option<ImportedIssue> {
     })
 }
 
-/// JIRA's priority by name, its default scheme and the older one; any other is Medium.
-fn priority(fields: &Value) -> Priority {
-    let name = fields
-        .pointer("/priority/name")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .trim()
-        .to_lowercase();
-    match name.as_str() {
-        "highest" | "high" | "blocker" | "critical" => Priority::High,
-        "low" | "lowest" | "minor" | "trivial" => Priority::Low,
-        _ => Priority::Medium,
-    }
+/// The board's columns from its configuration; each takes the category of its first status
+/// (`categories`: status id → category). A column without statuses is left out.
+fn parse_columns(configuration: &Value, categories: &HashMap<String, Status>) -> Vec<JiraColumn> {
+    configuration
+        .pointer("/columnConfig/columns")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|column| {
+            let name = column.get("name")?.as_str()?.to_owned();
+            let status_ids: Vec<String> = column
+                .get("statuses")?
+                .as_array()?
+                .iter()
+                .map(|status| text(status, "/id"))
+                .filter(|id| !id.is_empty())
+                .collect();
+            let category = *categories.get(status_ids.first()?).unwrap_or(&Status::Todo);
+            Some(JiraColumn {
+                name,
+                status_ids,
+                category,
+            })
+        })
+        .collect()
 }
 
-/// JIRA's status category as a Mozaik column.
-fn status_category(fields: &Value) -> Status {
-    match fields
-        .pointer("/status/statusCategory/key")
-        .and_then(Value::as_str)
-    {
-        Some("indeterminate") => Status::InProgress,
-        Some("done") => Status::Done,
-        _ => Status::Todo,
-    }
+fn parse_categories(statuses: &Value) -> HashMap<String, Status> {
+    statuses
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|status| {
+            (
+                text(status, "/id"),
+                category(
+                    status
+                        .pointer("/statusCategory/key")
+                        .and_then(Value::as_str),
+                ),
+            )
+        })
+        .collect()
 }
 
-const FIELDS: &str = "summary,description,status,priority,labels";
-/// Known issues read one by one per import at most; the rest wait for the next one.
-const MAX_CHECKED: usize = 100;
+fn parse_priorities(priorities: &Value) -> Vec<JiraPriority> {
+    priorities
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|priority| {
+            Some(JiraPriority {
+                id: text(priority, "/id"),
+                name: priority.get("name")?.as_str()?.to_owned(),
+            })
+            .filter(|priority| !priority.id.is_empty())
+        })
+        .collect()
+}
 
+const FIELDS: &str = "summary,description,status,priority,labels,updated";
+/// Assigned issues still open, and those resolved in the last 14 days (the Done column).
+const JQL: &str = "assignee = currentUser() AND (resolution = Unresolved OR resolved >= -14d)";
+
+async fn read_issue(api: &Api, origin: &str, key: &str) -> Result<ImportedIssue, String> {
+    let value = api
+        .get(
+            &format!("/rest/api/2/issue/{key}"),
+            &[("fields", FIELDS.into())],
+        )
+        .await?;
+    parse_issue(origin, &value).ok_or_else(|| format!("JIRA's answer for {key} is incomplete"))
+}
+
+/// Agent work keeps an issue's task when the board no longer returns it.
+fn with_agent_work(app: &tauri::AppHandle) -> Result<HashSet<String>, String> {
+    Ok(app
+        .state::<Sessions>()
+        .list()?
+        .into_iter()
+        .map(|session| session.task_id)
+        .collect())
+}
+
+fn save(
+    app: &tauri::AppHandle,
+    tasks: &Tasks,
+    change: impl FnOnce(&mut Document) -> Result<(), String>,
+) -> Result<Document, String> {
+    let (document, _) = tasks.update(change)?;
+    let _ = app.emit("tasks-changed", &document);
+    Ok(document)
+}
+
+/// The JIRA board's columns, priorities and the issues assigned to the user, in the board's
+/// order: on the user's Refresh, or when the panel shows the JIRA board.
 #[tauri::command]
-pub async fn task_jira_import_assigned(
+pub async fn task_jira_refresh(
     app: tauri::AppHandle,
     state: tauri::State<'_, Jira>,
     tasks: tauri::State<'_, Tasks>,
 ) -> Result<Document, String> {
     let config = state.load()?.ok_or("JIRA is not configured")?;
     let api = Api::new(&config)?;
+    let configuration = api
+        .get(
+            &format!("/rest/agile/1.0/board/{}/configuration", config.board_id),
+            &[],
+        )
+        .await?;
+    let categories = parse_categories(&api.get("/rest/api/2/status", &[]).await?);
+    let priorities = parse_priorities(&api.get("/rest/api/2/priority", &[]).await?);
     let mut start = 0u64;
     let mut issues = Vec::new();
     loop {
@@ -326,10 +458,7 @@ pub async fn task_jira_import_assigned(
             .get(
                 &format!("/rest/agile/1.0/board/{}/issue", config.board_id),
                 &[
-                    (
-                        "jql",
-                        "assignee = currentUser() AND resolution = Unresolved".into(),
-                    ),
+                    ("jql", JQL.into()),
                     ("fields", FIELDS.into()),
                     ("startAt", start.to_string()),
                     ("maxResults", "100".into()),
@@ -353,123 +482,173 @@ pub async fn task_jira_import_assigned(
             break;
         }
     }
-    // Issues resolved or moved away since the last import are no longer in that search; each
-    // known one that may still change is read by key. One that cannot be read (deleted, no
-    // permission) keeps its task as it is.
-    let found: HashSet<String> = issues.iter().map(|issue| issue.jira.key.clone()).collect();
-    let snapshot = tasks.snapshot()?;
-    for key in snapshot
-        .jira_keys_to_check(&config.origin, &found)
-        .into_iter()
-        .take(MAX_CHECKED)
-    {
-        let Ok(key) = issue_key(&key) else { continue };
-        if let Ok(value) = api
-            .get(
-                &format!("/rest/api/2/issue/{key}"),
-                &[("fields", FIELDS.into())],
-            )
-            .await
-            && let Some(issue) = parse_issue(&config.origin, &value)
-        {
-            issues.push(issue);
-        }
-    }
-    // Agent work keeps its column: its Done goes through the agent's own checks and cleanup.
-    let busy: HashSet<String> = app
-        .state::<Sessions>()
-        .list()?
-        .into_iter()
-        .map(|session| session.task_id)
-        .collect();
-    let (document, _) = tasks.update(|document| document.import_jira(issues, &busy))?;
-    let _ = app.emit("tasks-changed", &document);
-    Ok(document)
+    let board = JiraBoard {
+        origin: config.origin.clone(),
+        board_id: config.board_id,
+        columns: parse_columns(&configuration, &categories),
+        priorities,
+        refreshed_at: crate::tasks::now(),
+    };
+    let keep = with_agent_work(&app)?;
+    save(&app, &tasks, move |document| {
+        document.apply_jira_board(board, issues, &keep);
+        Ok(())
+    })
 }
 
+/// The board column `column` (its index and name, so a board changed meanwhile is noticed).
+fn column_of(document: &Document, column: usize, name: &str) -> Result<JiraColumn, String> {
+    document
+        .jira_board
+        .as_ref()
+        .and_then(|board| board.columns.get(column))
+        .filter(|found| found.name == name)
+        .cloned()
+        .ok_or_else(|| "The JIRA board changed; refresh it and try again".into())
+}
+
+/// Moves an issue to a board column: the transition that leads to one of its statuses.
 #[tauri::command]
-pub async fn task_jira_transitions(
+pub async fn task_jira_move(
+    app: tauri::AppHandle,
     state: tauri::State<'_, Jira>,
-    issue_key_value: String,
-) -> Result<Vec<JiraTransition>, String> {
-    let key = issue_key(&issue_key_value)?;
+    tasks: tauri::State<'_, Tasks>,
+    task_id: String,
+    column: usize,
+    column_name: String,
+) -> Result<Document, String> {
+    let document = tasks.snapshot()?;
+    let issue = document.jira_of(&task_id)?;
+    let target = column_of(&document, column, &column_name)?;
+    if target.status_ids.contains(&issue.status_id) {
+        return Ok(document);
+    }
     let config = state.load()?.ok_or("JIRA is not configured")?;
-    let value = Api::new(&config)?
+    let api = Api::new(&config)?;
+    let key = issue_key(&issue.key)?;
+    let transitions = api
         .get(&format!("/rest/api/2/issue/{key}/transitions"), &[])
         .await?;
-    Ok(value
+    let transition = transitions
         .get("transitions")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(|item| {
-            Some(JiraTransition {
-                id: item.get("id")?.as_str()?.into(),
-                name: item.get("name")?.as_str()?.into(),
-                to_status: item.pointer("/to/name")?.as_str()?.into(),
-                category: item
-                    .pointer("/to/statusCategory/key")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-            })
-        })
-        .collect())
+        .find(|transition| target.status_ids.contains(&text(transition, "/to/id")))
+        .map(|transition| text(transition, "/id"))
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| {
+            format!(
+                "JIRA has no transition for {key} from {} to {}",
+                issue.status_name, target.name
+            )
+        })?;
+    api.post(
+        &format!("/rest/api/2/issue/{key}/transitions"),
+        json!({"transition":{"id":transition}}),
+    )
+    .await?;
+    let read = read_issue(&api, &config.origin, key).await?;
+    save(&app, &tasks, move |document| {
+        document.apply_jira_issue(read);
+        Ok(())
+    })
 }
 
+/// What the user changed in an issue's details; only the fields given are sent.
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct JiraEdit {
+    summary: Option<String>,
+    /// Wiki markup, as JIRA keeps it.
+    description: Option<String>,
+    priority_id: Option<String>,
+    labels: Option<Vec<String>>,
+}
+
+fn edit_fields(edit: JiraEdit) -> Result<Value, String> {
+    let mut fields = serde_json::Map::new();
+    if let Some(summary) = edit.summary {
+        let summary = summary.trim();
+        if summary.is_empty() {
+            return Err("A task needs a title".into());
+        }
+        if summary.chars().count() > 255 || summary.chars().any(char::is_control) {
+            return Err("A JIRA summary has at most 255 characters on one line".into());
+        }
+        fields.insert("summary".into(), json!(summary));
+    }
+    if let Some(description) = edit.description {
+        fields.insert("description".into(), json!(description));
+    }
+    if let Some(id) = edit.priority_id {
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) {
+            return Err("Invalid JIRA priority".into());
+        }
+        fields.insert("priority".into(), json!({ "id": id }));
+    }
+    if let Some(labels) = edit.labels {
+        let mut checked: Vec<String> = Vec::new();
+        for label in labels {
+            let label = label.trim();
+            if label.is_empty() || label.chars().count() > 255 {
+                return Err("A label needs a name of at most 255 characters".into());
+            }
+            if label.chars().any(char::is_whitespace) {
+                return Err("JIRA labels cannot contain spaces".into());
+            }
+            if !checked.iter().any(|known| known == label) {
+                checked.push(label.into());
+            }
+        }
+        fields.insert("labels".into(), json!(checked));
+    }
+    if fields.is_empty() {
+        return Err("Nothing to change".into());
+    }
+    Ok(json!({ "fields": fields }))
+}
+
+/// Sends the user's change of an issue to JIRA, unless JIRA's copy changed since Mozaik read
+/// it: then the issue is read again and the change refused, so nobody's edit is overwritten.
 #[tauri::command]
-pub async fn task_jira_transition(
+pub async fn task_jira_edit(
     app: tauri::AppHandle,
     state: tauri::State<'_, Jira>,
     tasks: tauri::State<'_, Tasks>,
-    issue_key_value: String,
-    transition_id: String,
-    comment: Option<String>,
-    worklog_minutes: Option<u64>,
-) -> Result<(), String> {
-    let key = issue_key(&issue_key_value)?;
-    if transition_id.is_empty() || !transition_id.chars().all(|c| c.is_ascii_digit()) {
-        return Err("Invalid JIRA transition".into());
-    }
+    task_id: String,
+    edit: JiraEdit,
+) -> Result<Document, String> {
+    let body = edit_fields(edit)?;
+    let issue = tasks.snapshot()?.jira_of(&task_id)?;
     let config = state.load()?.ok_or("JIRA is not configured")?;
+    if issue.origin != config.origin {
+        return Err("This issue is from another JIRA than the one connected".into());
+    }
     let api = Api::new(&config)?;
-    api.post(
-        &format!("/rest/api/2/issue/{key}/transitions"),
-        json!({"transition":{"id":transition_id}}),
-    )
-    .await?;
-    // The status the issue reached is the one last seen, so the next import keeps the
-    // task's column. The transition is done even if this read fails.
-    if let Ok(value) = api
-        .get(
-            &format!("/rest/api/2/issue/{key}"),
-            &[("fields", "status".into())],
-        )
-        .await
-        && let Some(fields) = value.get("fields")
-    {
-        let status = status_category(fields);
-        if let Ok((document, _)) = tasks.update(|document| {
-            document.record_jira_status(key, status);
+    let key = issue_key(&issue.key)?;
+    let current = read_issue(&api, &config.origin, key).await?;
+    if current.jira.updated != issue.updated {
+        save(&app, &tasks, move |document| {
+            document.apply_jira_issue(current);
             Ok(())
-        }) {
-            let _ = app.emit("tasks-changed", &document);
-        }
+        })?;
+        return Err(format!(
+            "{key} changed in JIRA since Mozaik read it. It was read again; check it and change it again."
+        ));
     }
-    if let Some(comment) = comment.filter(|comment| !comment.trim().is_empty()) {
-        api.post(
-            &format!("/rest/api/2/issue/{key}/comment"),
-            json!({"body":comment}),
-        )
-        .await?;
-    }
-    if let Some(minutes) = worklog_minutes.filter(|minutes| *minutes > 0) {
-        api.post(
-            &format!("/rest/api/2/issue/{key}/worklog"),
-            json!({"timeSpentSeconds":minutes.saturating_mul(60)}),
-        )
-        .await?;
-    }
-    Ok(())
+    api.put(&format!("/rest/api/2/issue/{key}"), body).await?;
+    let read = read_issue(&api, &config.origin, key).await?;
+    save(&app, &tasks, move |document| {
+        document.apply_jira_issue(read);
+        Ok(())
+    })
+}
+
+/// The Markdown preview of a description typed in wiki markup; nothing is sent anywhere.
+#[tauri::command]
+pub fn task_jira_preview(wiki: String) -> String {
+    wiki_to_markdown(&wiki)
 }
 
 #[cfg(test)]
@@ -488,40 +667,132 @@ mod tests {
     }
 
     #[test]
-    fn issues_take_summary_description_and_status_category() {
+    fn issues_keep_jira_status_priority_wiki_and_labels() {
         let issue = parse_issue(
             "https://jira.example.com",
             &json!({"key":"MOZ-7","fields":{"summary":"Fix it","description":"h2. Why\n*now*",
-                "labels":["backend",7,"ui"],
-                "status":{"name":"In Review","statusCategory":{"key":"indeterminate"}}}}),
+                "labels":["backend",7,"ui"],"updated":"2026-11-30T10:00:00.000+0000",
+                "priority":{"id":"2","name":"Critical"},
+                "status":{"id":"10001","name":"In Review","statusCategory":{"key":"indeterminate"}}}}),
         )
         .unwrap();
         assert_eq!(issue.jira.url, "https://jira.example.com/browse/MOZ-7");
         assert_eq!(issue.summary, "Fix it");
         assert_eq!(issue.description, "## Why\n**now**");
+        assert_eq!(issue.jira.description_wiki, "h2. Why\n*now*");
         assert_eq!(issue.status, Status::InProgress);
-        assert_eq!(issue.priority, Priority::Medium, "no priority field");
+        assert_eq!(
+            (
+                issue.jira.status_id.as_str(),
+                issue.jira.status_name.as_str()
+            ),
+            ("10001", "In Review")
+        );
+        assert_eq!(
+            (
+                issue.jira.priority_id.as_str(),
+                issue.jira.priority_name.as_str()
+            ),
+            ("2", "Critical")
+        );
+        assert_eq!(issue.jira.updated, "2026-11-30T10:00:00.000+0000");
         assert_eq!(issue.labels, ["backend", "ui"]);
-        for (name, expected) in [
-            ("Highest", Priority::High),
-            ("Critical", Priority::High),
-            ("Major", Priority::Medium),
-            ("Medium", Priority::Medium),
-            ("Lowest", Priority::Low),
-            ("Trivial", Priority::Low),
-            ("P2 - Team", Priority::Medium),
-        ] {
-            let fields = json!({"priority":{"name":name}});
-            assert_eq!(priority(&fields), expected, "{name}");
-        }
         let bare = parse_issue(
             "https://j",
             &json!({"key":"A-1","fields":{"summary":"x","description":null}}),
         )
         .unwrap();
         assert_eq!((bare.description.as_str(), bare.status), ("", Status::Todo));
+        assert_eq!(bare.jira.priority_id, "");
         assert!(
             parse_issue("https://j", &json!({"key":"../A","fields":{"summary":"x"}})).is_none()
+        );
+    }
+
+    #[test]
+    fn board_columns_take_their_first_status_category() {
+        let categories = parse_categories(&json!([
+            {"id":"1","statusCategory":{"key":"new"}},
+            {"id":"3","statusCategory":{"key":"indeterminate"}},
+            {"id":"10001","statusCategory":{"key":"indeterminate"}},
+            {"id":"6","statusCategory":{"key":"done"}}
+        ]));
+        let columns = parse_columns(
+            &json!({"columnConfig":{"columns":[
+                {"name":"To Do","statuses":[{"id":"1"}]},
+                {"name":"In Progress","statuses":[{"id":"3"}]},
+                {"name":"In Review","statuses":[{"id":"10001"}]},
+                {"name":"Empty","statuses":[]},
+                {"name":"Done","statuses":[{"id":"6"},{"id":"5"}]}
+            ]}}),
+            &categories,
+        );
+        let names: Vec<_> = columns.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["To Do", "In Progress", "In Review", "Done"]);
+        assert_eq!(columns[2].category, Status::InProgress);
+        assert_eq!(columns[3].category, Status::Done);
+        assert_eq!(columns[3].status_ids, ["6", "5"]);
+        let priorities = parse_priorities(&json!([{"id":"1","name":"Blocker"},{"name":"x"}]));
+        assert_eq!(
+            priorities,
+            [JiraPriority {
+                id: "1".into(),
+                name: "Blocker".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn edits_send_only_valid_given_fields() {
+        let body = edit_fields(JiraEdit {
+            summary: Some(" New ".into()),
+            labels: Some(vec!["a".into(), "a".into(), " b ".into()]),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(body, json!({"fields":{"summary":"New","labels":["a","b"]}}));
+        let body = edit_fields(JiraEdit {
+            description: Some("h1. x".into()),
+            priority_id: Some("3".into()),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(
+            body,
+            json!({"fields":{"description":"h1. x","priority":{"id":"3"}}})
+        );
+        for bad in [
+            JiraEdit::default(),
+            JiraEdit {
+                summary: Some(" ".into()),
+                ..Default::default()
+            },
+            JiraEdit {
+                labels: Some(vec!["two words".into()]),
+                ..Default::default()
+            },
+            JiraEdit {
+                priority_id: Some("../1".into()),
+                ..Default::default()
+            },
+        ] {
+            assert!(edit_fields(bad).is_err());
+        }
+    }
+
+    #[test]
+    fn jira_errors_carry_its_messages() {
+        let message = jira_error(
+            StatusCode::BAD_REQUEST,
+            br#"{"errorMessages":["You must specify a resolution"],"errors":{"labels":"bad"}}"#,
+        );
+        assert_eq!(
+            message,
+            "JIRA answered 400 Bad Request: You must specify a resolution; labels: bad"
+        );
+        assert_eq!(
+            jira_error(StatusCode::UNAUTHORIZED, b""),
+            "JIRA refused the token (401)"
         );
     }
 }

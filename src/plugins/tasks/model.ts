@@ -6,13 +6,23 @@ import {
   type TasksDocument,
 } from "../../services/tasks";
 
-export type Collapsed = Record<Status, boolean>;
+/** Folded sections by key: a status, or `jira:<column>`. A key not set is open, except a
+ * Done one. */
+export type Collapsed = Record<string, boolean>;
 /** Every newly opened panel starts with Done collapsed. */
 export const defaultCollapsed = (): Collapsed => ({
   todo: false,
   in_progress: false,
   done: true,
 });
+export const isCollapsed = (
+  collapsed: Collapsed,
+  key: string,
+  status: Status,
+) => collapsed[key] ?? status === "done";
+/** Local tasks; the JIRA board's issues are the others. */
+export const localTasks = (document: TasksDocument) =>
+  document.tasks.filter((t) => !t.jira);
 
 // Theme colors (`workspace/themes.ts`), so labels read on light and dark themes.
 const LABEL_COLORS = [
@@ -29,17 +39,17 @@ export function labelColor(name: string) {
   for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) | 0;
   return LABEL_COLORS[Math.abs(hash) % LABEL_COLORS.length];
 }
-/** Every label some task has, sorted by name. */
+/** Every label some local task has, sorted by name. */
 export function allLabels(document: TasksDocument) {
-  return [...new Set(document.tasks.flatMap((t) => t.labels))].sort((a, b) =>
-    a.localeCompare(b, undefined, { sensitivity: "base" }),
+  return [...new Set(localTasks(document).flatMap((t) => t.labels))].sort(
+    (a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }),
   );
 }
 /** The stored selection, or All when no task has its label any more. */
 export function selection(document: TasksDocument): Selection {
   const selected = document.preferences.selection;
   return selected.kind === "label" &&
-    !document.tasks.some((t) => t.labels.includes(selected.name))
+    !localTasks(document).some((t) => t.labels.includes(selected.name))
     ? { kind: "all" }
     : selected;
 }
@@ -59,9 +69,9 @@ const shows = (selected: Selection, task: Task) =>
     : task.labels.includes(selected.name));
 const byOrder = (a: Task, b: Task) =>
   a.orderKey - b.orderKey || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-/** Tasks of the selection grouped by status, each group in the shared status order. */
+/** Local tasks of the selection grouped by status, each group in the shared status order. */
 export function groups(document: TasksDocument, selected: Selection) {
-  const visible = document.tasks.filter((t) => shows(selected, t));
+  const visible = localTasks(document).filter((t) => shows(selected, t));
   return Object.fromEntries(
     statuses.map((s) => [
       s,
@@ -70,3 +80,35 @@ export function groups(document: TasksDocument, selected: Selection) {
   ) as Record<Status, Task[]>;
 }
 export { anchors, step } from "../shared/order";
+
+/** A JIRA board column with its issues in JIRA's order. `index` is the board's; the last
+ * column, `null`, holds issues whose status no column has (and those off the board). */
+export interface BoardColumn {
+  index: number | null;
+  name: string;
+  category: Status;
+  tasks: Task[];
+}
+export function jiraColumns(document: TasksDocument): BoardColumn[] {
+  const issues = document.tasks.filter((t) => t.jira).sort(byOrder);
+  const columns = document.jiraBoard?.columns ?? [];
+  const placed = new Set<string>();
+  const board: BoardColumn[] = columns.map((column, index) => {
+    const tasks = issues.filter(
+      (t) => t.jira!.onBoard && column.statusIds.includes(t.jira!.statusId),
+    );
+    tasks.forEach((t) => placed.add(t.id));
+    return { index, name: column.name, category: column.category, tasks };
+  });
+  const other = issues.filter((t) => !placed.has(t.id));
+  if (other.length > 0)
+    board.push({ index: null, name: "Other", category: "todo", tasks: other });
+  return board;
+}
+/** A JIRA priority's color by its name: JIRA's default scheme and the older one. */
+export function priorityTone(name: string): "low" | "medium" | "high" {
+  const key = name.trim().toLowerCase();
+  if (["highest", "high", "blocker", "critical"].includes(key)) return "high";
+  if (["low", "lowest", "minor", "trivial"].includes(key)) return "low";
+  return "medium";
+}

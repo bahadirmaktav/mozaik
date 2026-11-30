@@ -17,7 +17,7 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   another card replaces the panel after its edits saved, and ×, Escape or pressing the open card again closes it.
 - The toolbar's right side shows the GitLab and JIRA connections Workspace Settings → Tasks
   saved (a filled dot for a connection with a token, read from local settings only: nothing
-  asks either server) and **Import Tasks from JIRA**, enabled once JIRA is connected.
+  asks either server) and, on the JIRA board, its **Refresh** ([039](039-tasks-jira-board.md)).
 - Local tasks need no GitLab or JIRA connection.
 
 ## Agent sessions
@@ -80,14 +80,15 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   (no leading `-`, a small character set) and passes them as Codex's `thread/start` `model`
   and first `turn/start` `effort`, Claude's `--model`/`--effort` and OpenCode's
   `OPENCODE_CONFIG_CONTENT` model. Cancel before Start has no
-  side effect: no Git, clone, worktree, branch, process or service call. The task moves to
-  In Progress only after the folder is ready and the provider's session started.
+  side effect: no Git, clone, worktree, branch, process or service call. Start moves no card
+  (since 2026-11-30, [039](039-tasks-jira-board.md)): the user places it, and the agent state
+  on the card says how the work goes.
 - The Agent section then holds the agent's work: its state and buttons, its latest output only
   (the conversation is kept, but one output reads better than a growing log): the agent's last
   message and, under it, the newest note after it (a commit, for example) or step line, one per action: Codex's commands, file changes, tool calls and
   web searches when they finish, Claude's tool calls as it makes them; OpenCode shows text
   only; the user's own instructions are not repeated), while it runs what it is doing now (a running command, for example), pending approvals answered in place, and a message field enabled
-  in Review. A successful turn leaves the task In Progress with **Review**; a message sent
+  in Review. A successful turn leaves the task where it is, with **Review**; a message sent
   there continues the same session. Every turn's end also ends the provider process, before
   the commit, so no agent idles in Review (and none writes while Mozaik commits); the next
   message, and a process that ended otherwise (a restart, an interruption), make Mozaik start it again on the saved conversation in the task's folder
@@ -98,8 +99,9 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   message sent there does; a task in Done does not offer it. Approvals also show on the
   card, in the Tasks notification count and, when the window is not focused, as an OS
   notification (the WebView's `Notification`, asked for permission the first time).
-- Only the user moves a task to Done, from its status menu or by dropping it on Done; both
-  run the same completion checks (below).
+- Only the user moves a task to Done, from its status menu or by dropping it on Done (on the
+  JIRA board, a column whose category is Done); both run the same completion checks (below),
+  and on the JIRA board the transition follows only after they passed.
 - Closing the **last** window while an agent runs asks _Back to Work_ / _Stop Agents and Exit_
   in App's close handler, before its unsaved-document questions; agents are stopped only after
   those questions allowed the close. Closing another window leaves the application-wide agents
@@ -172,47 +174,23 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
 ## JIRA (Server/Data Center)
 
 - Origin and board id in settings, token in its own credential record (`mozaik.tasks.jira`,
-  Bearer, same-origin redirects only). Import reads the board's unresolved issues assigned to the user
-  (`/rest/agile/1.0/board/{id}/issue`, paged, fields `summary,description,status,priority,labels`) into the
-  Inbox; a re-import updates the same task by issue key. Known issues that search no longer
-  returns (resolved, unassigned or off the board) are read one by one
-  (`/rest/api/2/issue/{key}`, at most 100 per import), except those Done in both JIRA and
-  Mozaik; one that cannot be read leaves its task as it is.
-- A task is either **JIRA** (imported) or **Local** (created in Mozaik), and cards and the
-  detail panel say which. A JIRA task's title, description, priority and labels ([038](038-tasks-labels.md)) are JIRA's: read-only in Mozaik
-  (Rust refuses a change too) and refreshed by every import. The description's wiki markup is
-  converted to Markdown (`task_jira_markup.rs`: headings, emphasis, monospace, code and
-  noformat blocks, quotes and panels, lists, links, tables; images become their file name,
-  other macros stay as text) and cut, with a note, at the description limit.
-- An import places a task by JIRA's status category (To Do → Todo, In Progress → In
-  Progress, Done → Done). The task keeps the category Mozaik last saw (`jira.status`): a later
-  import moves it to the end of JIRA's column only when JIRA's category changed since, so a
-  column changed only in Mozaik stays, and when both changed JIRA wins. A transition Mozaik
-  applies records the status the issue reached, so it is not a change on the next import. A
-  task with agent work keeps its column (its Done goes through the agent's checks and cleanup)
-  and the change waits for a later import. An import's move never offers a transition back.
-  (Until 2026-11-30 only the first import placed a task; tasks imported before then have no
-  recorded category and follow JIRA once.) Order stays Mozaik's for both kinds of task.
-- JIRA's priority is mapped by name: Highest, High, Blocker and Critical → High; Low, Lowest,
-  Minor and Trivial → Low; any other name (Medium, Major, a custom scheme) or none → Medium.
-  (Until 2026-11-30 the priority was Mozaik's and JIRA's was not read.) A local task's
-  priority stays the user's. JIRA's labels replace the task's on every import (invalid ones
-  are left out); a new issue no longer lands in an Inbox. No other JIRA fields (project,
-  type) are kept.
-- Start may apply a chosen In Progress transition after the agent started; Cancel does
-  neither. A remote JIRA task's merge request description links the issue. On Done Mozaik
-  offers the Done transition with an editable agent-summary comment and an optional worklog.
-- A JIRA task the user moves by hand to another column (drop or Status, not an agent's Start or
-  Done) offers JIRA's matching transition after a confirmation: by status category (`new`,
-  `indeterminate`, `done`), then by name. Done also offers an optional comment and worklog.
-  Nothing is sent without the user's yes; a missing transition or a failed request is shown
-  and the Mozaik column stays as moved.
+  Bearer, same-origin redirects only).
+- Since 2026-11-30 JIRA issues are a board of their own, the JIRA board of decision
+  [039](039-tasks-jira-board.md): the board's columns, moves through JIRA's transitions,
+  title, description (wiki markup), priority and labels edited in Mozaik and saved in JIRA,
+  read on Refresh or when the board is shown. The import into the local board, its status and
+  priority rules, and the transitions offered on Start, Done and a hand move are gone.
+- The description's wiki markup is previewed as Markdown (`task_jira_markup.rs`: headings,
+  emphasis, monospace, code and noformat blocks, quotes and panels, lists, links, tables;
+  images become their file name, other macros stay as text), cut with a note at the
+  description limit.
+- A remote JIRA task's merge request description links the issue.
 
 ## Network and processes
 
 These are the only network requests besides SonarQube ([028](028-sonarqube.md)): GitLab and
-JIRA requests made by Rust when the user connects, searches, starts, publishes, retries,
-imports or completes, and the `git clone`/`git push` of remote tasks. Nothing polls. The
+JIRA requests made by Rust when the user connects, searches, starts, publishes, retries or
+completes, and the JIRA board's refresh, moves and edits ([039](039-tasks-jira-board.md)), and the `git clone`/`git push` of remote tasks. Nothing polls. The
 renderer's CSP stays closed. The provider processes above, `git worktree`/`clone`/`add`/
 `commit`/`push` in Mozaik's own task folders, and the read-only `git` queries they need are the
 only new processes.
@@ -220,5 +198,5 @@ only new processes.
 ## Not verified
 
 Recorded in `docs/VALIDATION.md`: real GitLab clone, push and merge requests, JIRA
-transitions, the credential store, OS notifications, provider sessions with real CLIs and
+board's refresh, moves and edits, the credential store, OS notifications, provider sessions with real CLIs and
 cleanup on Windows and Linux have not been exercised natively.

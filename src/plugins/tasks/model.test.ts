@@ -4,7 +4,9 @@ import {
   allLabels,
   anchors,
   groups,
+  jiraColumns,
   labelColor,
+  priorityTone,
   selection,
   step,
 } from "./model";
@@ -37,7 +39,7 @@ const document = (
   schemaVersion: 2,
   revision: 1,
   tasks,
-  preferences: { selection: selected },
+  preferences: { selection: selected, mode: "local" },
 });
 const work: Selection = { kind: "label", name: "Work" };
 
@@ -88,6 +90,64 @@ describe("task grouping and ordering", () => {
     expect(step(visible, "b", 1)).toEqual({ before: null, after: "d" });
     expect(step(visible, "d", -1)).toEqual({ before: "b", after: null });
     expect(step(visible, "b", -1)).toBeNull();
+  });
+});
+
+describe("the JIRA board", () => {
+  const issue = (
+    id: string,
+    statusId: string,
+    orderKey: number,
+    onBoard = true,
+  ) =>
+    ({
+      ...task(id, [], orderKey),
+      jira: {
+        origin: "o",
+        key: id,
+        url: "",
+        statusId,
+        statusName: "",
+        priorityId: "",
+        priorityName: "",
+        descriptionWiki: "",
+        updated: "",
+        onBoard,
+      },
+    }) as Task;
+  it("shows only issues, by board column in JIRA's order, the rest under Other", () => {
+    const doc: TasksDocument = {
+      ...document([
+        task("local", ["Work"], 0),
+        issue("B", "1", 1),
+        issue("A", "1", 0),
+        issue("C", "3", 2),
+        issue("D", "9", 3),
+        issue("E", "1", 4, false),
+      ]),
+      jiraBoard: {
+        origin: "o",
+        boardId: 1,
+        refreshedAt: "",
+        priorities: [],
+        columns: [
+          { name: "To Do", statusIds: ["1"], category: "todo" },
+          { name: "Review", statusIds: ["3", "4"], category: "in_progress" },
+        ],
+      },
+    };
+    const columns = jiraColumns(doc);
+    expect(columns.map((c) => [c.index, c.name, ids(c.tasks)])).toEqual([
+      [0, "To Do", ["A", "B"]],
+      [1, "Review", ["C"]],
+      [null, "Other", ["D", "E"]],
+    ]);
+    // Labels and groups belong to the local board.
+    expect(allLabels(doc)).toEqual(["Work"]);
+    expect(ids(groups(doc, { kind: "all" }).todo)).toEqual(["local"]);
+    expect(priorityTone("Blocker")).toBe("high");
+    expect(priorityTone("Trivial")).toBe("low");
+    expect(priorityTone("Major")).toBe("medium");
   });
 });
 

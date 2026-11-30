@@ -17,9 +17,40 @@ export const priorityLabel: Record<Priority, string> = {
 /** The tasks a panel shows: all, those without a label, or those with one label. */
 export type Selection =
   { kind: "all" } | { kind: "unlabeled" } | { kind: "label"; name: string };
+/** Local tasks, or the JIRA board's issues: two boards that never mix. */
+export type Mode = "local" | "jira";
+/** A JIRA issue as Mozaik last read it; JIRA owns all of it. */
+export interface JiraIssue {
+  origin: string;
+  key: string;
+  url: string;
+  statusId: string;
+  statusName: string;
+  priorityId: string;
+  priorityName: string;
+  /** The description as JIRA keeps it; the task's Markdown is its preview. */
+  descriptionWiki: string;
+  /** JIRA's `updated` when read: an edit is refused when JIRA's changed since. */
+  updated: string;
+  /** False once a refresh no longer returned it; kept only for its agent work. */
+  onBoard: boolean;
+}
+export interface JiraColumn {
+  name: string;
+  statusIds: string[];
+  /** The status category of its first status. */
+  category: Status;
+}
+export interface JiraBoard {
+  origin: string;
+  boardId: number;
+  columns: JiraColumn[];
+  priorities: { id: string; name: string }[];
+  refreshedAt: string;
+}
 export interface Task {
   id: string;
-  /** Names in the order given, each once; a JIRA task's are JIRA's. */
+  /** Names in the order given, each once; a JIRA issue's are JIRA's. */
   labels: string[];
   title: string;
   descriptionMarkdown: string;
@@ -28,22 +59,15 @@ export interface Task {
   orderKey: number;
   createdAt: string;
   updatedAt: string;
-  /** Set on a task imported from JIRA, which owns its title, description, priority and
-   * labels. */
-  jira?: {
-    origin: string;
-    key: string;
-    url: string;
-    /** JIRA's status when Mozaik last read or changed it; an import moves the task only
-     * when JIRA's status changed since. */
-    status?: Status;
-  };
+  /** Set on the JIRA board's issues; `status` is then the status category. */
+  jira?: JiraIssue;
 }
 export interface TasksDocument {
   schemaVersion: number;
   revision: number;
   tasks: Task[];
-  preferences: { selection: Selection };
+  preferences: { selection: Selection; mode: Mode };
+  jiraBoard?: JiraBoard;
 }
 export type TaskPatch = Partial<
   Pick<Task, "title" | "descriptionMarkdown" | "status" | "priority" | "labels">
@@ -70,6 +94,7 @@ export const tasksBackend = {
     native<TasksDocument>("tasks_clear_done", { ids }),
   select: (selection: Selection) =>
     native<TasksDocument>("tasks_select", { selection }),
+  setMode: (mode: Mode) => native<TasksDocument>("tasks_set_mode", { mode }),
   /** False when another window already shows the Tasks panel; that window is focused. */
   claimPanel: () => native<boolean>("tasks_claim_panel"),
   releasePanel: () => native<void>("tasks_release_panel"),

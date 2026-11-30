@@ -786,16 +786,18 @@ Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent s
    commits, pushes and opens one non-draft merge request; a follow-up adds a commit to it. Make
    the API fail after a push: Publish Failed, Retry opens or links the merge request once.
 6. Done with an unmerged merge request asks first; an unpushed or dirty clone is kept.
-7. JIRA Server/Data Center: import the board's assigned issues twice (no duplicates; a
-   description with wiki markup reads as Markdown; an issue in progress starts In Progress; a
-   moved card and its list survive the second import; a card shows JIRA's priority and
-   follows its change; an issue moved to In Progress
-   or Done in JIRA moves its card on the next import, one with agent work does not), apply
-   In Progress on Start, Done with an edited comment and a worklog; the merge request links
-   the issue.
+7. JIRA Server/Data Center board: switch to JIRA; the board's columns and your issues (open
+   and resolved in the last 14 days) appear in JIRA's order. Drag a card to each column (a
+   transition with a required screen shows JIRA's reason and the card stays); change title,
+   description (wiki markup survives unchanged in JIRA), priority and labels and check them in
+   JIRA; change the issue in JIRA, then edit it in Mozaik without refreshing: refused and
+   re-read. Start work moves no card; Done with agent work runs the checks, then the
+   transition; the merge request links the issue. Unassign an issue with agent work: after
+   Refresh it is under Other, off board, and can be deleted.
 8. Open Tasks with a `tasks.json` from v0.20.1 that has lists: each task shows its list as a
    label, Inbox tasks none; `tasks-v1.json` appears after the first change. Add a label with
-   the suggestions list (WebView2, WebKitGTK); a JIRA import shows the issue's labels.
+   the suggestions list (WebView2, WebKitGTK). Tasks imported from JIRA before the JIRA
+   board are on it after the first Refresh, not on the local board.
 9. Clear Done with a task whose worktree has uncommitted changes: that task stays, with the
    reason; the others and their clean worktrees go.
 10. With the window unfocused, an approval request shows an OS notification.

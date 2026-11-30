@@ -3,14 +3,16 @@ import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
   tasksBackend,
+  type Mode,
   type Selection,
   type Status,
   type TaskPatch,
   type TasksDocument,
 } from "../../services/tasks";
-import { defaultCollapsed, type Collapsed } from "./model";
+import { defaultCollapsed, isCollapsed, type Collapsed } from "./model";
 import { agentSessionFor } from "./agentSessions";
 import { taskAgentsBackend } from "../../services/taskAgents";
+import { taskJiraBackend, type JiraEdit } from "../../services/taskJira";
 
 export type Screen = { kind: "list" } | { kind: "task"; id: string };
 export interface TasksView {
@@ -121,6 +123,13 @@ async function run(request: () => Promise<TasksDocument>) {
 }
 export const tasks = {
   select: (selection: Selection) => run(() => tasksBackend.select(selection)),
+  setMode: (mode: Mode) => run(() => tasksBackend.setMode(mode)),
+  /** The JIRA board: read on Refresh and when the panel shows it. */
+  jiraRefresh: () => run(() => taskJiraBackend.refresh()),
+  jiraMove: (id: string, column: number, name: string) =>
+    run(() => taskJiraBackend.move(id, column, name)),
+  jiraEdit: (id: string, edit: JiraEdit) =>
+    run(() => taskJiraBackend.edit(id, edit)),
   createTask: (labels: string[], status: Status, title: string) =>
     attempt(() => tasksBackend.createTask(labels, status, title)),
   update: (id: string, patch: TaskPatch) =>
@@ -166,6 +175,8 @@ export const tasks = {
 };
 
 const key = (task: string, field: DraftField) => `${task}:${field}`;
+const jiraIssue = (id: string) =>
+  !!store.document?.tasks.find((t) => t.id === id)?.jira;
 export const draftOf = (task: string, field: DraftField) =>
   drafts.get(key(task, field));
 export function setDraft(task: string, field: DraftField, value: string) {
@@ -178,8 +189,9 @@ export function setDraft(task: string, field: DraftField, value: string) {
   };
   draft.value = value;
   clearTimeout(draft.timer);
-  // Descriptions save shortly after typing pauses; titles save on Enter or blur.
-  if (field === "descriptionMarkdown")
+  // Descriptions save shortly after typing pauses; titles save on Enter or blur. A JIRA
+  // issue's description waits for the blur too: each save is a change in JIRA's history.
+  if (field === "descriptionMarkdown" && !jiraIssue(task))
     draft.timer = window.setTimeout(
       () => void commit(task, field),
       DESCRIPTION_DELAY,
@@ -209,8 +221,14 @@ export function commit(task: string, field: DraftField): Promise<boolean> {
   }
   draft.error = null;
   draft.saving = (async () => {
+    // A JIRA issue's title and description (wiki markup) are saved in JIRA.
     const error = await attempt(() =>
-      tasksBackend.updateTask(task, { [field]: value }),
+      jiraIssue(task)
+        ? taskJiraBackend.edit(
+            task,
+            field === "title" ? { summary: value } : { description: value },
+          )
+        : tasksBackend.updateTask(task, { [field]: value }),
     );
     draft.saving = null;
     if (drafts.get(id) === draft) {
@@ -268,12 +286,13 @@ export function navigate(id: string, screen: Screen) {
   current.screen = screen;
   emit();
 }
-export function toggleSection(id: string, status: Status) {
+/** Folds or opens a section; `status` decides a JIRA column's default (Done folded). */
+export function toggleSection(id: string, section: string, status: Status) {
   const current = view(id);
   if (!current) return;
   current.collapsed = {
     ...current.collapsed,
-    [status]: !current.collapsed[status],
+    [section]: !isCollapsed(current.collapsed, section, status),
   };
   emit();
 }

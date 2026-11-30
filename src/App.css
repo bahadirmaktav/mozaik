@@ -1166,6 +1166,25 @@ button.danger:hover {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+/* Local or JIRA: two boards that never mix. */
+.tasks-modes {
+  display: inline-flex;
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.tasks-modes button {
+  padding: 2px 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.tasks-modes button[aria-pressed="true"] {
+  background: var(--selection, var(--surface));
+  color: var(--text);
+}
 .tasks-picker {
   display: flex;
   align-items: center;
@@ -1627,9 +1646,11 @@ button.danger:hover {
 @container (min-width: 900px) {
   .tasks-sections {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    /* Three statuses, or the JIRA board's columns (scrolled sideways when many). */
+    grid-template-columns: repeat(var(--columns, 3), minmax(200px, 1fr));
     gap: 12px;
     overflow: hidden;
+    overflow-x: auto;
     padding: 12px;
   }
   .tasks-section {
