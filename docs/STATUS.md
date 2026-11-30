@@ -2055,6 +2055,15 @@ Merged into `main` for v0.20.0.
   screenshots of the open list were looked at. Not run: the desktop app (WebView2) with a
   real repository.
 
+## Tasks agent: Cancel after Stop (2026-11-30)
+
+- A Cancelled, Interrupted or Failed agent session (task not Done) shows **Cancel** left of
+  Continue. After a confirmation it runs the delete path's discard: the clean worktree or clone
+  and the session go (branch, commits and merge request stay) and the details show Start work
+  again; a folder with changes is kept with its session and the error says so.
+- Checks: tsc, Prettier, `cargo fmt` and Clippy passed. Not run: no browser test covers agent
+  sessions (they come only from Tauri events), and the desktop app (WebView2) was not run.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

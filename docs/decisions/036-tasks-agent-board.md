@@ -104,7 +104,11 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   message; the conversation keeps its own model. There is no separate session view and no
   Finish: Stop, or Done, ends a provider process that still runs. A stopped (Cancelled) or Interrupted session
   shows **Continue**, which resumes the same conversation with an instruction to go on, as a
-  message sent there does; a task in Done does not offer it. Approvals also show on the
+  message sent there does; a task in Done does not offer it. **Cancel** beside it (also on a
+  Failed session) ends the session after a confirmation, as deleting the task does: its clean
+  worktree or clone and the session go (a local branch and its commits, and a merge request,
+  stay), and the details show Start work again; a folder with uncommitted or unpushed changes
+  keeps itself and the session. Approvals also show on the
   card, in the Tasks notification count and, when the window is not focused, as an OS
   notification (the WebView's `Notification`, asked for permission the first time).
 - Only the user moves a task to Done, from its status menu or by dropping it on Done (on the

@@ -1902,7 +1902,7 @@ fn discard(app: &tauri::AppHandle, task_id: &str) -> Result<(), String> {
     };
     if !removed {
         return Err(
-            "The task's folder has changes that are not committed or pushed, so it was kept. Finish the task with Done, or clean the folder first."
+            "The task's folder has changes that are not committed or pushed, so it and the agent session were kept. Commit or clean them in the folder first, or finish the task with Done."
                 .into(),
         );
     }

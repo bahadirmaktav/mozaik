@@ -1464,6 +1464,18 @@ function useAgentAction() {
 /** What Continue asks of a stopped or interrupted agent. */
 const continueInstruction = "Continue where you stopped and finish the task.";
 
+/** What Cancel confirms: the session and its folder go (Rust keeps a folder with changes),
+ * and Start work shows again. */
+function cancelQuestion(session: AgentSessionData) {
+  const kept =
+    session.workspace.mode === "local"
+      ? `The worktree is removed; branch ${session.workspace.workspace.branch} and its commits stay.`
+      : session.workspace.workspace.mergeRequestUrl
+        ? "The task's clone is removed; the merge request stays on GitLab."
+        : "The task's clone is removed.";
+  return `End this agent session and start the work again? ${kept} A folder with uncommitted or unpushed changes is kept and the session stays.`;
+}
+
 /** The state and the buttons that act on the session's work. */
 function AgentActions({
   session,
@@ -1537,6 +1549,18 @@ function AgentActions({
             }
           >
             Retry publish
+          </button>
+        )}
+        {(resumable || (!done && session.state === "failed")) && (
+          <button
+            disabled={busy}
+            title="End this session and start the work again"
+            onClick={() => {
+              if (window.confirm(cancelQuestion(session)))
+                void act(() => taskAgentsBackend.discard(session.taskId));
+            }}
+          >
+            Cancel
           </button>
         )}
         {resumable && (
