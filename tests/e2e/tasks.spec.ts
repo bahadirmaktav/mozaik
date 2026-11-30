@@ -885,8 +885,8 @@ test("the toolbar shows the connections and Start work picks model, effort and a
   // Remote work picks a project of the group from Settings; no connection form here.
   await form.getByLabel("Workspace").selectOption("remote");
   await expect(form.getByLabel("Personal access token")).toHaveCount(0);
-  const project = form.getByLabel("Project");
-  await expect(project.locator("option")).toHaveText(["team/api", "team/web"]);
+  const project = form.getByRole("textbox", { name: /^Project/ });
+  await expect(project).toHaveValue("team/api");
   const target = form.getByLabel("Target branch");
   await expect(target.locator("option")).toHaveText([
     "develop",
@@ -894,7 +894,16 @@ test("the toolbar shows the connections and Start work picks model, effort and a
     "release",
   ]);
   await expect(target).toHaveValue("develop");
-  await project.selectOption("2");
+  // The group's projects are searched in the palette.
+  await project.click();
+  const chooser = page.getByRole("dialog", { name: "Choose Project" });
+  await chooser.getByRole("combobox").fill("web");
+  const found = page.getByRole("listbox").getByRole("option");
+  await expect(found).toHaveCount(1);
+  await expect(found).toContainText("team/web");
+  await page.keyboard.press("Enter");
+  await expect(chooser).toHaveCount(0);
+  await expect(project).toHaveValue("team/web");
   await expect(target.locator("option")).toHaveText(["main"]);
   await form.getByRole("button", { name: "Start", exact: true }).click();
   await expect(form).toHaveCount(0);

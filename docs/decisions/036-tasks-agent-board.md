@@ -159,7 +159,8 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   written into a clone URL, log, environment or renderer state. Clone and push use the
   system's Git credential helper or SSH agent.
 - Start asks for no connection: it lists the projects of the settings' group and its subgroups
-  (`/groups/{group}/projects`, unarchived, paged) and, without a group, points to Settings. It
+  (`/groups/{group}/projects`, unarchived, paged), picked in the command palette, which
+  searches them, and, without a group, points to Settings. It
   offers the chosen project's branches with its default as target, proposes a source branch (checked with `git check-ref-format`)
   and says that successful turns commit and push. Start is refused without Git
   `user.name`/`user.email`; Mozaik never changes Git config.

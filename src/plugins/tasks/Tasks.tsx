@@ -1935,6 +1935,22 @@ function StartWorkForm({ task }: { task: Task }) {
     setError(null);
     setRepository(path);
   }
+  /** The group may hold many projects: they are picked in the palette, which searches them. */
+  async function chooseProject() {
+    if (!projects?.length) return;
+    const choice = await pick(
+      "Choose Project",
+      projects.map((project) => ({
+        id: String(project.id),
+        label: project.pathWithNamespace,
+        detail: project.name,
+      })),
+      projectId ? { selected: String(projectId) } : undefined,
+    );
+    if (!choice) return;
+    setError(null);
+    setProjectId(Number(choice));
+  }
   const defaultModel = models?.find((item) => item.isDefault);
   const defaultEffort = model ? undefined : effortModel?.defaultEffort;
   // Started: the form waits for the session that replaces it, and cannot start twice.
@@ -2116,24 +2132,26 @@ function StartWorkForm({ task }: { task: Task }) {
         <>
           <label>
             <span>Project</span>
-            <select
-              value={projectId}
+            <input
+              readOnly
+              className="task-path-picker"
               disabled={!projects?.length}
-              onChange={(event) => setProjectId(Number(event.target.value))}
-            >
-              {!projects?.length && (
-                <option value={0}>
-                  {projects
-                    ? `No projects in ${gitlab?.group}`
-                    : "Loading projects…"}
-                </option>
-              )}
-              {projects?.map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.pathWithNamespace}
-                </option>
-              ))}
-            </select>
+              value={
+                projects?.find((item) => item.id === projectId)
+                  ?.pathWithNamespace ?? ""
+              }
+              placeholder={
+                projects
+                  ? `No projects in ${gitlab?.group}`
+                  : "Loading projects…"
+              }
+              onClick={() => void chooseProject()}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" && event.key !== " ") return;
+                event.preventDefault();
+                void chooseProject();
+              }}
+            />
           </label>
           <label>
             <span>Target branch</span>

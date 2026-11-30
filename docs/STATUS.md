@@ -1985,6 +1985,13 @@ Merged into `main` for v0.20.0.
   error output; Clippy and the Rust tests (188) passed. Not run: real Claude, Codex or OpenCode
   turns on Windows or Linux (`VALIDATION.md`, agent board item 13).
 
+## Tasks agents: a searchable project picker (2026-11-30)
+
+- Start work's remote **Project** is picked in the command palette, as a local repository is,
+  so a group with many projects is searched by typing instead of scrolled through.
+- Checks: the Tasks E2E scenarios (13) with the project search, Vitest (210), the build and
+  Prettier passed. Not run on a native WebView.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,
