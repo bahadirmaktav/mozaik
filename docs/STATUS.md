@@ -1992,6 +1992,15 @@ Merged into `main` for v0.20.0.
 - Checks: the Tasks E2E scenarios (13) with the project search, Vitest (210), the build and
   Prettier passed. Not run on a native WebView.
 
+## Tasks JIRA board: details read JIRA's status, priority and labels (2026-11-30)
+
+- A JIRA card's details show its **Status**, **Priority** and **Labels** as JIRA has them,
+  without the selects or the label editing; a card moves by dragging it on the board, and only
+  the title and description are edited there. In the labels field (local and JIRA) the name no
+  longer overlaps the chips, and chips and Add label share one height.
+- Checks: the Tasks E2E scenarios (13), Vitest (210), `tsc`, the build and Prettier passed;
+  the details were looked at in Playwright's Chromium. Not run on a native WebView.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

@@ -21,16 +21,16 @@ the user places a card, and the agent state on it (Running, Review, …) says th
     status category of its first status (`/rest/api/2/status`), which says which column is
     Done. An issue whose status no column has, and one kept for agent work after it left the
     board, shows under **Other**, which takes no drops.
-  - **Moving** a card to another column (drag or the details' Status) applies the issue's
+  - **Moving** a card to another column (dragging it on the board) applies the issue's
     transition that leads to one of that column's statuses. Without one, or when JIRA refuses
     (a required field, for example), JIRA's reason is shown and the card stays. The order
     within a column is JIRA's rank; Mozaik does not reorder.
-  - **Title, description, priority and labels** are edited in the details and saved in JIRA.
-    The description is edited as JIRA keeps it, **wiki markup**, and previewed through Rust's
-    converter (`task_jira_markup.rs`), so nothing is lost by a round trip through Markdown. It
-    is saved when the field is left, not while typing (each save is an entry in JIRA's
-    history). Priorities are JIRA's list (`/rest/api/2/priority`); JIRA refuses labels with
-    spaces, so Mozaik does too.
+  - **Title and description** are edited in the details and saved in JIRA. The description
+    is edited as JIRA keeps it, **wiki markup**, and previewed through Rust's converter
+    (`task_jira_markup.rs`), so nothing is lost by a round trip through Markdown. It is saved
+    when the field is left, not while typing (each save is an entry in JIRA's history).
+    Status, priority and labels are shown as JIRA has them and not set in the details: they
+    are JIRA's, and a card changes column by dragging.
   - **No overwrite:** before an edit Rust reads the issue's `updated`; if JIRA's changed since
     Mozaik read it, the issue is read again, the edit is refused, and the user changes it
     again on the fresh text. After every move or edit the issue is read again.
