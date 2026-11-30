@@ -1970,8 +1970,8 @@ Merged into `main` for v0.20.0.
 
 - A JIRA issue's details show, under the description, its logged time, remaining and original
   estimate as JIRA writes them, with a bar, read only (`timetracking`, read with the board).
-  **Log work** there sends a worklog (time spent in JIRA's format, optional comment; started
-  at the moment of Log, not asked) with `adjustEstimate=auto`, whenever the user likes; Done is unchanged. The
+  **Log work** there sends a worklog (time spent in JIRA's format, start time, now by
+  default, optional comment) with `adjustEstimate=auto`, whenever the user likes; Done is unchanged. The
   user guide's stale import/Done worklog paragraph now describes the JIRA board.
 - Checks: Rust tests for reading `timetracking` and for the duration, start time and body
   validation; vitest for the start time's offset and the bar's share; a Playwright scenario

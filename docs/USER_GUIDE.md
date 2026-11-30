@@ -168,7 +168,7 @@ title, description (JIRA wiki markup), priority and labels are saved in JIRA. Un
 description, **Time tracking** shows the issue's logged time, remaining estimate and original
 estimate as JIRA keeps them (read only). **Log work** there logs time on the issue whenever
 you like, independently of its column: the time spent as JIRA writes it (`30m`, `2h 30m`,
-`1d`) and an optional comment; it is logged as started at that moment. JIRA lowers the
+`1d`), when the work started (now by default) and an optional comment. JIRA lowers the
 remaining estimate by it, as its own Log work does.
 
 ## Excalidraw

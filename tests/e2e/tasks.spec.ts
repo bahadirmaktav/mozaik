@@ -1252,6 +1252,10 @@ test("a JIRA issue shows its time tracking and logs work from its details", asyn
   await time.getByRole("button", { name: "Log work" }).click();
   const spent = time.getByRole("textbox", { name: "Time spent" });
   await expect(spent).toBeFocused();
+  // Started is today, now, unless the user changes it.
+  await expect(time.getByLabel("Started")).toHaveValue(
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/,
+  );
   await spent.press("Escape");
   await expect(time.getByRole("form", { name: "Log work" })).toHaveCount(0);
   await expect(details).toBeVisible();

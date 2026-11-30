@@ -2328,13 +2328,15 @@ function AgentBadge({ taskId }: { taskId: string }) {
 }
 
 /**
- * A JIRA issue's time tracking, read only as JIRA keeps it, and Log work: the time spent and
- * a comment, sent to JIRA only on the user's Log, started at that moment (decision 039).
+ * A JIRA issue's time tracking, read only as JIRA keeps it, and Log work: the time spent,
+ * when it started (now by default) and a comment, sent to JIRA only on the user's Log
+ * (decision 039).
  */
 function TimeTrackingField({ task }: { task: Task }) {
   const tracking = task.jira?.timeTracking;
   const [form, setForm] = useState<{
     spent: string;
+    started: string;
     comment: string;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -2354,7 +2356,7 @@ function TimeTrackingField({ task }: { task: Task }) {
     : [];
   function open() {
     setError(null);
-    setForm({ spent: "", comment: "" });
+    setForm({ spent: "", started: localDateTime(new Date()), comment: "" });
   }
   async function log() {
     if (!form || logging) return;
@@ -2362,8 +2364,11 @@ function TimeTrackingField({ task }: { task: Task }) {
       setError("Enter the time spent, for example 2h 30m or 1d");
       return;
     }
-    // JIRA needs a start; the work is logged as started now, as JIRA's own dialog defaults.
-    const started = jiraStarted(localDateTime(new Date()))!;
+    const started = jiraStarted(form.started);
+    if (!started) {
+      setError("Enter when the work started");
+      return;
+    }
     setLogging(true);
     const failure = await tasks.jiraLogWork(task.id, {
       timeSpent: form.spent,
@@ -2425,20 +2430,33 @@ function TimeTrackingField({ task }: { task: Task }) {
               setError(null);
             }}
           >
-            <label>
-              <span>Time spent</span>
-              <input
-                ref={spentField}
-                placeholder="e.g. 2h 30m"
-                maxLength={40}
-                value={form.spent}
-                aria-invalid={!!error}
-                onChange={(event) => {
-                  setForm({ ...form, spent: event.target.value });
-                  setError(null);
-                }}
-              />
-            </label>
+            <div className="task-time-fields">
+              <label>
+                <span>Time spent</span>
+                <input
+                  ref={spentField}
+                  placeholder="e.g. 2h 30m"
+                  maxLength={40}
+                  value={form.spent}
+                  aria-invalid={!!error}
+                  onChange={(event) => {
+                    setForm({ ...form, spent: event.target.value });
+                    setError(null);
+                  }}
+                />
+              </label>
+              <label>
+                <span>Started</span>
+                <input
+                  type="datetime-local"
+                  value={form.started}
+                  onChange={(event) => {
+                    setForm({ ...form, started: event.target.value });
+                    setError(null);
+                  }}
+                />
+              </label>
+            </div>
             <label>
               <span>Comment</span>
               <textarea
