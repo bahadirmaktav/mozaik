@@ -250,7 +250,8 @@ describe("JIRA time tracking", () => {
     expect(local).toBe("2026-11-30T09:05");
     const started = jiraStarted(local)!;
     expect(started).toMatch(/^2026-11-30T09:05:00\.000[+-]\d{4}$/);
-    const offset = -new Date(2026, 10, 30, 9, 5).getTimezoneOffset();
+    // `|| 0`: in UTC the negated offset is -0, which toBe tells apart from 0.
+    const offset = -new Date(2026, 10, 30, 9, 5).getTimezoneOffset() || 0;
     const sign = started.slice(-5, -4) === "-" ? -1 : 1;
     const minutes =
       sign * (Number(started.slice(-4, -2)) * 60 + Number(started.slice(-2)));
