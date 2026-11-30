@@ -711,25 +711,28 @@ function ListScreen({
           ))}
         </span>
       )}
-      <span className="task-title">{task.title}</span>
-      {task.jira ? (
-        <span
-          className="task-source task-jira"
-          title={
-            task.jira.onBoard
-              ? `${task.jira.statusName} in JIRA`
-              : "No longer on your JIRA board; kept for its agent work"
-          }
-        >
-          <span className="task-source-name">JIRA</span>
-          {task.jira.key}
-          {!task.jira.onBoard && " · off board"}
-        </span>
-      ) : (
-        <span className="task-source task-local" title="Created in Mozaik">
-          Local
-        </span>
-      )}
+      {/* The title and where the task comes from: one line in the list, the card's top row on the board. */}
+      <span className="task-card-head">
+        <span className="task-title">{task.title}</span>
+        {task.jira ? (
+          <span
+            className="task-source task-jira"
+            title={
+              task.jira.onBoard
+                ? `${task.jira.statusName} in JIRA`
+                : "No longer on your JIRA board; kept for its agent work"
+            }
+          >
+            <span className="task-source-name">JIRA</span>
+            {task.jira.key}
+            {!task.jira.onBoard && " · off board"}
+          </span>
+        ) : (
+          <span className="task-source task-local" title="Created in Mozaik">
+            Local
+          </span>
+        )}
+      </span>
       <AgentBadge taskId={task.id} />
       {(!task.jira || task.jira.priorityName) && (
         <PriorityIcon

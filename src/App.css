@@ -1371,6 +1371,10 @@ button.danger:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* In the list the title and its source stay items of the row. */
+.task-card-head {
+  display: contents;
+}
 /* A task's labels as colored chips before its title. */
 .task-labels {
   flex: 0 1 auto;
@@ -1728,10 +1732,21 @@ button.danger:hover {
   .task-open:hover {
     background: transparent;
   }
-  .task-title {
+  /* The title with the JIRA key or Local at its top right, left of the hover handle. */
+  .task-card-head {
+    display: flex;
     flex-basis: 100%;
-    display: -webkit-box;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
     padding-right: 14px;
+  }
+  .task-card-head .task-source {
+    flex: 0 0 auto;
+    margin-left: auto;
+  }
+  .task-title {
+    display: -webkit-box;
     line-height: 1.4;
     white-space: normal;
     -webkit-box-orient: vertical;
@@ -1741,11 +1756,8 @@ button.danger:hover {
     order: 1;
     max-width: 50%;
   }
-  .task-source {
-    order: 2;
-  }
   .task-open .task-agent-state {
-    order: 3;
+    order: 2;
   }
   .task-priority {
     order: 4;

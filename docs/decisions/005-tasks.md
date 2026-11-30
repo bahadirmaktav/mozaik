@@ -107,7 +107,8 @@ No `dangerouslySetInnerHTML` is used.
   the priority as a colored icon (chevrons up for highest and high, two lines for medium,
   chevrons down for low and lowest, as JIRA draws them; JIRA's older Blocker … Trivial names
   map to the same five, others are medium), named on hover and for screen readers. Mozaik
-  draws the icons itself: JIRA's icon URLs are never loaded. Clicking or Enter opens the
+  draws the icons itself: JIRA's icon URLs are never loaded. On the board the issue key (or
+  Local) sits at the card's top right, beside the title. Clicking or Enter opens the
   details in the panel. No context menu.
 - Drag starts on the handle and follows window pointer events (HTML5 drag-and-drop would be
   intercepted by the native window drop handler). Since the tenth review a card follows the
