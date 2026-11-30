@@ -1,4 +1,5 @@
 mod analysis;
+mod background;
 mod cargo;
 mod cmake;
 mod coverage;

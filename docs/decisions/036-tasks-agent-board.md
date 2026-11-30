@@ -193,7 +193,9 @@ JIRA requests made by Rust when the user connects, searches, starts, publishes, 
 completes, and the JIRA board's refresh, moves and edits ([039](039-tasks-jira-board.md)), and the `git clone`/`git push` of remote tasks. Nothing polls. The
 renderer's CSP stays closed. The provider processes above, `git worktree`/`clone`/`add`/
 `commit`/`push` in Mozaik's own task folders, and the read-only `git` queries they need are the
-only new processes.
+only new processes. They run in the background: on Windows each starts without a console
+window (`background.rs`, as `git.rs` and the language servers already did), and what they
+start shares that hidden console.
 
 ## Not verified
 

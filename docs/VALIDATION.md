@@ -804,7 +804,10 @@ Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent s
 10. With the window unfocused, an approval request shows an OS notification.
 11. Close the last window while an agent runs: Back to Work keeps it; Stop Agents and Exit
     stops it after the unsaved-document questions. Closing another window does not ask.
-12. Tokens never appear in logs, clone URLs, `tasks-gitlab.json` or the renderer's state.
+12. On Windows, Start work with Claude Code, Codex and OpenCode (and listing models, a
+    worktree, a GitLab clone and push): no console window opens, also while the agent runs
+    commands; Stop still ends the agent.
+13. Tokens never appear in logs, clone URLs, `tasks-gitlab.json` or the renderer's state.
 
 ## Memory and responsiveness (v0.20.0)
 

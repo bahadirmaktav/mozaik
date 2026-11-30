@@ -1,4 +1,5 @@
 //! Structured coding-agent processes. Provider output is JSON protocol data, never terminal UI.
+use crate::background::NoWindow;
 use crate::{
     directory::blocking,
     task_agents::{AgentState, MessageRole, Provider, Session, Sessions, Workspace},
@@ -172,6 +173,7 @@ fn codex_model_list(result: &Value) -> Vec<AgentModel> {
 /// that does not answer, so the read below returns.
 fn codex_models() -> Result<Vec<AgentModel>, String> {
     let mut child = Command::new(agent_program("codex"))
+        .no_window()
         .args(["app-server", "--stdio"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -246,6 +248,7 @@ fn opencode_model_list(output: &str) -> Vec<AgentModel> {
 
 fn opencode_models() -> Result<Vec<AgentModel>, String> {
     let mut child = Command::new(agent_program("opencode"))
+        .no_window()
         .arg("models")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -560,6 +563,7 @@ fn start_codex(
     resume: Option<&str>,
 ) -> Result<(Child, ChildStdin, BufReader<ChildStdout>, String), String> {
     let mut command = Command::new(agent_program("codex"));
+    command.no_window();
     command
         .args(["app-server", "--stdio"])
         .args(CODEX_TASK_CONFIG);
@@ -680,6 +684,7 @@ fn start_claude(
         .map(str::to_owned)
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let mut child = Command::new(agent_program("claude"))
+        .no_window()
         .args(claude_args(&session_id, resume.is_some(), options))
         .current_dir(directory)
         .stdin(Stdio::piped())
@@ -721,6 +726,7 @@ fn start_opencode(
     drop(listener);
     let password = uuid::Uuid::new_v4().to_string();
     let mut command = Command::new(agent_program("opencode"));
+    command.no_window();
     command
         .args([
             "serve",

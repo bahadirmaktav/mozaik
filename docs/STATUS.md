@@ -1966,6 +1966,13 @@ Merged into `main` for v0.20.0.
   scenario failed again, and once in three runs alone: intermittent, outside Tasks) passed. Not run: anything against a real JIRA (board configuration, transitions, a refused
   transition's reason, edits, the `updated` check), and the board in WebView2 or WebKitGTK.
 
+## Tasks agents without a console window (2026-11-30)
+
+- On Windows the Tasks agents (`claude`, `codex app-server`, `opencode serve`/`models`) and
+  the task folders' `git` commands opened a console window beside Mozaik; they now start with
+  `CREATE_NO_WINDOW` (`background.rs`). Clippy and the Rust tests (185) passed; the hidden
+  window itself is not verified on Windows (`VALIDATION.md`, agent board item 12).
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

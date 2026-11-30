@@ -1,5 +1,6 @@
 //! Durable task-bound coding-agent sessions. Provider adapters and repository preparation use
 //! this one lifecycle; workflow status remains in `tasks.json` and is deliberately separate.
+use crate::background::NoWindow;
 use crate::files::atomic_write;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -500,6 +501,7 @@ impl Sessions {
         )?;
         let branch_ref = format!("refs/heads/{branch}");
         let branch_exists = Command::new("git")
+            .no_window()
             .current_dir(&repository)
             .args(["show-ref", "--verify", "--quiet", &branch_ref])
             .status()
@@ -764,6 +766,7 @@ pub(crate) fn check_ref(value: &str, label: &str) -> Result<(), String> {
 
 fn git<const N: usize>(directory: &Path, args: [&str; N]) -> Result<Output, String> {
     let output = Command::new("git")
+        .no_window()
         .current_dir(directory)
         .args(args)
         .output()
