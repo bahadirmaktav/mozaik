@@ -27,6 +27,14 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   Starting, Running, Needs Approval, Review, Publish Failed, Failed, Cancelled,
   Interrupted; Needs Input is only read from sessions saved before agents stopped asking) is
   separate from the task's workflow status.
+- **Interrupted** means the task's provider process ended its output before its turn ended;
+  the session then notes the exit status and the end of the provider's error output. Only the
+  task's current process can interrupt it: output that ends after a turn's end, Stop or Done
+  ended the process, or after a follow-up started another (on Windows a program the agent
+  started can keep the old output open for minutes), changes nothing. A line that is not
+  UTF-8 is read with replacement characters instead of ending the reading. A turn that ends
+  while an approval still waits reaches Review (or Failed); the unanswered request goes, with
+  a note (2026-11-30).
 - Sessions, messages, approvals, the workspace and the publish state are one JSON
   file per task in app data (`task-agents/<task id>.json`), validated ids, atomic saves; a
   damaged file is kept, not replaced. The conversation is kept whole, but only the newest 200

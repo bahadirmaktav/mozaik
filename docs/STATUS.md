@@ -1973,6 +1973,18 @@ Merged into `main` for v0.20.0.
   `CREATE_NO_WINDOW` (`background.rs`). Clippy and the Rust tests (185) passed; the hidden
   window itself is not verified on Windows (`VALIDATION.md`, agent board item 12).
 
+## Tasks agents: Review instead of Interrupted (2026-11-30)
+
+- A finished turn could show **Interrupted**: an old process's output, kept open on Windows by
+  a program the agent started, ended after a follow-up had started and marked the new turn
+  interrupted (which then could not reach Review); a turn that ended while an approval waited
+  could not leave Needs Approval; a line that was not UTF-8 ended the reading. Now only the
+  current process interrupts, a turn's end settles a waiting approval, lines are read as bytes,
+  and an interruption notes the exit status and the end of the provider's error output.
+- Checks: Rust tests for the approval at a turn's end, a line that is not UTF-8 and the kept
+  error output; Clippy and the Rust tests (188) passed. Not run: real Claude, Codex or OpenCode
+  turns on Windows or Linux (`VALIDATION.md`, agent board item 13).
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

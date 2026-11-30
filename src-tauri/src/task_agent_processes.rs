@@ -303,6 +303,8 @@ pub struct CompletionResult {
 struct Running {
     provider: Provider,
     stdin: Option<Mutex<ChildStdin>>,
+    /// The end of the process's error output, shown when it ends before its turn did.
+    errors: Arc<Mutex<String>>,
     child: Mutex<Child>,
     thread_id: String,
     next_id: Mutex<u64>,
@@ -574,7 +576,7 @@ fn start_codex(
         .current_dir(directory)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("Codex app-server could not be started: {error}"))?;
     let stdin = Mutex::new(child.stdin.take().ok_or("Codex input is unavailable")?);
@@ -689,7 +691,7 @@ fn start_claude(
         .current_dir(directory)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("Claude structured session could not be started: {error}"))?;
     let mut stdin = child.stdin.take().ok_or("Claude input is unavailable")?;
@@ -835,15 +837,102 @@ fn update(
 }
 
 /// Removes a task's process from the list if it is still this one (a follow-up may have
-/// started another since).
-fn forget_process(app: &tauri::AppHandle, task_id: &str, running: &Arc<Running>) {
+/// started another since); false when it no longer was: a turn's end, Stop or Done ended it,
+/// or a follow-up replaced it.
+fn forget_process(app: &tauri::AppHandle, task_id: &str, running: &Arc<Running>) -> bool {
     if let Ok(mut processes) = app.state::<AgentProcesses>().running.lock()
         && processes
             .get(task_id)
             .is_some_and(|current| Arc::ptr_eq(current, running))
     {
         processes.remove(task_id);
+        return true;
     }
+    false
+}
+
+/// The task's process ended its output before its turn ended: the session is interrupted,
+/// with the exit status and the end of its error output as the reason.
+fn interrupted(app: &tauri::AppHandle, task_id: &str, running: &Running) {
+    let status = running.child.lock().ok().and_then(|mut child| {
+        // The output can end before the process does (it closed it); wait a moment only.
+        for _ in 0..20 {
+            match child.try_wait() {
+                Ok(Some(status)) => return Some(status.to_string()),
+                Ok(None) => std::thread::sleep(std::time::Duration::from_millis(100)),
+                Err(_) => return None,
+            }
+        }
+        None
+    });
+    // The error output is read by its own thread, which ends with the process.
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let errors = running
+        .errors
+        .lock()
+        .map(|text| text.trim().to_owned())
+        .unwrap_or_default();
+    let mut note = match status {
+        Some(status) => format!("The agent's process ended before its turn did ({status})."),
+        None => "The agent's output ended before its turn did.".to_owned(),
+    };
+    if !errors.is_empty() {
+        note.push_str("\n\n");
+        note.push_str(&errors);
+    }
+    let _ = update(app, task_id, |session| {
+        if !matches!(
+            session.state,
+            AgentState::Starting
+                | AgentState::Running
+                | AgentState::NeedsInput
+                | AgentState::NeedsApproval
+        ) {
+            return Ok(());
+        }
+        session.add_message(MessageRole::System, note)?;
+        session.transition(AgentState::Interrupted)
+    });
+}
+
+/// The next line of a provider's output, read as bytes so one that is not UTF-8 is kept
+/// (with replacement characters) instead of ending the reading. False at the end.
+fn next_line(reader: &mut impl BufRead, line: &mut String) -> bool {
+    let mut bytes = Vec::new();
+    match reader.read_until(b'\n', &mut bytes) {
+        Ok(0) | Err(_) => false,
+        Ok(_) => {
+            line.push_str(&String::from_utf8_lossy(&bytes));
+            true
+        }
+    }
+}
+
+/// Collects the end of a process's error output (the last few thousand characters) on its
+/// own thread, which also keeps the pipe from filling.
+fn error_tail(child: &mut Child) -> Arc<Mutex<String>> {
+    const KEEP: usize = 4000;
+    let tail = Arc::new(Mutex::new(String::new()));
+    if let Some(mut stderr) = child.stderr.take() {
+        let kept = tail.clone();
+        std::thread::spawn(move || {
+            let mut buffer = [0u8; 4096];
+            while let Ok(size) = stderr.read(&mut buffer) {
+                if size == 0 {
+                    break;
+                }
+                if let Ok(mut text) = kept.lock() {
+                    text.push_str(&String::from_utf8_lossy(&buffer[..size]));
+                    let extra = text.chars().count().saturating_sub(KEEP);
+                    if extra > 0 {
+                        let cut = text.char_indices().nth(extra).map_or(0, |(i, _)| i);
+                        text.drain(..cut);
+                    }
+                }
+            }
+        });
+    }
+    tail
 }
 
 /// The turn ended: its provider process ends too, before the commit, so nothing idles while
@@ -853,6 +942,7 @@ fn complete_turn(app: &tauri::AppHandle, task_id: &str, ok: bool, summary: Strin
     let _ = end_process(app, task_id);
     if !ok {
         let _ = update(app, task_id, |session| {
+            session.end_turn_approvals()?;
             session.transition(AgentState::Failed)
         });
         return;
@@ -882,6 +972,7 @@ fn complete_turn(app: &tauri::AppHandle, task_id: &str, ok: bool, summary: Strin
             &description,
         ));
         let _ = update(app, task_id, |session| {
+            session.end_turn_approvals()?;
             if !summary.trim().is_empty() {
                 session.result_summary = Some(summary.clone());
             }
@@ -913,6 +1004,7 @@ fn complete_turn(app: &tauri::AppHandle, task_id: &str, ok: bool, summary: Strin
             Err(error) => format!("Commit failed: {error}. The changes are kept in the worktree."),
         };
         let _ = update(app, task_id, |session| {
+            session.end_turn_approvals()?;
             if !summary.trim().is_empty() {
                 session.result_summary = Some(summary);
             }
@@ -1010,7 +1102,7 @@ fn read_codex(
         let mut answer = String::new();
         let mut last = String::new();
         let mut line = String::new();
-        while reader.read_line(&mut line).is_ok_and(|size| size > 0) {
+        while next_line(&mut reader, &mut line) {
             if let Ok(value) = serde_json::from_str::<Value>(&line) {
                 match value.get("method").and_then(Value::as_str) {
                     Some("item/agentMessage/delta") => {
@@ -1097,25 +1189,8 @@ fn read_codex(
             }
             line.clear();
         }
-        forget_process(&app, &task_id, &running);
-        if app
-            .state::<Sessions>()
-            .load(&task_id)
-            .ok()
-            .flatten()
-            .is_some_and(|session| {
-                matches!(
-                    session.state,
-                    AgentState::Starting
-                        | AgentState::Running
-                        | AgentState::NeedsInput
-                        | AgentState::NeedsApproval
-                )
-            })
-        {
-            let _ = update(&app, &task_id, |session| {
-                session.transition(AgentState::Interrupted)
-            });
+        if forget_process(&app, &task_id, &running) {
+            interrupted(&app, &task_id, &running);
         }
         drop(running);
     });
@@ -1129,7 +1204,7 @@ fn read_claude(
 ) {
     std::thread::spawn(move || {
         let mut line = String::new();
-        while reader.read_line(&mut line).is_ok_and(|size| size > 0) {
+        while next_line(&mut reader, &mut line) {
             if let Ok(value) = serde_json::from_str::<Value>(&line) {
                 match value.get("type").and_then(Value::as_str) {
                     Some("assistant") => {
@@ -1226,25 +1301,8 @@ fn read_claude(
             }
             line.clear();
         }
-        forget_process(&app, &task_id, &running);
-        if app
-            .state::<Sessions>()
-            .load(&task_id)
-            .ok()
-            .flatten()
-            .is_some_and(|session| {
-                matches!(
-                    session.state,
-                    AgentState::Starting
-                        | AgentState::Running
-                        | AgentState::NeedsInput
-                        | AgentState::NeedsApproval
-                )
-            })
-        {
-            let _ = update(&app, &task_id, |session| {
-                session.transition(AgentState::Interrupted)
-            });
+        if forget_process(&app, &task_id, &running) {
+            interrupted(&app, &task_id, &running);
         }
         drop(running);
     });
@@ -1301,7 +1359,7 @@ fn read_opencode(
     std::thread::spawn(move || {
         let mut answer = String::new();
         let mut line = String::new();
-        while reader.read_line(&mut line).is_ok_and(|size| size > 0) {
+        while next_line(&mut reader, &mut line) {
             let payload = line.trim().strip_prefix("data:").map(str::trim);
             if let Some(payload) = payload
                 && let Ok(value) = serde_json::from_str::<Value>(payload)
@@ -1357,25 +1415,8 @@ fn read_opencode(
             }
             line.clear();
         }
-        forget_process(&app, &task_id, &running);
-        if app
-            .state::<Sessions>()
-            .load(&task_id)
-            .ok()
-            .flatten()
-            .is_some_and(|session| {
-                matches!(
-                    session.state,
-                    AgentState::Starting
-                        | AgentState::Running
-                        | AgentState::NeedsInput
-                        | AgentState::NeedsApproval
-                )
-            })
-        {
-            let _ = update(&app, &task_id, |session| {
-                session.transition(AgentState::Interrupted)
-            });
+        if forget_process(&app, &task_id, &running) {
+            interrupted(&app, &task_id, &running);
         }
         drop(running);
     });
@@ -1438,7 +1479,7 @@ pub async fn task_agent_start_local(
         let session = app.state::<Sessions>().create(session)?.into_view();
         let (running, lines, opencode_reader) = match started {
             Started::Lines {
-                child,
+                mut child,
                 stdin,
                 reader,
                 provider_id,
@@ -1446,6 +1487,7 @@ pub async fn task_agent_start_local(
                 Arc::new(Running {
                     provider: request.provider,
                     stdin: Some(Mutex::new(stdin)),
+                    errors: error_tail(&mut child),
                     child: Mutex::new(child),
                     thread_id: provider_id,
                     next_id: Mutex::new(4),
@@ -1455,7 +1497,7 @@ pub async fn task_agent_start_local(
                 None,
             ),
             Started::OpenCode {
-                child,
+                mut child,
                 reader,
                 api,
                 provider_id,
@@ -1463,6 +1505,7 @@ pub async fn task_agent_start_local(
                 Arc::new(Running {
                     provider: request.provider,
                     stdin: None,
+                    errors: error_tail(&mut child),
                     child: Mutex::new(child),
                     thread_id: provider_id,
                     next_id: Mutex::new(4),
@@ -1550,7 +1593,7 @@ pub async fn task_agent_start_remote(
     let session = app.state::<Sessions>().create(session)?.into_view();
     let (running, lines, opencode_reader) = match started {
         Started::Lines {
-            child,
+            mut child,
             stdin,
             reader,
             provider_id,
@@ -1558,6 +1601,7 @@ pub async fn task_agent_start_remote(
             Arc::new(Running {
                 provider: request.provider,
                 stdin: Some(Mutex::new(stdin)),
+                errors: error_tail(&mut child),
                 child: Mutex::new(child),
                 thread_id: provider_id,
                 next_id: Mutex::new(4),
@@ -1567,7 +1611,7 @@ pub async fn task_agent_start_remote(
             None,
         ),
         Started::OpenCode {
-            child,
+            mut child,
             reader,
             api,
             provider_id,
@@ -1575,6 +1619,7 @@ pub async fn task_agent_start_remote(
             Arc::new(Running {
                 provider: request.provider,
                 stdin: None,
+                errors: error_tail(&mut child),
                 child: Mutex::new(child),
                 thread_id: provider_id,
                 next_id: Mutex::new(4),
@@ -1743,7 +1788,7 @@ fn resume_session(
     )?;
     let (running, lines, events) = match started {
         Started::Lines {
-            child,
+            mut child,
             stdin,
             reader,
             provider_id,
@@ -1751,6 +1796,7 @@ fn resume_session(
             Arc::new(Running {
                 provider,
                 stdin: Some(Mutex::new(stdin)),
+                errors: error_tail(&mut child),
                 child: Mutex::new(child),
                 thread_id: provider_id,
                 next_id: Mutex::new(4),
@@ -1760,7 +1806,7 @@ fn resume_session(
             None,
         ),
         Started::OpenCode {
-            child,
+            mut child,
             reader,
             api,
             provider_id,
@@ -1768,6 +1814,7 @@ fn resume_session(
             Arc::new(Running {
                 provider,
                 stdin: None,
+                errors: error_tail(&mut child),
                 child: Mutex::new(child),
                 thread_id: provider_id,
                 next_id: Mutex::new(4),
@@ -2098,6 +2145,39 @@ fn resolve_approval(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_that_is_not_utf8_does_not_end_the_reading() {
+        let mut reader = BufReader::new(&b"{\"a\":1}\n\xff\xfe bad\n{\"type\":\"result\"}\n"[..]);
+        let mut lines = Vec::new();
+        let mut line = String::new();
+        while next_line(&mut reader, &mut line) {
+            lines.push(std::mem::take(&mut line));
+        }
+        assert_eq!(lines.len(), 3);
+        assert!(lines[1].contains("bad"));
+        assert_eq!(lines[2].trim(), "{\"type\":\"result\"}");
+    }
+
+    #[test]
+    fn the_end_of_a_process_error_output_is_kept() {
+        let mut child = Command::new("git")
+            .no_window()
+            .arg("--no-such-option")
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let tail = error_tail(&mut child);
+        child.wait().unwrap();
+        for _ in 0..50 {
+            if !tail.lock().unwrap().is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(tail.lock().unwrap().contains("no-such-option"));
+    }
 
     #[test]
     fn a_question_asked_anyway_gets_no_answer_for_each_id() {

@@ -807,7 +807,10 @@ Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent s
 12. On Windows, Start work with Claude Code, Codex and OpenCode (and listing models, a
     worktree, a GitLab clone and push): no console window opens, also while the agent runs
     commands; Stop still ends the agent.
-13. Tokens never appear in logs, clone URLs, `tasks-gitlab.json` or the renderer's state.
+13. On Windows, give an agent work that builds C++ (MSBuild or a debug build), let it reach
+    Review and send a follow-up at once: the follow-up's turn reaches Review, not Interrupted.
+    End an agent's process from Task Manager: Interrupted, with the exit status noted.
+14. Tokens never appear in logs, clone URLs, `tasks-gitlab.json` or the renderer's state.
 
 ## Memory and responsiveness (v0.20.0)
 

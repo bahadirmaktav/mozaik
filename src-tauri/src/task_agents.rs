@@ -296,6 +296,37 @@ impl Session {
         Ok(id)
     }
 
+    /// The turn ended while an approval still waited (the agent went on without it): the
+    /// request can no longer be answered, so it goes, with a note, and the session leaves
+    /// Needs Approval for the turn's end.
+    pub fn end_turn_approvals(&mut self) -> Result<(), String> {
+        let unanswered: Vec<String> = self
+            .approvals
+            .iter()
+            .filter(|approval| approval.decision == ApprovalDecision::Pending)
+            .map(|approval| approval.description.clone())
+            .collect();
+        if unanswered.is_empty() {
+            return Ok(());
+        }
+        self.approvals
+            .retain(|approval| approval.decision != ApprovalDecision::Pending);
+        self.add_message(
+            MessageRole::System,
+            format!(
+                "The turn ended before this was answered: {}",
+                unanswered.join("; ")
+            ),
+        )?;
+        if matches!(
+            self.state,
+            AgentState::NeedsApproval | AgentState::NeedsInput
+        ) {
+            self.transition(AgentState::Running)?;
+        }
+        Ok(())
+    }
+
     pub fn resolve_approval(&mut self, id: &str, decision: ApprovalDecision) -> Result<(), String> {
         if decision == ApprovalDecision::Pending {
             return Err("An approval must be allowed or denied".into());
@@ -875,6 +906,29 @@ refs/remotes/origin
         assert!(session.transition(AgentState::Review).is_err());
         session.transition(AgentState::Running).unwrap();
         assert_eq!(session.provider, Provider::Claude);
+    }
+
+    #[test]
+    fn a_turn_that_ends_while_an_approval_waits_still_reaches_review() {
+        let task = uuid::Uuid::new_v4().to_string();
+        let mut session = Session::new(task, Provider::Claude, local(), "Do it".into());
+        session.transition(AgentState::Running).unwrap();
+        session.request_approval("Bash".into()).unwrap();
+        assert!(session.transition(AgentState::Review).is_err());
+        session.end_turn_approvals().unwrap();
+        session.transition(AgentState::Review).unwrap();
+        assert!(session.approvals.is_empty());
+        assert!(
+            session
+                .messages
+                .last()
+                .is_some_and(|m| m.text.contains("before this was answered: Bash"))
+        );
+        // Nothing waited: nothing changes.
+        let before = session.messages.len();
+        session.end_turn_approvals().unwrap();
+        assert_eq!(session.messages.len(), before);
+        assert_eq!(session.state, AgentState::Review);
     }
 
     #[test]
