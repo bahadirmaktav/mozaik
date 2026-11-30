@@ -1927,6 +1927,22 @@ Merged into `main` for v0.20.0.
   `cargo fmt`, Rust tests (183), vitest, the build, the format check and the Tasks Playwright
   scenarios (13, the details scenario ten times). Not run natively: Clear Done with agent work.
 
+## Tasks labels instead of lists ([038](decisions/038-tasks-labels.md), 2026-11-30)
+
+- A task has labels (none or several) instead of one list; the panel shows All Tasks, No Label
+  or one label, a task added while a label is shown gets it, and the details add (with
+  suggestions) and remove labels. A JIRA task's labels are JIRA's, read-only and refreshed by
+  every import. New List and Manage Lists are gone.
+- `tasks.json` is schema 2: a schema 1 file is converted when read (a list becomes a label,
+  the Inbox none) and copied to `tasks-v1.json` before the first save. An older Mozaik refuses
+  the schema 2 file without changing it.
+- Checks: Rust tests for label validation, the selection, the schema 1 conversion and its
+  backup, and JIRA labels; Clippy with `-D warnings`, `cargo fmt`, Rust tests (183), vitest
+  (209), the build, the format check and the full Playwright suite (157 passed; the File
+  Manager's "drive without a Recycle Bin" scenario failed once and passed three times on its
+  own, unrelated to Tasks). Not run natively: converting a real schema 1 `tasks.json`, the
+  label suggestions in WebView2 and WebKitGTK, an import against a real JIRA.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

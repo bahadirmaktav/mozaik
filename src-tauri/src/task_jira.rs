@@ -270,6 +270,13 @@ fn parse_issue(origin: &str, value: &Value) -> Option<ImportedIssue> {
         description,
         status: status_category(fields),
         priority: priority(fields),
+        labels: fields
+            .get("labels")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|label| label.as_str().map(str::to_owned))
+            .collect(),
     })
 }
 
@@ -300,7 +307,7 @@ fn status_category(fields: &Value) -> Status {
     }
 }
 
-const FIELDS: &str = "summary,description,status,priority";
+const FIELDS: &str = "summary,description,status,priority,labels";
 /// Known issues read one by one per import at most; the rest wait for the next one.
 const MAX_CHECKED: usize = 100;
 
@@ -485,6 +492,7 @@ mod tests {
         let issue = parse_issue(
             "https://jira.example.com",
             &json!({"key":"MOZ-7","fields":{"summary":"Fix it","description":"h2. Why\n*now*",
+                "labels":["backend",7,"ui"],
                 "status":{"name":"In Review","statusCategory":{"key":"indeterminate"}}}}),
         )
         .unwrap();
@@ -493,6 +501,7 @@ mod tests {
         assert_eq!(issue.description, "## Why\n**now**");
         assert_eq!(issue.status, Status::InProgress);
         assert_eq!(issue.priority, Priority::Medium, "no priority field");
+        assert_eq!(issue.labels, ["backend", "ui"]);
         for (name, expected) in [
             ("Highest", Priority::High),
             ("Critical", Priority::High),

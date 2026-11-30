@@ -11,7 +11,7 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
 - At a panel width of 900 px or more (a container query), the three status groups become
   `Todo / In Progress / Done` columns. Rows, order anchors and drag stay the same, so resizing
   never changes data; a narrow panel keeps the vertical list. Columns and cards look like a
-  JIRA board: the title on top, the list label, issue key, agent state and priority below it.
+  JIRA board: the title on top, the labels, issue key, agent state and priority below it.
 - A card opens its details in a panel that slides in from the right over the board (the whole
   width of a narrow panel), not a separate page: the board stays, the open card is marked,
   another card replaces the panel after its edits saved, and ×, Escape or pressing the open card again closes it.
@@ -173,13 +173,13 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
 
 - Origin and board id in settings, token in its own credential record (`mozaik.tasks.jira`,
   Bearer, same-origin redirects only). Import reads the board's unresolved issues assigned to the user
-  (`/rest/agile/1.0/board/{id}/issue`, paged, fields `summary,description,status,priority`) into the
+  (`/rest/agile/1.0/board/{id}/issue`, paged, fields `summary,description,status,priority,labels`) into the
   Inbox; a re-import updates the same task by issue key. Known issues that search no longer
   returns (resolved, unassigned or off the board) are read one by one
   (`/rest/api/2/issue/{key}`, at most 100 per import), except those Done in both JIRA and
   Mozaik; one that cannot be read leaves its task as it is.
 - A task is either **JIRA** (imported) or **Local** (created in Mozaik), and cards and the
-  detail panel say which. A JIRA task's title, description and priority are JIRA's: read-only in Mozaik
+  detail panel say which. A JIRA task's title, description, priority and labels ([038](038-tasks-labels.md)) are JIRA's: read-only in Mozaik
   (Rust refuses a change too) and refreshed by every import. The description's wiki markup is
   converted to Markdown (`task_jira_markup.rs`: headings, emphasis, monospace, code and
   noformat blocks, quotes and panels, lists, links, tables; images become their file name,
@@ -192,11 +192,13 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   task with agent work keeps its column (its Done goes through the agent's checks and cleanup)
   and the change waits for a later import. An import's move never offers a transition back.
   (Until 2026-11-30 only the first import placed a task; tasks imported before then have no
-  recorded category and follow JIRA once.) Order and list stay Mozaik's for both kinds of task.
+  recorded category and follow JIRA once.) Order stays Mozaik's for both kinds of task.
 - JIRA's priority is mapped by name: Highest, High, Blocker and Critical → High; Low, Lowest,
   Minor and Trivial → Low; any other name (Medium, Major, a custom scheme) or none → Medium.
   (Until 2026-11-30 the priority was Mozaik's and JIRA's was not read.) A local task's
-  priority stays the user's. No other JIRA fields (project, type, labels) are kept.
+  priority stays the user's. JIRA's labels replace the task's on every import (invalid ones
+  are left out); a new issue no longer lands in an Inbox. No other JIRA fields (project,
+  type) are kept.
 - Start may apply a chosen In Progress transition after the agent started; Cancel does
   neither. A remote JIRA task's merge request description links the issue. On Done Mozaik
   offers the Done transition with an editable agent-summary comment and an optional worklog.

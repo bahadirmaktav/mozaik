@@ -2,6 +2,9 @@
 
 Specification: local `.plans/Tessera_v0.4_Tasks_Plan.md` (gitignored like earlier plans).
 
+Since 2026-11-30 a task has labels instead of one list, and the Inbox is the No Label
+selection ([038](038-tasks-labels.md)); the sections below are updated where lists were.
+
 ## Integration map (phase 1)
 
 | Plan concept        | Implementation                                                                                       |
@@ -9,7 +12,7 @@ Specification: local `.plans/Tessera_v0.4_Tasks_Plan.md` (gitignored like earlie
 | Panel type          | Fourth built-in `PluginDefinition` (`tasks`) in `src/plugins/registry.ts`, minimum 260×200           |
 | TasksPanel          | `src/plugins/tasks/Tasks.tsx`: board and detail side panel, dialogs; lazy chunk                      |
 | TaskListView        | `ListScreen` in the same file: picker, sections, quick add, rows, drag and collapse state            |
-| TaskDetailView      | `TaskDetail`: title, list, status, priority, Markdown Edit/Preview, Delete                           |
+| TaskDetailView      | `TaskDetail`: title, status, priority, labels, Markdown Edit/Preview, Delete                         |
 | Panel state         | `src/plugins/tasks/store.ts`: shared document, per-view screen and collapse state, unsaved drafts    |
 | Pure logic          | `src/plugins/tasks/model.ts` (grouping, order anchors) and `markdown.ts` (safe Markdown tree)        |
 | TasksService        | `src-tauri/src/tasks.rs` `Document` methods: every domain rule and validation                        |
@@ -23,7 +26,7 @@ Specification: local `.plans/Tessera_v0.4_Tasks_Plan.md` (gitignored like earlie
 - **No layout restoration, so no rehydration.** Mozaik never restores panels at startup
   (V0.1 `[KESİN]`), so duplicate Tasks panels cannot be rehydrated. "Reopen" means opening
   the panel again: it starts in list view with Todo/In Progress expanded and Done collapsed,
-  while the selected list comes from `tasks.json`.
+  while the selected label comes from `tasks.json`.
 - **Singleton per process.** Rust records which window shows the Tasks panel. Opening Tasks
   in another window raises that window and asks it (event `focus-plugin`) to activate the
   panel; the owner is released when the tab closes or the window is destroyed. A second
@@ -32,7 +35,7 @@ Specification: local `.plans/Tessera_v0.4_Tasks_Plan.md` (gitignored like earlie
 - **No in-memory master copy.** Rust is authoritative, but it re-reads the file under the
   lock for every snapshot and mutation instead of caching it, so a second process can never
   be overwritten with stale data. The document is small; this is not a hot path.
-- **No optimistic UI.** Drags, selects, list changes and new tasks are shown after the save
+- **No optimistic UI.** Drags, selects, label changes and new tasks are shown after the save
   succeeded. Every saved document carries a `revision`; older snapshots arriving late are
   ignored.
 - **Ctrl+N is unchanged.** Tasks adds no Ctrl+N; the workspace Ctrl+N (new Text Editor tab)
@@ -42,14 +45,15 @@ Specification: local `.plans/Tessera_v0.4_Tasks_Plan.md` (gitignored like earlie
 
 - `tasks.json` in the Tauri app data directory (`%APPDATA%\<identifier>` on Windows,
   `~/.local/share/<identifier>` on Linux), next to the existing `recovery` folder. Fields:
-  `schemaVersion` (1), `revision`, `lists`, `tasks`, `preferences.selectedListId`. Status is
-  `todo | in_progress | done`; priority `low | medium | high`; no other task fields.
-- **Missing** file: a fresh document with the Inbox; it is written on the first change.
-  **Damaged** JSON, an unknown schema version, or duplicate list/task IDs: an error naming the
+  `schemaVersion` (2), `revision`, `tasks` (with `labels`), `preferences.selection`; a
+  schema 1 file (`lists`, `listId`) is converted on load and kept as `tasks-v1.json` before
+  the first save ([038](038-tasks-labels.md)). Status is `todo | in_progress | done`; priority
+  `low | medium | high`.
+- **Missing** file: a fresh, empty document; it is written on the first change.
+  **Damaged** JSON, an unknown schema version, or duplicate task IDs: an error naming the
   file, and every mutation is refused, so it is never overwritten. A **newer** schema is
-  reported as such. **Repairs** on load, written with the next change: the Inbox is recreated
-  if missing (and is the only system list), a task whose list is missing is shown in the Inbox,
-  and a stale selected list becomes All Lists.
+  reported as such. **Repairs** on load, written with the next change: invalid labels are left
+  out, and a selected label no task has becomes All Tasks.
 - Each mutation: in-process mutex + cross-process `tasks.lock` (fs2), re-read, validate,
   increment `revision`, then `files::atomic_write` (same-directory temporary file, `fsync`,
   atomic rename, directory sync on Linux). A read-only file is refused up front. The command
@@ -57,22 +61,19 @@ Specification: local `.plans/Tessera_v0.4_Tasks_Plan.md` (gitignored like earlie
 - Interrupted saves leave the previous `tasks.json` intact; an orphaned temporary file
   (`.tmp*`) is ignored and not deleted automatically. No extra backup file is kept: the
   primary is never truncated in place, and a backup would need its own recovery rules.
-- Order: one integer `orderKey` sequence per status across all lists, renumbered on every
-  move. All Lists shows that order; a single list shows its subsequence. A move is sent as
-  the neighbours visible in the dropped-on view (`before`/`after`), never as an index, so
-  hidden tasks of other lists keep their places. A stale neighbour fails without a change.
+- Order: one integer `orderKey` sequence per status across all tasks, renumbered on every
+  move. All Tasks shows that order; a label or No Label shows its subsequence. A move is sent
+  as the neighbours visible in the dropped-on view (`before`/`after`), never as an index, so
+  hidden tasks keep their places. A stale neighbour fails without a change.
   New tasks and status changes made in the details append at the end of the status.
 
 ## Validation
 
-- List names: trimmed, 1–80 characters, no control characters, unique case-insensitively
-  with Rust `to_lowercase` (not full Unicode case folding). "Inbox" and "All Lists" are
-  reserved. The Inbox cannot be renamed or deleted.
+- Labels: trimmed, 1–80 characters, no control characters, each once per task (exact
+  comparison), at most 50 ([038](038-tasks-labels.md)).
 - Titles: trimmed, 1–500 characters. Descriptions: up to 100,000 characters.
-- Deleting a list moves its tasks to the Inbox and removes the list in one save; if it was
-  selected, the selection becomes the Inbox.
 - **Clear Done** (2026-11-30; the Done header's Clear button and the palette's Tasks: Clear
-  Done Tasks…) deletes the Done tasks of the shown list, or of all lists, after a confirmation
+  Done Tasks…) deletes the Done tasks shown (all, without a label, or of one label) after a confirmation
   that names their number. Rust deletes only those of the confirmed tasks that are still Done
   (`tasks_clear_done`), so one reopened meanwhile stays. A JIRA task goes only from Mozaik;
   JIRA is not changed, and the issue comes back only if an import returns it again. Agent work
@@ -102,17 +103,17 @@ No `dangerouslySetInnerHTML` is used.
 
 ## Interaction
 
-- Rows: a drag handle, the title (full title as tooltip), the list name in All Lists, and
+- Rows: a drag handle, the labels as colored chips, the title (full title as tooltip), and
   the priority. Clicking or Enter opens the details in the panel. No context menu.
 - Drag starts on the handle and follows window pointer events (HTML5 drag-and-drop would be
   intercepted by the native window drop handler). Since the tenth review a card follows the
   pointer and the row leaves the list, which opens a slot at the drop position. Targets are positions between rows of any section and the
   header of a collapsed section (append). Escape, pointer cancellation or a drop outside the
-  sections changes nothing. The list never changes by dragging.
+  sections changes nothing. Labels never change by dragging.
 - Keyboard: Up/Down move between rows; Ctrl+Up/Down moves the focused task within its
   section (with Left Ctrl as workspace key, Ctrl+arrows stay spatial focus, as for the File
   Manager; see [decision 007](007-workspace-shortcuts.md)); Delete on a focused row asks for confirmation. Inputs, the Markdown editor and
   dialogs never receive these actions. Status changes without dragging use the details.
-- In All Lists, quick add shows a list selector defaulting to the Inbox; a task never lacks
-  a list. A selection with no tasks shows the empty sections (tenth review); tasks are added
+- Quick add gives a new task the shown label, if one is shown, and none otherwise. A
+  selection with no tasks shows the empty sections (tenth review); tasks are added
   from a section header's `+`.

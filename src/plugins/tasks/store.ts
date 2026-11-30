@@ -3,6 +3,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
   tasksBackend,
+  type Selection,
   type Status,
   type TaskPatch,
   type TasksDocument,
@@ -119,13 +120,9 @@ async function run(request: () => Promise<TasksDocument>) {
   return error === null;
 }
 export const tasks = {
-  selectList: (id: string) => run(() => tasksBackend.selectList(id)),
-  createList: (name: string) => attempt(() => tasksBackend.createList(name)),
-  renameList: (id: string, name: string) =>
-    attempt(() => tasksBackend.renameList(id, name)),
-  deleteList: (id: string) => run(() => tasksBackend.deleteList(id)),
-  createTask: (listId: string, status: Status, title: string) =>
-    attempt(() => tasksBackend.createTask(listId, status, title)),
+  select: (selection: Selection) => run(() => tasksBackend.select(selection)),
+  createTask: (labels: string[], status: Status, title: string) =>
+    attempt(() => tasksBackend.createTask(labels, status, title)),
   update: (id: string, patch: TaskPatch) =>
     run(() => tasksBackend.updateTask(id, patch)),
   move: (

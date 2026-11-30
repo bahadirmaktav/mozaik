@@ -1,15 +1,27 @@
 import { describe, expect, it } from "vitest";
-import type { Task, TasksDocument } from "../../services/tasks";
-import { anchors, groups, listColor, selectedList, step } from "./model";
+import type { Selection, Task, TasksDocument } from "../../services/tasks";
+import {
+  allLabels,
+  anchors,
+  groups,
+  labelColor,
+  selection,
+  step,
+} from "./model";
 import {
   parseMarkdown,
   type MarkdownNode,
 } from "../../components/parseMarkdown";
 
-const task = (id: string, listId: string, orderKey: number, status = "todo") =>
+const task = (
+  id: string,
+  labels: string[],
+  orderKey: number,
+  status = "todo",
+) =>
   ({
     id,
-    listId,
+    labels,
     orderKey,
     status,
     title: id,
@@ -18,53 +30,64 @@ const task = (id: string, listId: string, orderKey: number, status = "todo") =>
     createdAt: "",
     updatedAt: "",
   }) as Task;
-const document = (tasks: Task[], selectedListId = "all"): TasksDocument => ({
-  schemaVersion: 1,
+const document = (
+  tasks: Task[],
+  selected: Selection = { kind: "all" },
+): TasksDocument => ({
+  schemaVersion: 2,
   revision: 1,
-  lists: [
-    { id: "inbox", name: "Inbox", system: true },
-    { id: "work", name: "Work", system: false },
-  ],
   tasks,
-  preferences: { selectedListId },
+  preferences: { selection: selected },
 });
+const work: Selection = { kind: "label", name: "Work" };
 
-describe("list colors", () => {
-  it("keep Inbox muted and give other lists a stable theme color", () => {
-    const doc = document([]);
-    expect(listColor(doc, "inbox")).toBe("var(--muted)");
-    expect(listColor(doc, "work")).toMatch(/^var\(--syntax-/);
-    expect(listColor(doc, "work")).toBe(listColor(doc, "work"));
+describe("labels", () => {
+  it("get a stable theme color and are listed once, by name", () => {
+    expect(labelColor("Work")).toMatch(/^var\(--syntax-/);
+    expect(labelColor("Work")).toBe(labelColor("Work"));
+    const doc = document([
+      task("a", ["work", "Home"], 0),
+      task("b", ["Work", "home"], 1),
+    ]);
+    expect(allLabels(doc)).toEqual(["Home", "home", "work", "Work"]);
   });
 });
 const ids = (tasks: Task[]) => tasks.map((t) => t.id);
 
 describe("task grouping and ordering", () => {
   const doc = document([
-    task("c", "inbox", 2),
-    task("a", "inbox", 0),
-    task("b", "work", 1),
-    task("d", "work", 3),
-    task("x", "work", 0, "done"),
+    task("c", [], 2),
+    task("a", [], 0),
+    task("b", ["Work"], 1),
+    task("d", ["Work", "Home"], 3),
+    task("x", ["Work"], 0, "done"),
   ]);
-  it("merges All Lists by the shared status order and filters single lists", () => {
-    expect(ids(groups(doc, "all").todo)).toEqual(["a", "b", "c", "d"]);
-    expect(ids(groups(doc, "work").todo)).toEqual(["b", "d"]);
-    expect(ids(groups(doc, "work").done)).toEqual(["x"]);
-    expect(groups(doc, "inbox").in_progress).toEqual([]);
+  it("merges All by the shared status order and filters by label or none", () => {
+    expect(ids(groups(doc, { kind: "all" }).todo)).toEqual([
+      "a",
+      "b",
+      "c",
+      "d",
+    ]);
+    expect(ids(groups(doc, work).todo)).toEqual(["b", "d"]);
+    expect(ids(groups(doc, work).done)).toEqual(["x"]);
+    expect(ids(groups(doc, { kind: "label", name: "Home" }).todo)).toEqual([
+      "d",
+    ]);
+    expect(ids(groups(doc, { kind: "unlabeled" }).todo)).toEqual(["a", "c"]);
   });
-  it("falls back to All Lists for a stale selection", () => {
-    expect(selectedList(document([], "work"))).toBe("work");
-    expect(selectedList(document([], "deleted"))).toBe("all");
+  it("falls back to All for a label no task has", () => {
+    expect(selection(document([task("a", ["Work"], 0)], work))).toEqual(work);
+    expect(selection(document([], work))).toEqual({ kind: "all" });
   });
   it("anchors drops to visible neighbours", () => {
-    const work = groups(doc, "work").todo;
-    expect(anchors(work, 0)).toEqual({ before: "b", after: null });
-    expect(anchors(work, 2)).toEqual({ before: null, after: "d" });
+    const visible = groups(doc, work).todo;
+    expect(anchors(visible, 0)).toEqual({ before: "b", after: null });
+    expect(anchors(visible, 2)).toEqual({ before: null, after: "d" });
     expect(anchors([], 0)).toEqual({ before: null, after: null });
-    expect(step(work, "b", 1)).toEqual({ before: null, after: "d" });
-    expect(step(work, "d", -1)).toEqual({ before: "b", after: null });
-    expect(step(work, "b", -1)).toBeNull();
+    expect(step(visible, "b", 1)).toEqual({ before: null, after: "d" });
+    expect(step(visible, "d", -1)).toEqual({ before: "b", after: null });
+    expect(step(visible, "b", -1)).toBeNull();
   });
 });
 

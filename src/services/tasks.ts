@@ -14,18 +14,13 @@ export const priorityLabel: Record<Priority, string> = {
   medium: "Medium",
   high: "High",
 };
-export const INBOX = "inbox";
-/** The virtual All Lists selection; never a stored list. */
-export const ALL = "all";
-
-export interface TaskList {
-  id: string;
-  name: string;
-  system: boolean;
-}
+/** The tasks a panel shows: all, those without a label, or those with one label. */
+export type Selection =
+  { kind: "all" } | { kind: "unlabeled" } | { kind: "label"; name: string };
 export interface Task {
   id: string;
-  listId: string;
+  /** Names in the order given, each once; a JIRA task's are JIRA's. */
+  labels: string[];
   title: string;
   descriptionMarkdown: string;
   status: Status;
@@ -33,7 +28,8 @@ export interface Task {
   orderKey: number;
   createdAt: string;
   updatedAt: string;
-  /** Set on a task imported from JIRA, which owns its title and description. */
+  /** Set on a task imported from JIRA, which owns its title, description, priority and
+   * labels. */
   jira?: {
     origin: string;
     key: string;
@@ -46,26 +42,19 @@ export interface Task {
 export interface TasksDocument {
   schemaVersion: number;
   revision: number;
-  lists: TaskList[];
   tasks: Task[];
-  preferences: { selectedListId: string };
+  preferences: { selection: Selection };
 }
 export type TaskPatch = Partial<
-  Pick<Task, "title" | "descriptionMarkdown" | "status" | "priority" | "listId">
+  Pick<Task, "title" | "descriptionMarkdown" | "status" | "priority" | "labels">
 >;
 
 /** Rust owns the tasks file; every mutation resolves with the saved document. Mutable so
  * browser tests can substitute it. */
 export const tasksBackend = {
   snapshot: () => native<TasksDocument>("tasks_snapshot"),
-  createList: (name: string) =>
-    native<TasksDocument>("tasks_create_list", { name }),
-  renameList: (id: string, name: string) =>
-    native<TasksDocument>("tasks_rename_list", { id, name }),
-  deleteList: (id: string) =>
-    native<TasksDocument>("tasks_delete_list", { id }),
-  createTask: (listId: string, status: Status, title: string) =>
-    native<TasksDocument>("tasks_create_task", { listId, status, title }),
+  createTask: (labels: string[], status: Status, title: string) =>
+    native<TasksDocument>("tasks_create_task", { labels, status, title }),
   updateTask: (id: string, patch: TaskPatch) =>
     native<TasksDocument>("tasks_update_task", { id, patch }),
   moveTask: (
@@ -79,8 +68,8 @@ export const tasksBackend = {
   /** Deletes those of `ids` still Done; the rest stay. */
   clearDone: (ids: string[]) =>
     native<TasksDocument>("tasks_clear_done", { ids }),
-  selectList: (id: string) =>
-    native<TasksDocument>("tasks_select_list", { id }),
+  select: (selection: Selection) =>
+    native<TasksDocument>("tasks_select", { selection }),
   /** False when another window already shows the Tasks panel; that window is focused. */
   claimPanel: () => native<boolean>("tasks_claim_panel"),
   releasePanel: () => native<void>("tasks_release_panel"),

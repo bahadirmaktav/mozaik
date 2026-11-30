@@ -1352,26 +1352,30 @@ button.danger:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* A task's list as a colored label before its title (All Lists). */
-.task-list-name {
+/* A task's labels as colored chips before its title. */
+.task-labels {
   flex: 0 1 auto;
+  display: flex;
+  gap: 4px;
   max-width: 35%;
+  min-width: 0;
+  overflow: hidden;
+}
+.task-label-name {
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
   padding: 0 6px;
   overflow: hidden;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--list-color) 18%, transparent);
-  color: var(--list-color);
+  background: color-mix(in srgb, var(--label-color) 18%, transparent);
+  color: var(--label-color);
   font-size: calc(10px * var(--ide-zoom));
   line-height: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.tasks-list-dot {
-  flex: 0 0 auto;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--list-color);
 }
 /* Priorities by color: high red, medium amber, low green. */
 .task-priority {
@@ -1617,11 +1621,6 @@ button.danger:hover {
   min-width: 0;
   padding: 4px 6px;
 }
-.tasks-quick-add select {
-  flex: 0 1 auto;
-  max-width: 40%;
-  padding: 4px;
-}
 /* At board width the same status groups become Kanban columns of JIRA-like cards: the title
    on top, the list, issue key, agent state and priority below it. Keeping the existing rows,
    anchors and pointer model means resizing a panel never changes task data or drag semantics. */
@@ -1713,7 +1712,7 @@ button.danger:hover {
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 3;
   }
-  .task-list-name {
+  .task-labels {
     order: 1;
     max-width: 50%;
   }
@@ -1809,6 +1808,35 @@ button.danger:hover {
   min-width: 110px;
   max-width: 220px;
   color: var(--text);
+  font-size: calc(12px * var(--ide-zoom));
+}
+.task-labels-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.task-label-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.task-label-chips .task-label-name {
+  font-size: calc(12px * var(--ide-zoom));
+  line-height: 20px;
+}
+.task-label-remove {
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  line-height: 1;
+}
+.task-label-input {
+  flex: 1 1 120px;
+  min-width: 0;
+  max-width: 220px;
+  padding: 2px 6px;
   font-size: calc(12px * var(--ide-zoom));
 }
 .task-description {
@@ -2095,38 +2123,6 @@ button.danger:hover {
 .markdown li:has(> .md-task) {
   list-style: none;
   margin-left: -18px;
-}
-.tasks-name-input {
-  width: 100%;
-}
-.tasks-manage {
-  list-style: none;
-  margin: 0 0 12px;
-  padding: 0;
-  max-height: 280px;
-  overflow-y: auto;
-}
-.tasks-manage li {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 0;
-  border-bottom: 1px solid var(--border);
-}
-.tasks-manage li form {
-  flex: 1;
-  display: flex;
-  gap: 6px;
-}
-.tasks-manage-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.tasks-manage button {
-  padding: 3px 8px;
 }
 .editor-status {
   flex: 0 0 auto;

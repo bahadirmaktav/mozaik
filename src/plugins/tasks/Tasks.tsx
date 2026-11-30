@@ -13,27 +13,26 @@ import type { ViewProps } from "../contract";
 import { matches } from "../../workspace/keybindings";
 import { useCommands } from "../../workspace/commands";
 import { Dialog } from "../../components/Dialog";
-import { NamePrompt } from "../../components/NamePrompt";
 import { Menu, type MenuItem } from "../../components/Menu";
 import { ChevronIcon, CloseIcon, GripIcon } from "../../components/Icons";
 import {
-  ALL,
-  INBOX,
   priorities,
   priorityLabel,
   statuses,
   statusLabel,
   type Status,
+  type Selection,
   type Task,
-  type TaskList,
   type TasksDocument,
 } from "../../services/tasks";
 import {
+  allLabels,
   anchors,
   groups,
-  listColor,
-  listName,
-  selectedList,
+  labelColor,
+  sameSelection,
+  selection,
+  selectionName,
   step,
 } from "./model";
 import { Markdown } from "../../components/Markdown";
@@ -63,11 +62,10 @@ import {
   useIntegrations,
 } from "./integrations";
 import { taskJiraBackend, type JiraTransition } from "../../services/taskJira";
-/** A list's color for its label or dot. */
-const tint = (color: string) => ({ "--list-color": color }) as CSSProperties;
+/** A label's color for its chip. */
+const tint = (color: string) => ({ "--label-color": color }) as CSSProperties;
 import {
   commit,
-  current,
   discardDraft,
   draftOf,
   navigate,
@@ -80,10 +78,8 @@ import {
 } from "./store";
 
 type Prompt =
-  | { kind: "new-list" }
-  | { kind: "manage" }
   | { kind: "delete-task"; task: Task }
-  | { kind: "clear-done"; tasks: Task[]; where: string }
+  | { kind: "clear-done"; tasks: Task[]; scope: string }
   | null;
 type DropTarget = { status: Status; index: number };
 interface Drag {
@@ -162,8 +158,6 @@ export default function TasksPanel({ instanceId, focused }: ViewProps) {
             setAddRequest((n) => n + 1);
           },
         },
-        { label: "New List…", action: () => ask({ kind: "new-list" }) },
-        { label: "Manage Lists…", action: () => ask({ kind: "manage" }) },
         { label: "Clear Done Tasks…", action: () => askClearDone(doc, ask) },
       ]
     : [];
@@ -246,22 +240,10 @@ export default function TasksPanel({ instanceId, focused }: ViewProps) {
           remove={() => ask({ kind: "delete-task", task })}
         />
       )}
-      {prompt?.kind === "new-list" && (
-        <NewListDialog
-          onClose={closePrompt}
-          onCreated={() => {
-            // Show the new list right away; the panel focus returns to the picker.
-            opener.current = null;
-          }}
-        />
-      )}
-      {prompt?.kind === "manage" && (
-        <ManageLists doc={doc} onClose={closePrompt} />
-      )}
       {prompt?.kind === "clear-done" && (
         <ClearDoneDialog
           tasks={prompt.tasks}
-          where={prompt.where}
+          scope={prompt.scope}
           onClose={closePrompt}
         />
       )}
@@ -299,25 +281,30 @@ export default function TasksPanel({ instanceId, focused }: ViewProps) {
   );
 }
 
-/** Clear Done asks first, for the Done tasks of the shown list (or of all lists). */
+/** Clear Done asks first, for the Done tasks the panel shows (all, unlabeled or one label). */
 function askClearDone(doc: TasksDocument, ask: (prompt: Prompt) => void) {
-  const list = selectedList(doc);
-  const done = groups(doc, list).done;
+  const selected = selection(doc);
+  const done = groups(doc, selected).done;
   if (done.length === 0) return;
   ask({
     kind: "clear-done",
     tasks: done,
-    where: list === ALL ? "all lists" : `“${listName(doc, list)}”`,
+    scope:
+      selected.kind === "all"
+        ? ""
+        : selected.kind === "unlabeled"
+          ? " without a label"
+          : ` with the label “${selected.name}”`,
   });
 }
 
 function ClearDoneDialog({
   tasks: done,
-  where,
+  scope,
   onClose,
 }: {
   tasks: Task[];
-  where: string;
+  scope: string;
   onClose: () => void;
 }) {
   const fromJira = done.filter((t) => t.jira).length;
@@ -326,7 +313,8 @@ function ClearDoneDialog({
   return (
     <Dialog title="Clear Done tasks" onCancel={onClose}>
       <p>
-        {count} in {where} will be deleted permanently. This cannot be undone.
+        {count}
+        {scope} will be deleted permanently. This cannot be undone.
       </p>
       {fromJira > 0 && (
         <p>
@@ -382,8 +370,10 @@ function ListScreen({
   addRequest: number;
 }) {
   const attention = useAgentAttention();
-  const list = selectedList(doc);
-  const grouped = useMemo(() => groups(doc, list), [doc, list]);
+  const list = selection(doc);
+  // The selection is a new object with every document; its key keeps memos and effects.
+  const listKey = JSON.stringify(list);
+  const grouped = useMemo(() => groups(doc, list), [doc, listKey]);
   const [picker, setPicker] = useState<{ x: number; y: number } | null>(null);
   const [adding, setAdding] = useState<Status | null>(null);
   const drag = useRef<Drag | null>(null);
@@ -398,8 +388,8 @@ function ListScreen({
     root.current
       ?.querySelector<HTMLElement>(`[data-task="${CSS.escape(id)}"] .task-open`)
       ?.focus();
-  // Adding moves with the selection: a new list starts without an open quick add.
-  useEffect(() => setAdding(null), [list]);
+  // Adding moves with the selection: another label starts without an open quick add.
+  useEffect(() => setAdding(null), [listKey]);
   useEffect(() => {
     if (!pendingAdd.current) return;
     pendingAdd.current = false;
@@ -545,22 +535,19 @@ function ListScreen({
     }
   }
 
+  const labels = allLabels(doc);
+  const pick = (selected: Selection) => ({
+    label: selectionName(selected),
+    checked: sameSelection(list, selected),
+    action: () => void tasks.select(selected),
+  });
   const pickerItems: MenuItem[] = [
-    {
-      label: "All Lists",
-      checked: list === ALL,
-      action: () => void tasks.selectList(ALL),
-    },
-    ...doc.lists.map((l) => ({
-      label: l.name,
-      checked: list === l.id,
-      action: () => void tasks.selectList(l.id),
-    })),
-    "separator",
-    { label: "+ New List", action: () => ask({ kind: "new-list" }) },
-    { label: "Manage Lists…", action: () => ask({ kind: "manage" }) },
+    pick({ kind: "all" }),
+    pick({ kind: "unlabeled" }),
+    ...(labels.length > 0 ? ["separator" as const] : []),
+    ...labels.map((name) => pick({ kind: "label", name })),
   ];
-  const label = list === ALL ? "All Lists" : listName(doc, list);
+  const label = selectionName(list);
   const rest = (status: Status) =>
     grouped[status].filter((t) => t.id !== dragView?.id);
   const dropBefore =
@@ -579,12 +566,17 @@ function ListScreen({
   /** What a card shows; the grabbed card shows the same while it is carried. */
   const card = (task: Task) => (
     <>
-      {list === ALL && (
-        <span
-          className="task-list-name"
-          style={tint(listColor(doc, task.listId))}
-        >
-          {listName(doc, task.listId)}
+      {task.labels.length > 0 && (
+        <span className="task-labels">
+          {task.labels.map((name) => (
+            <span
+              key={name}
+              className="task-label-name"
+              style={tint(labelColor(name))}
+            >
+              {name}
+            </span>
+          ))}
         </span>
       )}
       <span className="task-title">{task.title}</span>
@@ -607,8 +599,7 @@ function ListScreen({
   const quickAdd = (status: Status) => (
     <QuickAdd
       status={status}
-      list={list}
-      lists={doc.lists}
+      labels={list.kind === "label" ? [list.name] : []}
       onClose={() => setAdding(null)}
     />
   );
@@ -620,7 +611,7 @@ function ListScreen({
           data-autofocus
           aria-haspopup="menu"
           aria-expanded={!!picker}
-          aria-label={`List: ${label}`}
+          aria-label={`Label: ${label}`}
           onClick={(event) => {
             const box = event.currentTarget.getBoundingClientRect();
             setPicker({ x: box.left, y: box.bottom + 2 });
@@ -648,7 +639,7 @@ function ListScreen({
       </div>
       {picker && (
         <Menu
-          label="Lists"
+          label="Labels"
           items={pickerItems}
           x={picker.x}
           y={picker.y}
@@ -724,12 +715,10 @@ function ListScreen({
                           <button
                             className="task-open"
                             title={task.title}
-                            // The title first, although the list label leads visually.
-                            aria-label={`${task.title}, ${sourceLabel(task)}, ${priorityLabel[task.priority]}${
-                              list === ALL
-                                ? `, ${listName(doc, task.listId)}`
-                                : ""
-                            }`}
+                            // The title first, although the labels lead visually.
+                            aria-label={`${task.title}, ${sourceLabel(task)}, ${priorityLabel[task.priority]}${task.labels
+                              .map((name) => `, ${name}`)
+                              .join("")}`}
                             aria-current={openId === task.id || undefined}
                             onClick={() => open(task.id)}
                             onKeyDown={(e) => rowKey(e, task)}
@@ -877,26 +866,22 @@ async function saveDrafts(id: string) {
 
 function QuickAdd({
   status,
-  list,
-  lists,
+  labels,
   onClose,
 }: {
   status: Status;
-  list: string;
-  lists: TaskList[];
+  /** A task added while a label is shown gets that label. */
+  labels: string[];
   onClose: () => void;
 }) {
   const [title, setTitle] = useState(""),
-    [owner, setOwner] = useState(INBOX),
     [error, setError] = useState<string | null>(null),
     [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
-  // All Lists is not a list: a new task there needs an owner, Inbox by default.
-  const target = list === ALL ? owner : list;
   async function submit() {
     if (!title.trim() || busy) return;
     setBusy(true);
-    const failure = await tasks.createTask(target, status, title);
+    const failure = await tasks.createTask(labels, status, title);
     setBusy(false);
     setError(failure);
     if (!failure) setTitle("");
@@ -931,19 +916,6 @@ function QuickAdd({
         maxLength={500}
         onChange={(event) => setTitle(event.target.value)}
       />
-      {list === ALL && (
-        <select
-          aria-label="List for new task"
-          value={owner}
-          onChange={(event) => setOwner(event.target.value)}
-        >
-          {lists.map((l) => (
-            <option key={l.id} value={l.id}>
-              {l.name}
-            </option>
-          ))}
-        </select>
-      )}
       {error && (
         <p className="tasks-error" role="alert">
           {error}
@@ -1064,9 +1036,7 @@ function TaskDetail({
     >
       <div className="tasks-toolbar">
         <span className="task-detail-key">
-          {task.jira
-            ? `JIRA · ${task.jira.key}`
-            : `Local · ${listName(doc, task.listId)}`}
+          {task.jira ? `JIRA · ${task.jira.key}` : "Local"}
         </span>
         <span className="task-save-state" role="status">
           {state}
@@ -1107,7 +1077,7 @@ function TaskDetail({
           </h3>
           {!closedGroups.has("task") && (
             <>
-              {/* Named as List and Status are; the fields keep their own accessible names. */}
+              {/* Named as Status and Priority are; the fields keep their own accessible names. */}
               <span className="task-field-name" aria-hidden="true">
                 Title
               </span>
@@ -1152,12 +1122,6 @@ function TaskDetail({
               )}
               <div className="task-fields">
                 {select(
-                  "List",
-                  task.listId,
-                  doc.lists.map((l) => [l.id, l.name]),
-                  (listId) => void tasks.update(task.id, { listId }),
-                )}
-                {select(
                   "Status",
                   task.status,
                   statuses.map((s) => [s, statusLabel[s]]),
@@ -1175,6 +1139,7 @@ function TaskDetail({
                   fromJira,
                 )}
               </div>
+              <LabelsField doc={doc} task={task} />
               {fromJira ? (
                 <div className="task-description">
                   <span className="task-field-name" aria-hidden="true">
@@ -2135,165 +2100,78 @@ function AgentBadge({ taskId }: { taskId: string }) {
   );
 }
 
-function NewListDialog({
-  onClose,
-  onCreated,
-}: {
-  onClose: () => void;
-  onCreated: () => void;
-}) {
-  async function submit(name: string) {
-    const failure = await tasks.createList(name);
-    if (failure) return failure;
-    const key = name.trim().toLowerCase();
-    const created = current()?.lists.find((l) => l.name.toLowerCase() === key);
-    onCreated();
-    onClose();
-    if (created) void tasks.selectList(created.id);
+/** A task's labels: chips to remove and a field to add one (known labels suggested). JIRA's
+ * are shown only; an import refreshes them. */
+function LabelsField({ doc, task }: { doc: TasksDocument; task: Task }) {
+  const [text, setText] = useState("");
+  const owned = !!task.jira;
+  const suggestions = `task-labels-${task.id}`;
+  const save = (labels: string[]) => void tasks.update(task.id, { labels });
+  function add() {
+    const name = text.trim();
+    setText("");
+    if (name && !task.labels.includes(name)) save([...task.labels, name]);
   }
   return (
-    <NamePrompt
-      title="New list"
-      placeholder="List name"
-      maxLength={80}
-      action={(name) => `Create the list “${name}”`}
-      onSubmit={submit}
-      onCancel={onClose}
-    />
-  );
-}
-
-function ManageLists({
-  doc,
-  onClose,
-}: {
-  doc: TasksDocument;
-  onClose: () => void;
-}) {
-  const [editing, setEditing] = useState<{ id: string; name: string } | null>(
-    null,
-  );
-  const [error, setError] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<TaskList | null>(null);
-  if (confirming) {
-    const count = doc.tasks.filter((t) => t.listId === confirming.id).length;
-    return (
-      <Dialog title="Delete list" onCancel={() => setConfirming(null)}>
-        <p>
-          Delete the list “{confirming.name}”?{" "}
-          {count
-            ? `Its ${count} ${count === 1 ? "task moves" : "tasks move"} to Inbox.`
-            : "It has no tasks."}{" "}
-          The list itself cannot be restored.
-        </p>
-        <div className="dialog-actions">
-          <button data-autofocus onClick={() => setConfirming(null)}>
-            Cancel
-          </button>
-          <button
-            className="danger"
-            onClick={() => {
-              setConfirming(null);
-              void tasks.deleteList(confirming.id);
-            }}
-          >
-            Delete list
-          </button>
-        </div>
-      </Dialog>
-    );
-  }
-  async function rename() {
-    if (!editing) return;
-    const failure = await tasks.renameList(editing.id, editing.name);
-    setError(failure);
-    if (!failure) setEditing(null);
-  }
-  return (
-    <Dialog title="Manage lists" onCancel={onClose}>
-      <ul className="tasks-manage">
-        <li>
+    <div
+      className="task-labels-field"
+      role="group"
+      aria-label="Labels"
+      title={owned ? jiraOwned : undefined}
+    >
+      <span className="task-field-name" aria-hidden="true">
+        Labels
+      </span>
+      <div className="task-label-chips">
+        {task.labels.map((name) => (
           <span
-            className="tasks-list-dot"
-            aria-hidden="true"
-            style={tint("var(--muted)")}
-          />
-          <span className="tasks-manage-name">Inbox</span>
-          <span className="muted">Always kept</span>
-        </li>
-        {doc.lists
-          .filter((l) => !l.system)
-          .map((l) =>
-            editing?.id === l.id ? (
-              <li key={l.id}>
-                <form
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void rename();
-                  }}
-                >
-                  <input
-                    autoFocus
-                    className="tasks-name-input"
-                    aria-label={`New name for ${l.name}`}
-                    maxLength={80}
-                    value={editing.name}
-                    onChange={(event) =>
-                      setEditing({ id: l.id, name: event.target.value })
-                    }
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape") {
-                        // Cancel the rename only, not the whole dialog.
-                        event.preventDefault();
-                        event.stopPropagation();
-                        setEditing(null);
-                        setError(null);
-                      }
-                    }}
-                  />
-                  <button type="submit" disabled={!editing.name.trim()}>
-                    Save
-                  </button>
-                </form>
-              </li>
-            ) : (
-              <li key={l.id}>
-                <span
-                  className="tasks-list-dot"
-                  aria-hidden="true"
-                  style={tint(listColor(doc, l.id))}
-                />
-                <span className="tasks-manage-name" title={l.name}>
-                  {l.name}
-                </span>
-                <button
-                  aria-label={`Rename ${l.name}`}
-                  onClick={() => {
-                    setError(null);
-                    setEditing({ id: l.id, name: l.name });
-                  }}
-                >
-                  Rename
-                </button>
-                <button
-                  className="danger"
-                  aria-label={`Delete ${l.name}`}
-                  onClick={() => setConfirming(l)}
-                >
-                  Delete
-                </button>
-              </li>
-            ),
-          )}
-      </ul>
-      {error && (
-        <p className="tasks-error" role="alert">
-          {error}
-        </p>
-      )}
-      <div className="dialog-actions">
-        <button onClick={onClose}>Done</button>
+            key={name}
+            className="task-label-name"
+            style={tint(labelColor(name))}
+          >
+            {name}
+            {!owned && (
+              <button
+                className="task-label-remove"
+                aria-label={`Remove label ${name}`}
+                onClick={() => save(task.labels.filter((l) => l !== name))}
+              >
+                ×
+              </button>
+            )}
+          </span>
+        ))}
+        {owned ? (
+          task.labels.length === 0 && <span className="muted">No labels</span>
+        ) : (
+          <>
+            <input
+              className="task-label-input"
+              aria-label="Add label"
+              placeholder="Add label"
+              list={suggestions}
+              maxLength={80}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              onBlur={add}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  add();
+                }
+              }}
+            />
+            <datalist id={suggestions}>
+              {allLabels(doc)
+                .filter((name) => !task.labels.includes(name))
+                .map((name) => (
+                  <option key={name} value={name} />
+                ))}
+            </datalist>
+          </>
+        )}
       </div>
-    </Dialog>
+    </div>
   );
 }

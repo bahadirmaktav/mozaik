@@ -165,10 +165,11 @@ These invariants must remain true:
   from its search box, lists drives on its This PC page, and keeps content search, previews,
   archives, remote
   file systems and OS drag-and-drop out of scope (see `docs/decisions/004-file-manager.md`).
-- Tasks is one application-wide panel over flat lists with a permanent Inbox, three statuses,
-  manual order, priorities and a Markdown description, stored in one local JSON file owned by
+- Tasks is one application-wide panel over tasks with labels (shown all, without a label or
+  by one label; `docs/decisions/038-tasks-labels.md`), three statuses, manual order,
+  priorities and a Markdown description, stored in one local JSON file owned by
   Rust. Never delete a task or list without confirmation, never overwrite a damaged or newer
-  `tasks.json`, and keep search, filters, due dates, reminders, tags, subtasks, task context
+  `tasks.json`, and keep search, other filters, due dates, reminders, subtasks, task context
   menus, sync and SQLite out of scope (see `docs/decisions/005-tasks.md`). From 900 px it is a
   Kanban board whose tasks can be handed to one coding agent session each, in a local worktree
   or a GitLab clone that publishes one merge request, and JIRA issues can be imported; only the

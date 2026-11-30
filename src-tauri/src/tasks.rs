@@ -5,8 +5,9 @@ use crate::directory::{blocking, display};
 use crate::files::atomic_write;
 use crate::panels::PanelOwner;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -14,10 +15,10 @@ use std::{
 };
 use tauri::{Emitter, Manager, State, WebviewWindow};
 
-pub const SCHEMA_VERSION: u32 = 1;
-const INBOX: &str = "inbox";
-const ALL: &str = "all";
-const MAX_LIST_NAME: usize = 80;
+/// 2 replaced lists with labels (2026-11-30); a version 1 file is converted on load.
+pub const SCHEMA_VERSION: u32 = 2;
+const MAX_LABEL: usize = 80;
+const MAX_LABELS: usize = 50;
 const MAX_TITLE: usize = 500;
 const MAX_DESCRIPTION: usize = 100_000;
 
@@ -36,12 +37,6 @@ pub enum Priority {
     High,
 }
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct List {
-    pub id: String,
-    pub name: String,
-    pub system: bool,
-}
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct JiraIssue {
     pub origin: String,
@@ -52,36 +47,48 @@ pub struct JiraIssue {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<Status>,
 }
-/// One issue read by an import: its title, description and priority belong to JIRA; its
-/// status moves the task when it changed in JIRA.
+/// One issue read by an import: its title, description, priority and labels belong to JIRA;
+/// its status moves the task when it changed in JIRA.
 pub(crate) struct ImportedIssue {
     pub jira: JiraIssue,
     pub summary: String,
     pub description: String,
     pub status: Status,
     pub priority: Priority,
+    pub labels: Vec<String>,
 }
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Task {
     pub id: String,
-    pub list_id: String,
+    /// Names in the order given, each once; a JIRA task's are JIRA's.
+    #[serde(default)]
+    pub labels: Vec<String>,
     pub title: String,
     pub description_markdown: String,
     pub status: Status,
     pub priority: Priority,
-    /// Position among all tasks with the same status, across lists, so a merged All Lists
-    /// view and each single list share one order.
+    /// Position among all tasks with the same status, so every selection shares one order.
     pub order_key: u64,
     pub created_at: String,
     pub updated_at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jira: Option<JiraIssue>,
 }
+/// The tasks a panel shows: all, those without a label, or those with one label.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
+#[serde(tag = "kind", content = "name", rename_all = "snake_case")]
+pub enum Selection {
+    #[default]
+    All,
+    Unlabeled,
+    Label(String),
+}
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Preferences {
-    pub selected_list_id: String,
+    #[serde(default)]
+    pub selection: Selection,
 }
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -90,7 +97,6 @@ pub struct Document {
     /// Increases with every saved change; lets views ignore older snapshots.
     #[serde(default)]
     pub revision: u64,
-    pub lists: Vec<List>,
     pub tasks: Vec<Task>,
     pub preferences: Preferences,
 }
@@ -101,60 +107,140 @@ pub struct TaskPatch {
     description_markdown: Option<String>,
     status: Option<Status>,
     priority: Option<Priority>,
-    list_id: Option<String>,
+    labels: Option<Vec<String>>,
 }
 
-fn inbox() -> List {
-    List {
-        id: INBOX.into(),
-        name: "Inbox".into(),
-        system: true,
+fn check_label(label: &str) -> Result<String, String> {
+    let label = label.trim();
+    if label.is_empty() {
+        return Err("A label needs a name".into());
     }
+    if label.chars().count() > MAX_LABEL {
+        return Err(format!("Labels can have at most {MAX_LABEL} characters"));
+    }
+    if label.chars().any(char::is_control) {
+        return Err("Labels cannot contain control characters".into());
+    }
+    Ok(label.into())
 }
+/// The user's labels: each valid, the first of equal names kept.
+fn check_labels(labels: &[String]) -> Result<Vec<String>, String> {
+    let mut checked: Vec<String> = Vec::new();
+    for label in labels {
+        let label = check_label(label)?;
+        if !checked.contains(&label) {
+            checked.push(label);
+        }
+    }
+    if checked.len() > MAX_LABELS {
+        return Err(format!("A task can have at most {MAX_LABELS} labels"));
+    }
+    Ok(checked)
+}
+/// Labels read from a file or JIRA: invalid ones are left out rather than refused.
+fn fit_labels(labels: Vec<String>) -> Vec<String> {
+    let mut fitted: Vec<String> = Vec::new();
+    for label in labels {
+        if let Ok(label) = check_label(&label)
+            && !fitted.contains(&label)
+            && fitted.len() < MAX_LABELS
+        {
+            fitted.push(label);
+        }
+    }
+    fitted
+}
+
+/// A version 1 document as version 2: a task's list becomes its one label (the Inbox none),
+/// and the selected list the selected label (the Inbox: no label).
+fn migrate_v1(mut value: Value) -> Result<Value, String> {
+    let lists: HashMap<String, (String, bool)> = value
+        .get("lists")
+        .and_then(Value::as_array)
+        .ok_or("no lists")?
+        .iter()
+        .filter_map(|list| {
+            Some((
+                list.get("id")?.as_str()?.to_owned(),
+                (
+                    list.get("name")?.as_str()?.to_owned(),
+                    list.get("id")?.as_str()? == "inbox",
+                ),
+            ))
+        })
+        .collect();
+    let label = |id: Option<&str>| {
+        id.and_then(|id| lists.get(id))
+            .filter(|(_, inbox)| !inbox)
+            .map(|(name, _)| name.clone())
+    };
+    let object = value.as_object_mut().ok_or("not an object")?;
+    let selected = object
+        .get("preferences")
+        .and_then(|p| p.get("selectedListId"))
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let selection = match selected.as_deref() {
+        Some("inbox") => json!({"kind": "unlabeled"}),
+        id => match label(id) {
+            Some(name) => json!({"kind": "label", "name": name}),
+            None => json!({"kind": "all"}),
+        },
+    };
+    for task in object
+        .get_mut("tasks")
+        .and_then(Value::as_array_mut)
+        .ok_or("no tasks")?
+    {
+        let task = task.as_object_mut().ok_or("a task is not an object")?;
+        let labels: Vec<Value> = label(task.get("listId").and_then(Value::as_str))
+            .into_iter()
+            .map(Value::String)
+            .collect();
+        task.remove("listId");
+        task.insert("labels".into(), Value::Array(labels));
+    }
+    object.remove("lists");
+    object.insert(
+        "preferences".into(),
+        Value::Object(Map::from_iter([("selection".into(), selection)])),
+    );
+    object.insert("schemaVersion".into(), json!(SCHEMA_VERSION));
+    Ok(value)
+}
+
 impl Document {
     fn new() -> Self {
         Self {
             schema_version: SCHEMA_VERSION,
             revision: 0,
-            lists: vec![inbox()],
             tasks: Vec::new(),
             preferences: Preferences {
-                selected_list_id: ALL.into(),
+                selection: Selection::All,
             },
         }
     }
     /// Restores the invariants after loading. Data that cannot be interpreted is rejected;
-    /// a task whose list is missing is shown in the Inbox rather than dropped.
+    /// invalid labels are left out, and a selected label no task has becomes All.
     fn repair(mut self) -> Result<Self, String> {
-        let mut ids = HashSet::new();
-        if !self.lists.iter().all(|l| ids.insert(l.id.clone())) {
-            return Err("duplicate list".into());
-        }
         let mut task_ids = HashSet::new();
         if !self.tasks.iter().all(|t| task_ids.insert(t.id.clone())) {
             return Err("duplicate task".into());
         }
-        self.lists.retain(|l| l.id != INBOX);
-        self.lists.iter_mut().for_each(|l| l.system = false);
-        self.lists.insert(0, inbox());
-        let lists: HashSet<_> = self.lists.iter().map(|l| l.id.clone()).collect();
         for task in &mut self.tasks {
-            if !lists.contains(&task.list_id) {
-                task.list_id = INBOX.into();
-            }
+            task.labels = fit_labels(std::mem::take(&mut task.labels));
         }
-        if self.preferences.selected_list_id != ALL
-            && !lists.contains(&self.preferences.selected_list_id)
+        if let Selection::Label(name) = &self.preferences.selection
+            && !self.has_label(name)
         {
-            self.preferences.selected_list_id = ALL.into();
+            self.preferences.selection = Selection::All;
         }
         Ok(self)
     }
-    fn list(&self, id: &str) -> Result<&List, String> {
-        self.lists
+    fn has_label(&self, name: &str) -> bool {
+        self.tasks
             .iter()
-            .find(|l| l.id == id)
-            .ok_or_else(|| "That list no longer exists".into())
+            .any(|t| t.labels.iter().any(|l| l == name))
     }
     fn task(&mut self, id: &str) -> Result<&mut Task, String> {
         self.tasks
@@ -183,79 +269,20 @@ impl Document {
             }
         }
     }
-    fn check_name(&self, name: &str, except: Option<&str>) -> Result<String, String> {
-        let name = name.trim();
-        if name.is_empty() {
-            return Err("A list needs a name".into());
-        }
-        if name.chars().count() > MAX_LIST_NAME {
-            return Err(format!(
-                "List names can have at most {MAX_LIST_NAME} characters"
-            ));
-        }
-        if name.chars().any(char::is_control) {
-            return Err("List names cannot contain control characters".into());
-        }
-        let key = name.to_lowercase();
-        if key == "inbox" || key == "all lists" {
-            return Err(format!("“{name}” is reserved"));
-        }
-        if self
-            .lists
-            .iter()
-            .any(|l| Some(l.id.as_str()) != except && l.name.to_lowercase() == key)
-        {
-            return Err(format!("A list named “{name}” already exists"));
-        }
-        Ok(name.into())
-    }
 
-    pub fn create_list(&mut self, name: &str) -> Result<(), String> {
-        let name = self.check_name(name, None)?;
-        self.lists.push(List {
-            id: uuid::Uuid::new_v4().to_string(),
-            name,
-            system: false,
-        });
-        Ok(())
-    }
-    pub fn rename_list(&mut self, id: &str, name: &str) -> Result<(), String> {
-        if self.list(id)?.system {
-            return Err("The Inbox cannot be renamed".into());
-        }
-        let name = self.check_name(name, Some(id))?;
-        self.lists.iter_mut().find(|l| l.id == id).unwrap().name = name;
-        Ok(())
-    }
-    /// Moves the list's tasks to the Inbox and removes it in one saved change.
-    pub fn delete_list(&mut self, id: &str) -> Result<(), String> {
-        if self.list(id)?.system {
-            return Err("The Inbox cannot be deleted".into());
-        }
-        let now = now();
-        for task in self.tasks.iter_mut().filter(|t| t.list_id == id) {
-            task.list_id = INBOX.into();
-            task.updated_at = now.clone();
-        }
-        self.lists.retain(|l| l.id != id);
-        if self.preferences.selected_list_id == id {
-            self.preferences.selected_list_id = INBOX.into();
-        }
-        Ok(())
-    }
     pub fn create_task(
         &mut self,
-        list_id: &str,
+        labels: &[String],
         status: Status,
         title: &str,
     ) -> Result<String, String> {
-        self.list(list_id)?;
+        let labels = check_labels(labels)?;
         let title = check_title(title)?;
         let id = uuid::Uuid::new_v4().to_string();
         let now = now();
         self.tasks.push(Task {
             id: id.clone(),
-            list_id: list_id.into(),
+            labels,
             title,
             description_markdown: String::new(),
             status,
@@ -268,10 +295,10 @@ impl Document {
         Ok(id)
     }
 
-    /// A JIRA task's title, description and priority are JIRA's and refreshed here. A new issue takes
-    /// JIRA's status; a known one moves to the end of JIRA's column only when JIRA's status
-    /// changed since Mozaik last saw it (or was never recorded), and never while `busy` (agent
-    /// work, whose Done goes through its own checks) holds it. Order and list stay.
+    /// A JIRA task's title, description, priority and labels are JIRA's and refreshed here. A
+    /// new issue takes JIRA's status; a known one moves to the end of JIRA's column only when
+    /// JIRA's status changed since Mozaik last saw it (or was never recorded), and never while
+    /// `busy` (agent work, whose Done goes through its own checks) holds it. Order stays.
     pub(crate) fn import_jira(
         &mut self,
         issues: Vec<ImportedIssue>,
@@ -280,6 +307,7 @@ impl Document {
         for issue in issues {
             let title = check_title(&issue.summary)?;
             let description = fit_description(issue.description);
+            let labels = fit_labels(issue.labels);
             let existing = self.tasks.iter().position(|task| {
                 task.jira
                     .as_ref()
@@ -287,7 +315,7 @@ impl Document {
             });
             let id = match existing {
                 Some(index) => self.tasks[index].id.clone(),
-                None => self.create_task(INBOX, issue.status, &title)?,
+                None => self.create_task(&[], issue.status, &title)?,
             };
             let key = self.next_key(issue.status);
             let task = self.task(&id)?;
@@ -303,6 +331,7 @@ impl Document {
                 && task.title == title
                 && task.description_markdown == description
                 && task.priority == issue.priority
+                && task.labels == labels
                 && task.jira.as_ref() == Some(&jira)
             {
                 continue;
@@ -314,6 +343,7 @@ impl Document {
             task.title = title;
             task.description_markdown = description;
             task.priority = issue.priority;
+            task.labels = labels;
             task.jira = Some(jira);
             task.updated_at = now();
         }
@@ -342,17 +372,18 @@ impl Document {
         }
     }
     pub fn update_task(&mut self, id: &str, patch: TaskPatch) -> Result<(), String> {
-        if let Some(list) = &patch.list_id {
-            self.list(list)?;
-        }
         if (patch.title.is_some()
             || patch.description_markdown.is_some()
-            || patch.priority.is_some())
+            || patch.priority.is_some()
+            || patch.labels.is_some())
             && self.task(id)?.jira.is_some()
         {
-            return Err("A JIRA task's title, description and priority come from JIRA".into());
+            return Err(
+                "A JIRA task's title, description, priority and labels come from JIRA".into(),
+            );
         }
         let title = patch.title.as_deref().map(check_title).transpose()?;
+        let labels = patch.labels.as_deref().map(check_labels).transpose()?;
         if let Some(text) = &patch.description_markdown
             && text.chars().count() > MAX_DESCRIPTION
         {
@@ -371,8 +402,8 @@ impl Document {
         if let Some(priority) = patch.priority {
             task.priority = priority;
         }
-        if let Some(list) = patch.list_id {
-            task.list_id = list;
+        if let Some(labels) = labels {
+            task.labels = labels;
         }
         // A status chosen in the details goes to the end of that section.
         if let (Some(status), Some(key)) = (patch.status, key)
@@ -431,11 +462,13 @@ impl Document {
             .retain(|t| t.status != Status::Done || !ids.contains(&t.id));
         before - self.tasks.len()
     }
-    pub fn select_list(&mut self, id: &str) -> Result<(), String> {
-        if id != ALL {
-            self.list(id)?;
+    pub fn select(&mut self, selection: Selection) -> Result<(), String> {
+        if let Selection::Label(name) = &selection
+            && !self.has_label(name)
+        {
+            return Err("No task has that label any more".into());
         }
-        self.preferences.selected_list_id = id.into();
+        self.preferences.selection = selection;
         Ok(())
     }
 
@@ -521,11 +554,18 @@ impl Tasks {
             gate: Arc::new(Mutex::new(())),
         }
     }
+    /// The version 1 file, copied once before it is first saved as version 2.
+    fn v1_backup(&self) -> PathBuf {
+        self.file.with_file_name("tasks-v1.json")
+    }
     /// A missing file is a fresh start; anything unreadable is reported and never replaced.
-    fn load(&self) -> Result<Document, String> {
+    /// The flag says the file is version 1 (converted here).
+    fn load(&self) -> Result<(Document, bool), String> {
         let data = match fs::read(&self.file) {
             Ok(data) => data,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Document::new()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Ok((Document::new(), false));
+            }
             Err(e) => return Err(format!("Tasks could not be read: {e}")),
         };
         let damaged = |reason: String| {
@@ -534,10 +574,14 @@ impl Tasks {
                 display(&self.file)
             )
         };
-        let value: serde_json::Value =
+        let mut value: serde_json::Value =
             serde_json::from_slice(&data).map_err(|e| damaged(e.to_string()))?;
-        match value.get("schemaVersion").and_then(|v| v.as_u64()) {
-            Some(1) => {}
+        let v1 = match value.get("schemaVersion").and_then(|v| v.as_u64()) {
+            Some(1) => {
+                value = migrate_v1(value).map_err(|e| damaged(e.to_string()))?;
+                true
+            }
+            Some(2) => false,
             Some(version) if version > u64::from(SCHEMA_VERSION) => {
                 return Err(format!(
                     "The tasks file was saved by a newer Mozaik (schema {version}) and was left unchanged: {}",
@@ -545,15 +589,16 @@ impl Tasks {
                 ));
             }
             _ => return Err(damaged("unknown schema version".into())),
-        }
-        serde_json::from_value::<Document>(value)
+        };
+        let document = serde_json::from_value::<Document>(value)
             .map_err(|e| damaged(e.to_string()))?
             .repair()
-            .map_err(damaged)
+            .map_err(damaged)?;
+        Ok((document, v1))
     }
     pub fn snapshot(&self) -> Result<Document, String> {
         let _guard = self.gate.lock().map_err(|e| e.to_string())?;
-        self.load()
+        self.load().map(|(document, _)| document)
     }
     /// Read-modify-write; the change is only returned after the file was replaced atomically.
     pub fn update<T>(
@@ -571,7 +616,7 @@ impl Tasks {
             .open(directory.join("tasks.lock"))
             .map_err(|e| format!("Tasks were not saved: {e}"))?;
         fs2::FileExt::lock_exclusive(&lock).map_err(|e| e.to_string())?;
-        let mut document = self.load()?;
+        let (mut document, v1) = self.load()?;
         let result = change(&mut document)?;
         document.revision += 1;
         if fs::metadata(&self.file).is_ok_and(|m| m.permissions().readonly()) {
@@ -579,6 +624,13 @@ impl Tasks {
                 "Tasks were not saved: the tasks file is read-only: {}",
                 display(&self.file)
             ));
+        }
+        // An older Mozaik cannot read version 2; the file it wrote stays beside it.
+        let backup = self.v1_backup();
+        if v1 && !backup.exists() {
+            fs::copy(&self.file, &backup).map_err(|e| {
+                format!("Tasks were not saved: the version 1 file could not be kept: {e}")
+            })?;
         }
         let bytes = serde_json::to_vec_pretty(&document).map_err(|e| e.to_string())?;
         atomic_write(&self.file, &bytes).map_err(|e| format!("Tasks were not saved: {e}"))?;
@@ -610,40 +662,15 @@ pub async fn tasks_snapshot(tasks: State<'_, Tasks>) -> Result<Document, String>
     blocking(move || tasks.snapshot()).await
 }
 #[tauri::command]
-pub async fn tasks_create_list(
-    app: tauri::AppHandle,
-    tasks: State<'_, Tasks>,
-    name: String,
-) -> Result<Document, String> {
-    change(app, &tasks, move |d| d.create_list(&name)).await
-}
-#[tauri::command]
-pub async fn tasks_rename_list(
-    app: tauri::AppHandle,
-    tasks: State<'_, Tasks>,
-    id: String,
-    name: String,
-) -> Result<Document, String> {
-    change(app, &tasks, move |d| d.rename_list(&id, &name)).await
-}
-#[tauri::command]
-pub async fn tasks_delete_list(
-    app: tauri::AppHandle,
-    tasks: State<'_, Tasks>,
-    id: String,
-) -> Result<Document, String> {
-    change(app, &tasks, move |d| d.delete_list(&id)).await
-}
-#[tauri::command]
 pub async fn tasks_create_task(
     app: tauri::AppHandle,
     tasks: State<'_, Tasks>,
-    list_id: String,
+    labels: Vec<String>,
     status: Status,
     title: String,
 ) -> Result<Document, String> {
     change(app, &tasks, move |d| {
-        d.create_task(&list_id, status, &title).map(|_| ())
+        d.create_task(&labels, status, &title).map(|_| ())
     })
     .await
 }
@@ -687,12 +714,12 @@ pub async fn tasks_clear_done(
     change(app, &tasks, move |d| Ok(d.clear_done(&ids))).await
 }
 #[tauri::command]
-pub async fn tasks_select_list(
+pub async fn tasks_select(
     app: tauri::AppHandle,
     tasks: State<'_, Tasks>,
-    id: String,
+    selection: Selection,
 ) -> Result<Document, String> {
-    change(app, &tasks, move |d| d.select_list(&id)).await
+    change(app, &tasks, move |d| d.select(selection)).await
 }
 /// Claims the Tasks panel for this window; see [`PanelOwner::claim`].
 #[tauri::command]
@@ -740,45 +767,97 @@ mod tests {
             .id
             .clone()
     }
-
-    #[test]
-    fn fresh_store_has_an_undeletable_inbox_and_validates_names() {
-        let (_dir, tasks) = store();
-        let document = tasks.snapshot().unwrap();
-        assert_eq!(document.lists, vec![inbox()]);
-        assert_eq!(document.preferences.selected_list_id, "all");
-        assert!(tasks.update(|d| d.delete_list(INBOX)).is_err());
-        assert!(tasks.update(|d| d.rename_list(INBOX, "Other")).is_err());
-        let (document, _) = tasks.update(|d| d.create_list("  Work ")).unwrap();
-        assert_eq!(document.lists[1].name, "Work");
-        for name in [
-            "",
-            "   ",
-            "work",
-            "WORK",
-            "inbox",
-            "All Lists",
-            &"x".repeat(81),
-        ] {
-            assert!(tasks.update(|d| d.create_list(name)).is_err(), "{name:?}");
-        }
-        let work = document.lists[1].id.clone();
-        assert!(
-            tasks.update(|d| d.rename_list(&work, "WORK")).is_ok(),
-            "own name in another case"
-        );
+    fn labels(names: &[&str]) -> Vec<String> {
+        names.iter().map(|n| n.to_string()).collect()
     }
 
     #[test]
-    fn tasks_append_with_medium_priority_and_need_a_list_and_title() {
+    fn labels_are_trimmed_unique_and_validated() {
+        let (_dir, tasks) = store();
+        let document = tasks.snapshot().unwrap();
+        assert!(document.tasks.is_empty());
+        assert_eq!(document.preferences.selection, Selection::All);
+        let (document, _) = tasks
+            .update(|d| d.create_task(&labels(&[" Work ", "Work", "work"]), Status::Todo, "t"))
+            .unwrap();
+        assert_eq!(document.tasks[0].labels, ["Work", "work"], "case is kept");
+        for bad in [
+            labels(&[""]),
+            labels(&["  "]),
+            labels(&["a\nb"]),
+            vec!["x".repeat(81)],
+            (0..51).map(|n| n.to_string()).collect(),
+        ] {
+            assert!(
+                tasks
+                    .update(move |d| d.create_task(&bad, Status::Todo, "x"))
+                    .is_err()
+            );
+        }
+        let t = document.tasks[0].id.clone();
+        let (document, _) = tasks
+            .update(move |d| {
+                d.update_task(
+                    &t,
+                    TaskPatch {
+                        labels: Some(labels(&["Home"])),
+                        ..Default::default()
+                    },
+                )
+            })
+            .unwrap();
+        assert_eq!(document.tasks[0].labels, ["Home"]);
+    }
+
+    #[test]
+    fn a_selected_label_must_exist_and_falls_back_to_all() {
+        let (_dir, tasks) = store();
+        let (document, _) = tasks
+            .update(|d| d.create_task(&labels(&["Work"]), Status::Todo, "t"))
+            .unwrap();
+        assert!(
+            tasks
+                .update(|d| d.select(Selection::Label("Home".into())))
+                .is_err()
+        );
+        let (selected, _) = tasks
+            .update(|d| d.select(Selection::Label("Work".into())))
+            .unwrap();
+        assert_eq!(
+            selected.preferences.selection,
+            Selection::Label("Work".into())
+        );
+        // The last task with the label loses it: the next load shows All.
+        let t = document.tasks[0].id.clone();
+        tasks
+            .update(move |d| {
+                d.update_task(
+                    &t,
+                    TaskPatch {
+                        labels: Some(Vec::new()),
+                        ..Default::default()
+                    },
+                )
+            })
+            .unwrap();
+        assert_eq!(
+            tasks.snapshot().unwrap().preferences.selection,
+            Selection::All
+        );
+        let (document, _) = tasks.update(|d| d.select(Selection::Unlabeled)).unwrap();
+        assert_eq!(document.preferences.selection, Selection::Unlabeled);
+    }
+
+    #[test]
+    fn tasks_append_with_medium_priority_and_need_a_title() {
         let (_dir, tasks) = store();
         for title in ["one", "two", "three"] {
             tasks
-                .update(|d| d.create_task(INBOX, Status::Todo, title))
+                .update(|d| d.create_task(&[], Status::Todo, title))
                 .unwrap();
         }
         let (document, _) = tasks
-            .update(|d| d.create_task(INBOX, Status::Done, "  done  "))
+            .update(|d| d.create_task(&[], Status::Done, "  done  "))
             .unwrap();
         assert_eq!(titles(&document, Status::Todo), ["one", "two", "three"]);
         assert!(
@@ -790,12 +869,7 @@ mod tests {
         assert_eq!(titles(&document, Status::Done), ["done"]);
         assert!(
             tasks
-                .update(|d| d.create_task(INBOX, Status::Todo, "  "))
-                .is_err()
-        );
-        assert!(
-            tasks
-                .update(|d| d.create_task("missing", Status::Todo, "x"))
+                .update(|d| d.create_task(&[], Status::Todo, "  "))
                 .is_err()
         );
         let one = id(&document, "one");
@@ -832,24 +906,21 @@ mod tests {
     }
 
     #[test]
-    fn moving_changes_status_and_order_but_never_the_list() {
+    fn moving_changes_status_and_order_but_never_the_labels() {
         let (_dir, tasks) = store();
-        let (document, _) = tasks.update(|d| d.create_list("Work")).unwrap();
-        let work = document.lists[1].id.clone();
-        for (list, title) in [
-            (INBOX, "a"),
-            (work.as_str(), "b"),
-            (INBOX, "c"),
-            (work.as_str(), "d"),
-        ] {
-            let list = list.to_string();
+        for (label, title) in [("", "a"), ("Work", "b"), ("", "c"), ("Work", "d")] {
+            let names = if label.is_empty() {
+                Vec::new()
+            } else {
+                labels(&[label])
+            };
             tasks
-                .update(move |d| d.create_task(&list, Status::Todo, title))
+                .update(move |d| d.create_task(&names, Status::Todo, title))
                 .unwrap();
         }
         let document = tasks.snapshot().unwrap();
         let (a, b, d) = (id(&document, "a"), id(&document, "b"), id(&document, "d"));
-        // In the Work view only b and d are visible: drop d before b.
+        // With the Work label selected only b and d are visible: drop d before b.
         let (document, _) = tasks
             .update(|doc| doc.move_task(&d, Status::Todo, Some(&b), None))
             .unwrap();
@@ -864,7 +935,7 @@ mod tests {
             .unwrap();
         assert_eq!(titles(&document, Status::InProgress), ["a", "b"]);
         let moved = document.tasks.iter().find(|t| t.id == b).unwrap();
-        assert_eq!(moved.list_id, work, "list membership is unchanged");
+        assert_eq!(moved.labels, ["Work"], "labels are unchanged");
         assert!(
             tasks
                 .update(|doc| doc.move_task(&a, Status::Done, Some("gone"), None))
@@ -872,27 +943,8 @@ mod tests {
             "a stale anchor changes nothing"
         );
         assert_eq!(tasks.snapshot().unwrap(), document);
-    }
-
-    #[test]
-    fn deleting_a_list_moves_its_tasks_to_the_inbox() {
-        let (_dir, tasks) = store();
-        let (document, _) = tasks.update(|d| d.create_list("Work")).unwrap();
-        let work = document.lists[1].id.clone();
-        let w = work.clone();
-        tasks
-            .update(move |d| d.create_task(&w, Status::Todo, "t"))
-            .unwrap();
-        let w = work.clone();
-        tasks.update(move |d| d.select_list(&w)).unwrap();
-        let w = work.clone();
-        let (document, _) = tasks.update(move |d| d.delete_list(&w)).unwrap();
-        assert_eq!(document.lists, vec![inbox()]);
-        assert_eq!(document.tasks[0].list_id, INBOX);
-        assert_eq!(document.preferences.selected_list_id, INBOX);
-        let t = document.tasks[0].id.clone();
-        let (document, _) = tasks.update(move |d| d.delete_task(&t)).unwrap();
-        assert!(document.tasks.is_empty());
+        let (document, _) = tasks.update(move |d| d.delete_task(&a)).unwrap();
+        assert_eq!(document.tasks.len(), 3);
     }
 
     #[test]
@@ -905,7 +957,7 @@ mod tests {
             (Status::Todo, "d"),
         ] {
             tasks
-                .update(move |d| d.create_task(INBOX, status, title))
+                .update(move |d| d.create_task(&[], status, title))
                 .unwrap();
         }
         let document = tasks.snapshot().unwrap();
@@ -926,7 +978,7 @@ mod tests {
     fn documents_round_trip_and_bad_files_are_never_overwritten() {
         let (dir, tasks) = store();
         tasks
-            .update(|d| d.create_task(INBOX, Status::Todo, "kept"))
+            .update(|d| d.create_task(&[], Status::Todo, "kept"))
             .unwrap();
         let saved = tasks.snapshot().unwrap();
         assert_eq!(
@@ -939,45 +991,80 @@ mod tests {
 
         let file = dir.path().join("tasks.json");
         for bad in [
-            b"{\"schemaVersion\":1,\"lists\":[".as_slice(),
-            b"{\"lists\":[]}",
-            b"{\"schemaVersion\":1,\"revision\":1,\"lists\":[],\"tasks\":[{\"id\":\"x\"}],\"preferences\":{\"selectedListId\":\"all\"}}",
-            b"{\"schemaVersion\":2,\"lists\":[]}",
+            b"{\"schemaVersion\":2,\"tasks\":[".as_slice(),
+            b"{\"tasks\":[]}",
+            b"{\"schemaVersion\":2,\"revision\":1,\"tasks\":[{\"id\":\"x\"}],\"preferences\":{}}",
+            b"{\"schemaVersion\":1,\"tasks\":[]}",
+            b"{\"schemaVersion\":3,\"tasks\":[]}",
         ] {
             fs::write(&file, bad).unwrap();
             let error = tasks.snapshot().unwrap_err();
             assert!(error.contains("left unchanged"), "{error}");
-            assert!(tasks.update(|d| d.create_list("New")).is_err());
+            assert!(
+                tasks
+                    .update(|d| d.create_task(&[], Status::Todo, "New"))
+                    .is_err()
+            );
             assert_eq!(fs::read(&file).unwrap(), bad);
         }
         assert!(tasks.snapshot().unwrap_err().contains("newer Mozaik"));
     }
 
     #[test]
-    fn missing_references_are_repaired_on_load() {
+    fn version_1_lists_become_labels_and_the_old_file_is_kept() {
         let (dir, tasks) = store();
-        fs::write(
-            dir.path().join("tasks.json"),
-            br#"{"schemaVersion":1,"revision":4,"lists":[{"id":"l","name":"Work","system":true}],
-            "tasks":[{"id":"t","listId":"gone","title":"x","descriptionMarkdown":"","status":"in_progress",
-            "priority":"high","orderKey":3,"createdAt":"","updatedAt":""}],
-            "preferences":{"selectedListId":"gone"}}"#,
-        )
-        .unwrap();
+        let v1 = br#"{"schemaVersion":1,"revision":4,
+            "lists":[{"id":"inbox","name":"Inbox","system":true},{"id":"l","name":"Work","system":false}],
+            "tasks":[
+              {"id":"a","listId":"l","title":"a","descriptionMarkdown":"","status":"in_progress",
+               "priority":"high","orderKey":3,"createdAt":"","updatedAt":""},
+              {"id":"b","listId":"inbox","title":"b","descriptionMarkdown":"","status":"todo",
+               "priority":"low","orderKey":0,"createdAt":"","updatedAt":""},
+              {"id":"c","listId":"gone","title":"c","descriptionMarkdown":"","status":"todo",
+               "priority":"low","orderKey":1,"createdAt":"","updatedAt":""}],
+            "preferences":{"selectedListId":"l"}}"#;
+        let file = dir.path().join("tasks.json");
+        fs::write(&file, v1).unwrap();
         let document = tasks.snapshot().unwrap();
-        assert_eq!(document.lists[0], inbox(), "missing Inbox is recreated");
-        assert!(!document.lists[1].system);
-        assert_eq!(document.tasks[0].list_id, INBOX);
-        assert_eq!(document.preferences.selected_list_id, ALL);
+        assert_eq!(document.schema_version, 2);
+        let labels: Vec<_> = document.tasks.iter().map(|t| t.labels.clone()).collect();
+        assert_eq!(labels, [vec!["Work".to_string()], vec![], vec![]]);
+        assert_eq!(
+            document.preferences.selection,
+            Selection::Label("Work".into())
+        );
+        assert_eq!(fs::read(&file).unwrap(), v1, "reading changes nothing");
+
         let (document, _) = tasks.update(|_| Ok(())).unwrap();
         assert_eq!(document.revision, 5);
+        assert_eq!(fs::read(dir.path().join("tasks-v1.json")).unwrap(), v1);
+        let saved: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(saved["schemaVersion"], 2);
+        assert!(saved.get("lists").is_none() && saved["tasks"][0].get("listId").is_none());
+
+        // The Inbox selected becomes No label.
+        fs::write(
+            &file,
+            br#"{"schemaVersion":1,"lists":[],"tasks":[],"preferences":{"selectedListId":"inbox"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            tasks.snapshot().unwrap().preferences.selection,
+            Selection::Unlabeled
+        );
+        tasks.update(|_| Ok(())).unwrap();
+        assert_eq!(
+            fs::read(dir.path().join("tasks-v1.json")).unwrap(),
+            v1,
+            "the first backup is kept"
+        );
     }
 
     #[test]
     fn failed_writes_are_reported_and_keep_the_previous_file() {
         let (dir, tasks) = store();
         tasks
-            .update(|d| d.create_task(INBOX, Status::Todo, "kept"))
+            .update(|d| d.create_task(&[], Status::Todo, "kept"))
             .unwrap();
         let file = dir.path().join("tasks.json");
         let before = fs::read(&file).unwrap();
@@ -985,7 +1072,7 @@ mod tests {
         permissions.set_readonly(true);
         fs::set_permissions(&file, permissions.clone()).unwrap();
         let error = tasks
-            .update(|d| d.create_task(INBOX, Status::Todo, "lost"))
+            .update(|d| d.create_task(&[], Status::Todo, "lost"))
             .unwrap_err();
         assert!(error.starts_with("Tasks were not saved"), "{error}");
         assert_eq!(fs::read(&file).unwrap(), before);
@@ -1006,6 +1093,7 @@ mod tests {
             description: description.into(),
             status,
             priority: Priority::Medium,
+            labels: Vec::new(),
         }
     }
     fn import(tasks: &Tasks, issues: Vec<ImportedIssue>) -> Document {
@@ -1019,40 +1107,36 @@ mod tests {
     }
 
     #[test]
-    fn jira_imports_own_title_and_description_and_leave_the_rest_to_mozaik() {
+    fn jira_imports_own_title_description_priority_and_labels() {
         let (_dir, tasks) = store();
-        let (document, _) = tasks
-            .update(|d| {
-                d.create_list("Work")?;
-                d.import_jira(
-                    vec![
-                        issue("MOZ-1", "First", "Body *one*", Status::InProgress),
-                        issue("MOZ-2", "Second", "", Status::Todo),
-                    ],
-                    &HashSet::new(),
-                )
-            })
-            .unwrap();
-        let work = document.lists[1].id.clone();
+        let document = import(
+            &tasks,
+            vec![
+                ImportedIssue {
+                    labels: labels(&["backend", "", "backend", "ui"]),
+                    ..issue("MOZ-1", "First", "Body *one*", Status::InProgress)
+                },
+                issue("MOZ-2", "Second", "", Status::Todo),
+            ],
+        );
         let first = document.tasks.iter().find(|t| t.title == "First").unwrap();
         assert_eq!(
             first.status,
             Status::InProgress,
             "first import places by JIRA"
         );
-        assert_eq!(first.list_id, INBOX);
+        assert_eq!(first.labels, ["backend", "ui"]);
         assert_eq!(first.priority, Priority::Medium);
         assert_eq!(first.description_markdown, "Body *one*");
         let first = first.id.clone();
 
-        let (f, w) = (first.clone(), work.clone());
+        let f = first.clone();
         tasks
             .update(move |d| {
                 d.update_task(
                     &f,
                     TaskPatch {
                         status: Some(Status::Todo),
-                        list_id: Some(w),
                         ..Default::default()
                     },
                 )
@@ -1071,6 +1155,10 @@ mod tests {
                 priority: Some(Priority::Low),
                 ..Default::default()
             },
+            TaskPatch {
+                labels: Some(labels(&["mine"])),
+                ..Default::default()
+            },
         ] {
             let f = first.clone();
             let error = tasks.update(move |d| d.update_task(&f, patch)).unwrap_err();
@@ -1081,6 +1169,7 @@ mod tests {
             &tasks,
             vec![ImportedIssue {
                 priority: Priority::High,
+                labels: labels(&["frontend"]),
                 ..issue("MOZ-1", "Renamed", "New body", Status::InProgress)
             }],
         );
@@ -1094,7 +1183,7 @@ mod tests {
             "a column changed only in Mozaik stays"
         );
         assert_eq!(task.priority, Priority::High, "the priority is JIRA's");
-        assert_eq!(task.list_id, work);
+        assert_eq!(task.labels, ["frontend"], "the labels are JIRA's");
     }
 
     #[test]

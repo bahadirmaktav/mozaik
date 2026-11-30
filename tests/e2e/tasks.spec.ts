@@ -12,22 +12,21 @@ async function installFakeBackend(page: Page, seed: boolean | "jira" = false) {
     const module = await import(loaded("/src/services/tasks.ts"));
     type Task = Record<string, any>;
     const doc = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       revision: 0,
-      lists: [{ id: "inbox", name: "Inbox", system: true }],
       tasks: [] as Task[],
-      preferences: { selectedListId: "all" },
+      preferences: { selection: { kind: "all" } as Record<string, string> },
     };
     const fake = { doc, fail: null as string | null, calls: [] as string[] };
     (window as any).__tasks = fake;
     const task = (
       id: string,
-      listId: string,
+      labels: string[],
       status: string,
       orderKey: number,
     ) => ({
       id,
-      listId,
+      labels,
       title: id,
       descriptionMarkdown: "",
       status,
@@ -37,17 +36,16 @@ async function installFakeBackend(page: Page, seed: boolean | "jira" = false) {
       updatedAt: "",
     });
     if (seed) {
-      doc.lists.push({ id: "work", name: "Work", system: false });
       doc.tasks.push(
-        task("Alpha", "inbox", "todo", 0),
-        task("Beta", "work", "todo", 1),
-        task("Gamma", "inbox", "todo", 2),
-        task("Delta", "work", "in_progress", 0),
+        task("Alpha", [], "todo", 0),
+        task("Beta", ["Work"], "todo", 1),
+        task("Gamma", [], "todo", 2),
+        task("Delta", ["Work"], "in_progress", 0),
       );
     }
     if (seed === "jira")
       doc.tasks.push({
-        ...task("Issue", "inbox", "todo", 3),
+        ...task("Issue", ["backend"], "todo", 3),
         title: "Imported issue",
         descriptionMarkdown: "## Why\n\nBecause **JIRA** says so",
         jira: {
@@ -67,16 +65,10 @@ async function installFakeBackend(page: Page, seed: boolean | "jira" = false) {
       if (!found) throw new Error("That task no longer exists");
       return found;
     };
-    const checkName = (name: string, except?: string) => {
-      const key = name.trim().toLowerCase();
-      if (!key) throw new Error("A list needs a name");
-      if (key === "inbox" || key === "all lists")
-        throw new Error(`“${name.trim()}” is reserved`);
-      if (
-        doc.lists.some((l) => l.id !== except && l.name.toLowerCase() === key)
-      )
-        throw new Error(`A list named “${name.trim()}” already exists`);
-      return name.trim();
+    const checkLabels = (labels: string[]) => {
+      const names = labels.map((l) => l.trim());
+      if (names.some((l) => !l)) throw new Error("A label needs a name");
+      return [...new Set(names)];
     };
     const save = async (name: string, change: () => void) => {
       fake.calls.push(name);
@@ -87,32 +79,16 @@ async function installFakeBackend(page: Page, seed: boolean | "jira" = false) {
     };
     const b = module.tasksBackend;
     b.snapshot = async () => structuredClone(doc);
-    b.createList = (name: string) =>
-      save("createList", () =>
-        doc.lists.push({
-          id: crypto.randomUUID(),
-          name: checkName(name),
-          system: false,
-        }),
-      );
-    b.renameList = (id: string, name: string) =>
-      save("renameList", () => {
-        doc.lists.find((l) => l.id === id)!.name = checkName(name, id);
-      });
-    b.deleteList = (id: string) =>
-      save("deleteList", () => {
-        doc.tasks
-          .filter((t) => t.listId === id)
-          .forEach((t) => (t.listId = "inbox"));
-        doc.lists = doc.lists.filter((l) => l.id !== id);
-        if (doc.preferences.selectedListId === id)
-          doc.preferences.selectedListId = "inbox";
-      });
-    b.createTask = (listId: string, status: string, title: string) =>
+    b.createTask = (labels: string[], status: string, title: string) =>
       save("createTask", () => {
         if (!title.trim()) throw new Error("A task needs a title");
         doc.tasks.push({
-          ...task(crypto.randomUUID(), listId, status, next(status)),
+          ...task(
+            crypto.randomUUID(),
+            checkLabels(labels),
+            status,
+            next(status),
+          ),
           title: title.trim(),
         });
       });
@@ -123,11 +99,13 @@ async function installFakeBackend(page: Page, seed: boolean | "jira" = false) {
           t.jira &&
           (patch.title !== undefined ||
             patch.descriptionMarkdown !== undefined ||
-            patch.priority !== undefined)
+            patch.priority !== undefined ||
+            patch.labels !== undefined)
         )
           throw new Error(
-            "A JIRA task's title, description and priority come from JIRA",
+            "A JIRA task's title, description, priority and labels come from JIRA",
           );
+        if (patch.labels) patch.labels = checkLabels(patch.labels);
         if (patch.title !== undefined && !patch.title.trim())
           throw new Error("A task needs a title");
         if (patch.status && patch.status !== t.status)
@@ -169,8 +147,8 @@ async function installFakeBackend(page: Page, seed: boolean | "jira" = false) {
           (t) => t.status !== "done" || !ids.includes(t.id),
         );
       });
-    b.selectList = (id: string) =>
-      save("selectList", () => (doc.preferences.selectedListId = id));
+    b.select = (selection: Record<string, string>) =>
+      save("select", () => (doc.preferences.selection = selection));
   }, seed);
 }
 async function openTasks(page: Page) {
@@ -239,78 +217,71 @@ test("Tasks is a single panel with an empty state, quick add and default section
   await expect(page.locator(".tasks")).toBeVisible();
 });
 
-test("lists are created, selected, renamed and deleted into the Inbox", async ({
+test("labels filter the board and are added and removed in the details", async ({
   page,
 }) => {
-  await start(page);
+  await start(page, true);
   const picker = page.locator(".tasks-picker");
-  await expect(picker).toHaveAccessibleName("List: All Lists");
+  await expect(picker).toHaveAccessibleName("Label: All Tasks");
   await picker.click();
-  await page.getByRole("menuitem", { name: "+ New List" }).click();
-  await page.getByRole("textbox", { name: "List name" }).fill("Work");
-  await page.keyboard.press("Enter");
-  await expect(picker).toHaveAccessibleName("List: Work");
-  expect((await fake(page)).preferences.selectedListId).not.toBe("all");
-
-  await picker.click();
-  await page.getByRole("menuitem", { name: "+ New List" }).click();
-  await page.getByRole("textbox", { name: "List name" }).fill(" work ");
-  await page.keyboard.press("Enter");
-  await expect(page.getByRole("alert")).toContainText("already exists");
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog", { name: "New list" })).toHaveCount(0);
-
+  await expect(page.getByRole("menuitemcheckbox")).toHaveText([
+    /All Tasks$/,
+    "No Label",
+    "Work",
+  ]);
+  await page.getByRole("menuitemcheckbox", { name: "Work" }).click();
+  await expect(picker).toHaveAccessibleName("Label: Work");
+  expect((await fake(page)).preferences.selection).toEqual({
+    kind: "label",
+    name: "Work",
+  });
+  await expect(titles(page, "Todo")).toHaveText(["Beta"]);
+  // A task added while a label is shown gets it.
   await page.getByRole("button", { name: "Add task to Todo" }).click();
   await page.getByRole("textbox", { name: "New task in Todo" }).fill("Ship");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Escape");
-  await expect(titles(page, "Todo")).toHaveText(["Ship"]);
+  await expect(titles(page, "Todo")).toHaveText(["Beta", "Ship"]);
+  expect(
+    (await fake(page)).tasks.find((t: any) => t.title === "Ship").labels,
+  ).toEqual(["Work"]);
 
   await picker.click();
-  await page.getByRole("menuitemcheckbox", { name: "All Lists" }).click();
-  await expect(section(page, "Todo").locator(".task-list-name")).toHaveText([
+  await page.getByRole("menuitemcheckbox", { name: "No Label" }).click();
+  await expect(titles(page, "Todo")).toHaveText(["Alpha", "Gamma"]);
+  await picker.click();
+  await page.getByRole("menuitemcheckbox", { name: "All Tasks" }).click();
+  await expect(section(page, "Todo").locator(".task-label-name")).toHaveText([
+    "Work",
     "Work",
   ]);
-  await page.getByRole("button", { name: "Add task to Todo" }).click();
+
+  await section(page, "Todo")
+    .getByRole("button", { name: /^Alpha/ })
+    .click();
+  const add = page.getByRole("combobox", { name: "Add label" });
+  await add.fill(" Home ");
+  await add.press("Enter");
+  await add.fill("Home");
+  await add.press("Enter");
+  await expect
+    .poll(
+      async () =>
+        (await fake(page)).tasks.find((t: any) => t.id === "Alpha").labels,
+    )
+    .toEqual(["Home"]);
   await expect(
-    page.getByRole("combobox", { name: "List for new task" }),
-  ).toHaveValue("inbox");
-  await page
-    .getByRole("textbox", { name: "New task in Todo" })
-    .fill("Loose end");
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("Escape");
-  await expect(section(page, "Todo").locator(".task-list-name")).toHaveText([
-    "Work",
-    "Inbox",
-  ]);
-
-  await picker.click();
-  await page.getByRole("menuitem", { name: "Manage Lists…" }).click();
-  await expect(page.getByRole("button", { name: "Delete Inbox" })).toHaveCount(
-    0,
-  );
-  await page.getByRole("button", { name: "Rename Work" }).click();
-  await page
-    .getByRole("textbox", { name: "New name for Work" })
-    .fill("Projects");
-  await page.getByRole("button", { name: "Save" }).click();
-  await page.getByRole("button", { name: "Delete Projects" }).click();
-  await expect(page.getByRole("dialog", { name: "Delete list" })).toContainText(
-    "Its 1 task moves to Inbox",
-  );
-  await page.getByRole("button", { name: "Cancel" }).click();
-  expect((await fake(page)).lists).toHaveLength(2);
-  await page.getByRole("button", { name: "Delete Projects" }).click();
-  await page.getByRole("button", { name: "Delete list" }).click();
-  await page.getByRole("button", { name: "Done", exact: true }).click();
-  const doc = await fake(page);
-  expect(doc.lists.map((l: any) => l.name)).toEqual(["Inbox"]);
-  expect(doc.tasks.map((t: any) => t.listId)).toEqual(["inbox", "inbox"]);
-  await expect(section(page, "Todo").locator(".task-list-name")).toHaveText([
-    "Inbox",
-    "Inbox",
-  ]);
+    section(page, "Todo").getByRole("button", {
+      name: /^Alpha, Local, Medium, Home$/,
+    }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Remove label Home" }).click();
+  await expect
+    .poll(
+      async () =>
+        (await fake(page)).tasks.find((t: any) => t.id === "Alpha").labels,
+    )
+    .toEqual([]);
 });
 
 test("task details edit fields, render Markdown safely and confirm deletion", async ({
@@ -335,12 +306,16 @@ test("task details edit fields, render Markdown safely and confirm deletion", as
   await expect(page.getByRole("status")).toHaveText("Saved");
   await page.getByRole("combobox", { name: "Priority" }).selectOption("high");
   await page.getByRole("combobox", { name: "Status" }).selectOption("done");
-  await page.getByRole("combobox", { name: "List" }).selectOption("work");
+  await page.getByRole("combobox", { name: "Add label" }).fill("Work");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".task-label-chips .task-label-name")).toHaveText(
+    "Work×",
+  );
   let task = (await fake(page)).tasks.find((t: any) => t.title === "Alpha 2");
   expect(task).toMatchObject({
     priority: "high",
     status: "done",
-    listId: "work",
+    labels: ["Work"],
   });
 
   const editor = page.getByRole("textbox", { name: "Description (Markdown)" });
@@ -383,7 +358,7 @@ test("task details edit fields, render Markdown safely and confirm deletion", as
   await expect(titles(page, "Todo")).toHaveText(["Gamma"]);
 });
 
-test("dragging reorders within a status and changes status without changing the list", async ({
+test("dragging reorders within a status and changes status without changing the labels", async ({
   page,
 }) => {
   await start(page, true);
@@ -429,7 +404,7 @@ test("dragging reorders within a status and changes status without changing the 
   );
   await expect(titles(page, "In Progress")).toHaveText(["Delta", "Beta"]);
   const beta = (await fake(page)).tasks.find((t: any) => t.id === "Beta");
-  expect(beta).toMatchObject({ status: "in_progress", listId: "work" });
+  expect(beta).toMatchObject({ status: "in_progress", labels: ["Work"] });
 
   // Escape cancels a drag without a change; so does dropping outside the sections.
   const calls = async () =>
@@ -458,7 +433,7 @@ test("dragging reorders within a status and changes status without changing the 
     section(page, "Todo").getByRole("button", { name: /^Gamma/ }),
   ).toBeFocused();
 
-  // In a single list, a drop is placed among that list's tasks without moving others.
+  // With one label shown, a drop is placed among its tasks without moving others.
   await page.locator(".tasks-picker").click();
   await page.getByRole("menuitemcheckbox", { name: "Work" }).click();
   await expect(titles(page, "In Progress")).toHaveText(["Delta", "Beta"]);
@@ -484,11 +459,11 @@ test("dragging reorders within a status and changes status without changing the 
     /Done1/,
   );
   expect(
-    (await fake(page)).tasks.find((t: any) => t.id === "Delta").listId,
-  ).toBe("work");
+    (await fake(page)).tasks.find((t: any) => t.id === "Delta").labels,
+  ).toEqual(["Work"]);
 });
 
-test("reopening resets the view, keeps the list, and unsaved edits block a silent close", async ({
+test("reopening resets the view, keeps the label, and unsaved edits block a silent close", async ({
   page,
 }) => {
   await start(page, true);
@@ -501,7 +476,7 @@ test("reopening resets the view, keeps the list, and unsaved edits block a silen
   await expect(page.locator(".tasks")).toHaveCount(0);
   await openTasks(page);
   await expect(page.locator(".tasks-picker")).toHaveAccessibleName(
-    "List: Work",
+    "Label: Work",
   );
   await expect(page.locator(".task-detail")).toHaveCount(0);
   await expect(
@@ -562,12 +537,7 @@ test("the command palette offers Tasks commands while Tasks is in the workspace"
   await input.press("Enter");
   await expect(titles(page, "Todo")).toHaveText(["From the palette"]);
   await page.keyboard.press("Escape");
-  await page.keyboard.press("Control+Shift+p");
-  await page.keyboard.type("tasks: new list");
-  await page.keyboard.press("Enter");
-  await expect(page.getByRole("dialog", { name: "New list" })).toBeVisible();
-  await page.keyboard.press("Escape");
-  // Clear Done asks only when the shown lists have Done tasks.
+  // Clear Done asks only when the shown tasks include Done ones.
   await page.keyboard.press("Control+Shift+p");
   await page.keyboard.type("tasks: clear done");
   await expect(palette.getByRole("option")).toHaveText([
@@ -900,7 +870,7 @@ test("Clear Done deletes the shown Done tasks after a confirmation", async ({
   await clear.click();
   const dialog = page.getByRole("dialog", { name: "Clear Done tasks" });
   await expect(dialog).toContainText(
-    "3 Done tasks in all lists will be deleted permanently.",
+    "3 Done tasks will be deleted permanently.",
   );
   await expect(dialog).toContainText(
     "1 of them are from JIRA: only Mozaik's copy goes, JIRA is not changed.",
@@ -916,7 +886,7 @@ test("Clear Done deletes the shown Done tasks after a confirmation", async ({
   await expect(clear).toHaveCount(0);
 });
 
-test("JIRA tasks keep JIRA's title, description and priority, the rest stays editable", async ({
+test("JIRA tasks keep JIRA's title, description, priority and labels", async ({
   page,
 }) => {
   await start(page, "jira");
@@ -941,17 +911,15 @@ test("JIRA tasks keep JIRA's title, description and priority, the rest stays edi
     details.getByRole("textbox", { name: "Description (Markdown)" }),
   ).toHaveCount(0);
   await expect(details.locator(".task-preview strong")).toHaveText("JIRA");
-  // The priority is JIRA's; the list is Mozaik's for every task.
+  // The priority and the labels are JIRA's too: shown, not edited.
   await expect(page.getByRole("combobox", { name: "Priority" })).toBeDisabled();
-  await page.getByRole("combobox", { name: "List" }).selectOption("work");
-  await expect
-    .poll(async () =>
-      (await fake(page)).tasks.find((t: any) => t.id === "Issue"),
-    )
-    .toMatchObject({
-      listId: "work",
-      title: "Imported issue",
-    });
+  await expect(details.locator(".task-label-chips")).toHaveText("backend");
+  await expect(
+    details.getByRole("combobox", { name: "Add label" }),
+  ).toHaveCount(0);
+  await expect(
+    details.getByRole("button", { name: "Remove label backend" }),
+  ).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(details).toHaveCount(0);
   // Pressing the open card again closes its panel.
@@ -963,7 +931,7 @@ test("JIRA tasks keep JIRA's title, description and priority, the rest stays edi
     (await page.evaluate(() => (window as any).__tasks.calls)).filter(
       (c: string) => c === "updateTask",
     ),
-  ).toHaveLength(1);
+  ).toHaveLength(0);
 });
 
 test("moving a JIRA task by hand asks before JIRA follows", async ({
