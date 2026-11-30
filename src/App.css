@@ -1840,20 +1840,29 @@ button.danger:hover {
   flex-direction: column;
   gap: 4px;
 }
-/* Its first row lines up with the selects beside it. */
+/* Labels in one box as tall as the Status and Priority selects: the chips and the Add label
+   field inside it, the box growing when they wrap. */
 .task-label-chips {
+  box-sizing: border-box;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   min-height: 32px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--canvas);
 }
-/* Chips and the Add label field share one height, so a row of them lines up. */
+.task-label-chips:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
 .task-label-chips .task-label-name {
   box-sizing: border-box;
-  height: 24px;
+  height: 22px;
   font-size: calc(12px * var(--ide-zoom));
-  line-height: 24px;
+  line-height: 22px;
 }
 .task-label-remove {
   display: inline-flex;
@@ -1869,9 +1878,14 @@ button.danger:hover {
   box-sizing: border-box;
   flex: 1 1 90px;
   min-width: 90px;
-  height: 24px;
-  padding: 0 6px;
+  height: 22px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
   font-size: calc(12px * var(--ide-zoom));
+}
+.task-label-input:focus-visible {
+  outline: none;
 }
 .task-description {
   flex: 1;
