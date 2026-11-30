@@ -2036,6 +2036,14 @@ Merged into `main` for v0.20.0.
 - Checks: Vitest (210), Tasks e2e (15), tsc, build and Prettier passed; a browser
   screenshot of the five icons was looked at. Not run: the desktop app (WebView2).
 
+## Tasks cards: a new card layout (2026-11-30)
+
+- Board cards: the title, the labels, then a footer of the JIRA key (after a square in its
+  project's color), the agent's state and the priority. Local cards drop the redundant
+  Local tag. The JIRA mock serves 18 issues of three projects (MOZ, WEB, OPS) with more labels.
+- Checks: Vitest (211), Tasks e2e (15), tsc, build and Prettier passed; browser screenshots
+  of the board and the list width were looked at. Not run: the desktop app (WebView2).
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

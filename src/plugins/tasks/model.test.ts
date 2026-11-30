@@ -7,6 +7,8 @@ import {
   jiraColumns,
   labelColor,
   priorityLevel,
+  projectColors,
+  projectKey,
   selection,
   step,
 } from "./model";
@@ -170,6 +172,19 @@ describe("the JIRA board", () => {
     expect(priorityLevel("Minor")).toBe("low");
     expect(priorityLevel(" Lowest ")).toBe("lowest");
     expect(priorityLevel("Urgent")).toBe("medium");
+  });
+  it("gives each project of the board its own color", () => {
+    const doc = document([
+      issue("WEB-3", "1", 0),
+      issue("MOZ-7", "1", 1),
+      issue("MOZ-9", "1", 2),
+      issue("OPS-1", "1", 3),
+      task("LOCAL-1", [], 4),
+    ]);
+    const colors = projectColors(doc);
+    expect([...colors.keys()]).toEqual(["MOZ", "OPS", "WEB"]);
+    expect(new Set(colors.values()).size).toBe(3);
+    expect(projectKey("MY-TEAM-12")).toBe("MY-TEAM");
   });
 });
 

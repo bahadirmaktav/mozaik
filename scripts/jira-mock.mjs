@@ -2,7 +2,7 @@
 // (src-tauri/src/task_jira.rs), to try the board without a JIRA server. Development only:
 // it keeps its issues in memory and listens on the loopback interface.
 //
-//   node scripts/jira-mock.mjs [--port 8089] [--issues 12] [--delay 0]
+//   node scripts/jira-mock.mjs [--port 8089] [--issues 18] [--delay 0]
 //
 // In Mozaik connect the JIRA board with origin http://127.0.0.1:8089, board ID 1 and any
 // token (the token "bad" is refused with 401). Commands typed here change the server's copy,
@@ -20,7 +20,7 @@ const option = (name, fallback) => {
     : fallback;
 };
 const PORT = option("port", 8089);
-const ISSUE_COUNT = option("issues", 12);
+const ISSUE_COUNT = option("issues", 18);
 const DELAY = option("delay", 0);
 const BOARD_ID = 1;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
@@ -67,6 +67,29 @@ const labelSets = [
   ["frontend", "ui"],
   ["bug"],
   ["backend", "urgent"],
+  ["infra"],
+  ["docs"],
+  ["frontend", "accessibility"],
+  ["bug", "regression", "customer"],
+  ["performance"],
+  ["security", "backend"],
+  ["tech-debt"],
+];
+// The board's filter spans several projects, as a team board often does.
+const projects = ["MOZ", "WEB", "OPS"];
+const summaries = [
+  "Parser drops the last line of a file without a trailing newline",
+  "Add dark mode to the settings page",
+  "Login fails when the token has expired",
+  "Upgrade the CI runners to the new image",
+  "Document the release checklist",
+  "Search results flicker while typing",
+  "Rate limit the public API",
+  "Rename the legacy export module",
+  "Crash on startup when the config folder is read-only and the user has no home directory set",
+  "Keyboard focus is lost after closing a dialog",
+  "Speed up the board query",
+  "Rotate the deployment keys",
 ];
 
 let counter = 0;
@@ -76,10 +99,14 @@ const stamp = () => {
 };
 
 const issues = new Map();
+const projectNumbers = new Map();
 let nextNumber = 1;
-const addIssue = (summary, statusId, index = nextNumber) => {
-  const key = `MOZ-${nextNumber++}`;
+const addIssue = (summary, statusId, index = nextNumber, project = "MOZ") => {
+  const number = (projectNumbers.get(project) ?? 0) + 1;
+  projectNumbers.set(project, number);
+  const key = `${project}-${number}`;
   issues.set(key, {
+    id: String(nextNumber++),
     key,
     summary,
     description: descriptions[index % descriptions.length],
@@ -92,7 +119,12 @@ const addIssue = (summary, statusId, index = nextNumber) => {
 };
 const order = ["1", "10000", "3", "10001", "10002"];
 for (let index = 0; index < ISSUE_COUNT; index++) {
-  addIssue(`Sample issue ${index + 1}`, order[index % order.length], index);
+  addIssue(
+    summaries[index % summaries.length],
+    order[index % order.length],
+    index,
+    projects[index % projects.length],
+  );
 }
 
 let failing = false;
@@ -107,7 +139,7 @@ const status = (id) => {
 };
 const priority = (id) => priorities.find((entry) => entry.id === id) ?? null;
 const issueJson = (issue) => ({
-  id: issue.key.split("-")[1],
+  id: issue.id,
   key: issue.key,
   self: `${ORIGIN}/rest/api/2/issue/${issue.key}`,
   fields: {

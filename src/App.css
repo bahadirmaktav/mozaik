@@ -1371,12 +1371,13 @@ button.danger:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* In the list the title and its source stay items of the row. */
-.task-card-head {
+/* In the list the card's footer stays items of the row. */
+.task-card-foot {
   display: contents;
 }
 /* A task's labels as colored chips before its title. */
 .task-labels {
+  order: -1;
   flex: 0 1 auto;
   display: flex;
   gap: 4px;
@@ -1613,25 +1614,27 @@ button.danger:hover {
 .task-priority.priority-lowest {
   color: var(--success);
 }
-/* Where a task comes from: imported from JIRA or created in Mozaik. */
+/* A JIRA issue's key after a square in its project's color. */
 .task-source {
+  flex: 0 0 auto;
   display: inline-flex;
-  gap: 4px;
-  align-items: baseline;
-  font-size: 0.78em;
-  font-weight: 650;
+  gap: 5px;
+  align-items: center;
+  color: var(--muted);
+  font-size: calc(11px * var(--ide-zoom));
+  font-weight: 600;
+  letter-spacing: 0.02em;
   white-space: nowrap;
 }
-.task-jira {
-  color: var(--accent);
+.task-project {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--label-color);
 }
-.task-source-name {
-  font-size: 0.85em;
-  letter-spacing: 0.04em;
-  opacity: 0.75;
-}
-.task-local {
-  color: var(--muted);
+.task-off-board {
+  color: var(--warning);
+  font-weight: 400;
 }
 .task-owned {
   margin: 0;
@@ -1697,15 +1700,22 @@ button.danger:hover {
     margin-bottom: 6px;
     padding: 0;
     border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: 6px;
     background: var(--surface);
     box-shadow: 0 1px 2px #0004;
+    transition:
+      background-color 0.12s,
+      border-color 0.12s;
   }
   .task-row:hover {
-    border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+    border-color: color-mix(in srgb, var(--text) 18%, var(--border));
+    background: color-mix(in srgb, var(--text) 3%, var(--surface));
   }
   .task-row.selected {
     border-color: var(--accent);
+    box-shadow:
+      0 0 0 1px var(--accent),
+      0 1px 2px #0004;
   }
   .task-row.selected .task-open {
     background: transparent;
@@ -1721,46 +1731,41 @@ button.danger:hover {
   .task-row:focus-within .task-handle {
     opacity: 1;
   }
+  /* A card: the title, its labels, then a footer of the key, the agent's state and the
+     priority at the right. */
   .task-open {
     height: auto;
-    flex-wrap: wrap;
-    align-content: flex-start;
-    gap: 8px 6px;
-    padding: 10px 12px;
-    border-radius: 4px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px 12px 9px;
+    border-radius: 6px;
   }
   .task-open:hover {
     background: transparent;
   }
-  /* The title with the JIRA key or Local at its top right, left of the hover handle. */
-  .task-card-head {
-    display: flex;
-    flex-basis: 100%;
-    align-items: baseline;
-    gap: 8px;
-    min-width: 0;
-    padding-right: 14px;
-  }
-  .task-card-head .task-source {
-    flex: 0 0 auto;
-    margin-left: auto;
-  }
   .task-title {
     display: -webkit-box;
-    line-height: 1.4;
+    flex: 0 0 auto;
+    padding-right: 14px;
+    line-height: 1.45;
     white-space: normal;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 3;
   }
   .task-labels {
-    order: 1;
-    max-width: 50%;
+    order: 0;
+    flex-wrap: wrap;
+    max-width: none;
   }
-  .task-open .task-agent-state {
-    order: 2;
+  .task-card-foot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    min-height: 16px;
   }
-  .task-priority {
-    order: 4;
+  .task-card-foot .task-priority {
     margin-left: auto;
   }
   .task-slot {

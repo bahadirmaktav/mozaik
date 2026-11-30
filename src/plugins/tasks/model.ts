@@ -45,6 +45,24 @@ export function labelColor(name: string) {
   for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) | 0;
   return LABEL_COLORS[Math.abs(hash) % LABEL_COLORS.length];
 }
+/** An issue key's project (`MOZ` of `MOZ-7`). */
+export const projectKey = (key: string) => key.slice(0, key.lastIndexOf("-"));
+/**
+ * The JIRA board's projects' colors, given in name order so the first six never share one
+ * (a name's hash could). A project keeps its color while the board's projects stay the same.
+ */
+export function projectColors(document: TasksDocument) {
+  const keys = [
+    ...new Set(
+      boardTasks(document, "jira").flatMap((t) =>
+        t.jira ? [projectKey(t.jira.key)] : [],
+      ),
+    ),
+  ].sort();
+  return new Map(
+    keys.map((key, index) => [key, LABEL_COLORS[index % LABEL_COLORS.length]]),
+  );
+}
 /** Every label some task of the board (the one shown by default) has, sorted by name. */
 export function allLabels(
   document: TasksDocument,

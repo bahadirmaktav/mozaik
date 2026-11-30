@@ -34,6 +34,8 @@ import {
   jiraColumns,
   labelColor,
   priorityLevel,
+  projectColors,
+  projectKey,
   type PriorityLevel,
   sameSelection,
   selection,
@@ -468,6 +470,7 @@ function ListScreen({
   // The selection is a new object with every document; its key keeps memos and effects.
   const shownKey = JSON.stringify(shown);
   const grouped = useMemo(() => groups(doc, shown), [doc, shownKey]);
+  const projects = useMemo(() => projectColors(doc), [doc]);
   const mode: Mode = doc.preferences.mode === "jira" ? "jira" : "local";
   const sections = useMemo(
     () => sectionsOf(doc, grouped, shown),
@@ -698,6 +701,9 @@ function ListScreen({
   /** What a card shows; the grabbed card shows the same while it is carried. */
   const card = (task: Task) => (
     <>
+      {/* On the board: the title, the labels under it, and a footer with the issue key, the
+          agent's state and the priority. In the list all of it is one row. */}
+      <span className="task-title">{task.title}</span>
       {task.labels.length > 0 && (
         <span className="task-labels">
           {task.labels.map((name) => (
@@ -711,37 +717,37 @@ function ListScreen({
           ))}
         </span>
       )}
-      {/* The title and where the task comes from: one line in the list, the card's top row on the board. */}
-      <span className="task-card-head">
-        <span className="task-title">{task.title}</span>
-        {task.jira ? (
+      <span className="task-card-foot">
+        {/* A local board shows only local tasks: only JIRA issues name their source. */}
+        {task.jira && (
           <span
-            className="task-source task-jira"
+            className={`task-source task-jira${task.jira.onBoard ? "" : " off-board"}`}
+            style={tint(
+              projects.get(projectKey(task.jira.key)) ?? "var(--muted)",
+            )}
             title={
               task.jira.onBoard
                 ? `${task.jira.statusName} in JIRA`
                 : "No longer on your JIRA board; kept for its agent work"
             }
           >
-            <span className="task-source-name">JIRA</span>
+            <span className="task-project" aria-hidden="true" />
             {task.jira.key}
-            {!task.jira.onBoard && " · off board"}
-          </span>
-        ) : (
-          <span className="task-source task-local" title="Created in Mozaik">
-            Local
+            {!task.jira.onBoard && (
+              <span className="task-off-board">off board</span>
+            )}
           </span>
         )}
+        <AgentBadge taskId={task.id} />
+        {(!task.jira || task.jira.priorityName) && (
+          <PriorityIcon
+            level={
+              task.jira ? priorityLevel(task.jira.priorityName) : task.priority
+            }
+            name={priorityText(task)}
+          />
+        )}
       </span>
-      <AgentBadge taskId={task.id} />
-      {(!task.jira || task.jira.priorityName) && (
-        <PriorityIcon
-          level={
-            task.jira ? priorityLevel(task.jira.priorityName) : task.priority
-          }
-          name={priorityText(task)}
-        />
-      )}
     </>
   );
   const quickAdd = (status: Status) => (

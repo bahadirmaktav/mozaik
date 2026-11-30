@@ -1056,7 +1056,7 @@ test("the JIRA board mirrors JIRA's columns and saves every change in JIRA", asy
   const card = section(page, "To Do").getByRole("button", {
     name: "Imported issue, JIRA MOZ-7, Medium, backend",
   });
-  await expect(card.locator(".task-jira")).toHaveText("JIRAMOZ-7");
+  await expect(card.locator(".task-jira")).toHaveText("MOZ-7");
   await card.click();
   const details = page.getByRole("complementary", { name: "Task details" });
   await expect(details.locator(".task-detail-key")).toHaveText("JIRA · MOZ-7");

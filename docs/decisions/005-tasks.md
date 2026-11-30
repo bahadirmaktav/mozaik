@@ -107,8 +107,12 @@ No `dangerouslySetInnerHTML` is used.
   the priority as a colored icon (chevrons up for highest and high, two lines for medium,
   chevrons down for low and lowest, as JIRA draws them; JIRA's older Blocker … Trivial names
   map to the same five, others are medium), named on hover and for screen readers. Mozaik
-  draws the icons itself: JIRA's icon URLs are never loaded. On the board the issue key (or
-  Local) sits at the card's top right, beside the title. Clicking or Enter opens the
+  draws the icons itself: JIRA's icon URLs are never loaded. A JIRA issue's key follows a
+  square in its project's color (the board's projects take the palette in name order, so up
+  to six never share one); a local task names no source, since the local board shows only
+  local tasks. On the board a card is the title (three lines at most), its labels, and a
+  footer of the key, the agent's state and the priority at the right; at list width the same
+  parts make one row. Clicking or Enter opens the
   details in the panel. No context menu.
 - Drag starts on the handle and follows window pointer events (HTML5 drag-and-drop would be
   intercepted by the native window drop handler). Since the tenth review a card follows the
