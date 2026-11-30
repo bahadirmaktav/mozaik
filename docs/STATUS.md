@@ -2078,6 +2078,33 @@ Merged into `main` for v0.20.0.
 - Checks: tsc, Prettier, `cargo fmt` and Clippy passed. Not run: no browser test covers agent
   sessions (they come only from Tauri events), and the desktop app (WebView2) was not run.
 
+## v0.21.0 release preparation
+
+- Version 0.21.0 in `package.json`, `src-tauri/Cargo.toml` and `tauri.conf.json` (and the lock
+  files), and the README (its Tasks row and the network paragraph now describe the two boards).
+  A minor release for Tasks: labels instead of lists
+  ([038](decisions/038-tasks-labels.md)), a local board and a JIRA board mirror with label
+  filters, edits saved in JIRA, time tracking and Log work
+  ([039](decisions/039-tasks-jira-board.md)), Clear Done, priority icons and the new card
+  layout, the GitLab project search in the palette, one branch field, agent commits with the
+  agent's Conventional Commits message, cancelling a stopped session, and the agent fixes
+  (no console window on Windows, Review instead of Interrupted).
+- **Upgrading from v0.20.x:** `tasks.json` becomes schema 2 on the first change (lists become
+  labels; the old file is kept as `tasks-v1.json`). v0.20.x refuses the new file without
+  changing it; going back means restoring `tasks-v1.json`. JIRA tasks imported by v0.20.x
+  move to the JIRA board on its first Refresh.
+- **Security check.** `npm audit`: no vulnerability. `cargo audit`: no vulnerability, six
+  allowed warnings (as in v0.20.1). No dependency added; the CSP and the capability are
+  unchanged. New network requests, only on the user's action: the JIRA board's refresh,
+  moves, edits and Log work (decision 039).
+- **Checks run for this release (2026-11-30, Windows):** Rust tests (191 passed, 1 ignored),
+  Clippy with `-D warnings`, `cargo fmt --check`; vitest (213), the production offline test,
+  the format check and `npm audit`. The full Playwright suite: 160 passed, 1 failed (the
+  rust-analyzer outline/inlay hints scenario of `ide-rust.spec.ts`, unchanged since
+  v0.20.1), which then passed three times out of three on its own.
+  - Not done: the installer was not built here, and nothing ran against a real JIRA (board,
+    transitions, edits, Log work) or in WebView2/WebKitGTK for the new Tasks views.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

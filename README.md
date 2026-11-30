@@ -14,7 +14,7 @@ It runs on Windows and Linux (Wayland) and is built with Tauri 2, Rust and React
 | **Text Editor**  | Plain, simple text editing that keeps your encoding and line endings intact |
 | **Terminal**     | Your own shell in as many tabs as you like                                  |
 | **File Manager** | Browse, copy, move and rename local files; deletes go to the Trash          |
-| **Tasks**        | Lists and a Kanban board; hand a task to a coding agent in its own worktree |
+| **Tasks**        | A Kanban board and a JIRA board; hand tasks to coding agents in worktrees   |
 | **Notes**        | Quick Markdown pages that save themselves                                   |
 | **Excalidraw**   | The original Excalidraw whiteboard                                          |
 | **Mermaid**      | Diagrams written as text, with a live preview                               |
@@ -82,7 +82,7 @@ anything. Each one is optional and only unlocks its own feature:
 | `rust-analyzer` (`rustup component add rust-analyzer`)   | Rust completion, diagnostics, go to definition, formatting     |
 | [Cargo](https://rustup.rs) (through rustup)              | Build, check, Clippy, run and debug Rust targets               |
 | Claude Code, Codex or OpenCode, signed in                | Coding agents beside the code and on the Tasks board           |
-| A GitLab or JIRA personal access token                   | Tasks that publish a merge request, or JIRA issues as tasks    |
+| A GitLab or JIRA personal access token                   | Tasks that publish a merge request, or the JIRA board          |
 
 ## Build from source
 
@@ -109,8 +109,9 @@ On PowerShell with script execution disabled, use `npm.cmd` instead of `npm`.
 Mozaik works offline: no accounts, telemetry, updater or remote assets. There are two
 exceptions, both only when you act: the IDE's SonarQube view sends read-only requests to the
 server you enter when you connect or refresh, and the Tasks board talks to the GitLab or JIRA
-server you entered when you connect, search, start, publish, import, move or finish a task (a
-GitLab task clones and pushes its branch). Nothing polls, and every token stays in
+server you entered when you connect, search, start, publish, move or finish a task, refresh or
+show the JIRA board, edit a JIRA issue or log work on it (a GitLab task clones and pushes its
+branch). Nothing polls, and every token stays in
 `credentials.json` in Mozaik's config folder, read only by Mozaik's native side.
 
 Mozaik only starts programs you ask for: your shell in a Terminal, and in the IDE the tools
@@ -125,7 +126,7 @@ Settings, tasks and notes live in your local app data folder.
 
 ## Status
 
-The current release is **v0.20.1**. It's developed and tested on Windows, where the automated
+The current release is **v0.21.0**. It's developed and tested on Windows, where the automated
 tests pass. Linux Wayland builds and several native flows (dialogs, drag and drop, the
 installer) haven't been checked by hand yet, so expect rough edges there. [STATUS](docs/STATUS.md) and [VALIDATION](docs/VALIDATION.md) track
 exactly what has been verified, and [docs/decisions](docs/decisions/) explains why things work
