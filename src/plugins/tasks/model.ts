@@ -124,10 +124,17 @@ export function jiraColumns(
     board.push({ index: null, name: "Other", category: "todo", tasks: other });
   return board;
 }
-/** A JIRA priority's color by its name: JIRA's default scheme and the older one. */
-export function priorityTone(name: string): "low" | "medium" | "high" {
+export type PriorityLevel = "highest" | "high" | "medium" | "low" | "lowest";
+
+/**
+ * A JIRA priority's level by its name: JIRA's default scheme (Highest … Lowest) and the older
+ * one (Blocker, Critical, Major, Minor, Trivial). Other names are medium; their name stays shown.
+ */
+export function priorityLevel(name: string): PriorityLevel {
   const key = name.trim().toLowerCase();
-  if (["highest", "high", "blocker", "critical"].includes(key)) return "high";
-  if (["low", "lowest", "minor", "trivial"].includes(key)) return "low";
+  if (["highest", "blocker"].includes(key)) return "highest";
+  if (["high", "critical"].includes(key)) return "high";
+  if (["low", "minor"].includes(key)) return "low";
+  if (["lowest", "trivial"].includes(key)) return "lowest";
   return "medium";
 }

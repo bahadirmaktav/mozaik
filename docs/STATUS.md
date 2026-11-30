@@ -2029,6 +2029,13 @@ Merged into `main` for v0.20.0.
 - Checks: Tasks e2e (15) passed, tsc, Prettier, `cargo fmt` and Clippy clean. Not run: a
   reconnect against a real GitLab or JIRA server.
 
+## Tasks cards: priorities as colored icons (2026-11-30)
+
+- A card shows its priority as an icon in its color instead of a text chip: JIRA's five levels
+  (and its older names) and the local three, named on hover and for screen readers.
+- Checks: Vitest (210), Tasks e2e (15), tsc, build and Prettier passed; a browser
+  screenshot of the five icons was looked at. Not run: the desktop app (WebView2).
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

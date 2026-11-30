@@ -282,7 +282,7 @@ test("Tasks is a single panel with an empty state, quick add and default section
   ).toHaveCount(0);
   await expect(
     section(page, "Todo").locator(".task-priority").first(),
-  ).toHaveText("Medium");
+  ).toHaveAttribute("aria-label", "Priority: Medium");
   await expect(
     page.getByRole("button", { name: /^Todo \d+$/ }),
   ).toHaveAttribute("aria-expanded", "true");

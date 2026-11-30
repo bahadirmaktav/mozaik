@@ -1396,23 +1396,26 @@ button.danger:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Priorities by color: high red, medium amber, low green. */
+/* Priorities by icon and color: highest and high red, medium amber, low and lowest green. */
 .task-priority {
-  --priority-color: var(--muted);
+  display: inline-flex;
   flex: 0 0 auto;
-  padding: 0 6px;
-  border: 1px solid color-mix(in srgb, var(--priority-color) 45%, var(--border));
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--priority-color) 12%, transparent);
-  color: var(--priority-color);
-  font-size: calc(10px * var(--ide-zoom));
-  line-height: 15px;
+  align-items: center;
+  justify-content: center;
+  width: calc(16px * var(--ide-zoom));
+  height: calc(16px * var(--ide-zoom));
+  color: var(--muted);
 }
+.task-priority svg {
+  width: calc(14px * var(--ide-zoom));
+  height: calc(14px * var(--ide-zoom));
+}
+.task-priority.priority-highest,
 .task-priority.priority-high {
-  --priority-color: var(--error);
+  color: var(--error);
 }
 .task-priority.priority-medium {
-  --priority-color: var(--warning);
+  color: var(--warning);
 }
 .task-agent-state {
   flex: 0 0 auto;
@@ -1602,8 +1605,9 @@ button.danger:hover {
 .task-agent-approval > span {
   flex: 1;
 }
-.task-priority.priority-low {
-  --priority-color: var(--success);
+.task-priority.priority-low,
+.task-priority.priority-lowest {
+  color: var(--success);
 }
 /* Where a task comes from: imported from JIRA or created in Mozaik. */
 .task-source {

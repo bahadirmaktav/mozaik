@@ -33,7 +33,8 @@ import {
   isCollapsed,
   jiraColumns,
   labelColor,
-  priorityTone,
+  priorityLevel,
+  type PriorityLevel,
   sameSelection,
   selection,
   selectionName,
@@ -112,6 +113,39 @@ const priorityText = (task: Task) =>
   task.jira
     ? task.jira.priorityName || "No priority"
     : priorityLabel[task.priority];
+/** Chevrons up for the high levels, down for the low ones, two lines for medium (as JIRA draws them). */
+const priorityPaths: Record<PriorityLevel, string> = {
+  highest: "M2 6.5L6 3l4 3.5M2 10L6 6.5l4 3.5",
+  high: "M2 8L6 4.5 10 8",
+  medium: "M2.5 4.5h7M2.5 7.5h7",
+  low: "M2 4L6 7.5 10 4",
+  lowest: "M2 2L6 5.5l4-3.5M2 5.5L6 9l4-3.5",
+};
+
+/** A card's priority: an icon in its color, named for screen readers and on hover. */
+function PriorityIcon({ level, name }: { level: PriorityLevel; name: string }) {
+  return (
+    <span
+      className={`task-priority priority-${level}`}
+      role="img"
+      aria-label={`Priority: ${name}`}
+      title={`Priority: ${name}`}
+    >
+      <svg
+        viewBox="0 0 12 12"
+        aria-hidden="true"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d={priorityPaths[level]} />
+      </svg>
+    </span>
+  );
+}
+
 /** A board's section: a status of the local board or a column of the JIRA board. */
 interface Section {
   key: string;
@@ -698,13 +732,12 @@ function ListScreen({
       )}
       <AgentBadge taskId={task.id} />
       {(!task.jira || task.jira.priorityName) && (
-        <span
-          className={`task-priority priority-${
-            task.jira ? priorityTone(task.jira.priorityName) : task.priority
-          }`}
-        >
-          {priorityText(task)}
-        </span>
+        <PriorityIcon
+          level={
+            task.jira ? priorityLevel(task.jira.priorityName) : task.priority
+          }
+          name={priorityText(task)}
+        />
       )}
     </>
   );

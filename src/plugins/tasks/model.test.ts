@@ -6,7 +6,7 @@ import {
   groups,
   jiraColumns,
   labelColor,
-  priorityTone,
+  priorityLevel,
   selection,
   step,
 } from "./model";
@@ -164,9 +164,12 @@ describe("the JIRA board", () => {
       jiraColumns(labelled, { kind: "unlabeled" }).map((c) => ids(c.tasks)),
     ).toEqual([["B"], ["C"], ["E"]]);
     expect(ids(groups(doc, { kind: "all" }).todo)).toEqual(["local"]);
-    expect(priorityTone("Blocker")).toBe("high");
-    expect(priorityTone("Trivial")).toBe("low");
-    expect(priorityTone("Major")).toBe("medium");
+    expect(priorityLevel("Blocker")).toBe("highest");
+    expect(priorityLevel("critical")).toBe("high");
+    expect(priorityLevel("Major")).toBe("medium");
+    expect(priorityLevel("Minor")).toBe("low");
+    expect(priorityLevel(" Lowest ")).toBe("lowest");
+    expect(priorityLevel("Urgent")).toBe("medium");
   });
 });
 
