@@ -790,6 +790,21 @@ test("a local task's repository is typed or browsed to in the palette", async ({
   await options.nth(1).click();
   await expect(field).toHaveValue("/work/web");
   await expect(form.getByLabel("Base ref")).toHaveValue("main");
+
+  // The branch is typed (a new one) or picked from the local branches (an existing one).
+  const branch = form.getByRole("combobox", { name: "Branch" });
+  const hint = form.getByRole("note");
+  await expect(hint).toHaveText("New branch from main.");
+  await branch.click();
+  const branches = form.getByRole("listbox").getByRole("option");
+  await expect(branches).toHaveText(["develop", "main"]);
+  await branches.nth(0).click();
+  await expect(branch).toHaveValue("develop");
+  await expect(hint).toContainText("Existing branch");
+  await expect(form.getByLabel("Base ref")).toBeDisabled();
+  await branch.fill("mozaik/alpha-2");
+  await expect(hint).toHaveText("New branch from main.");
+  await expect(form.getByLabel("Base ref")).toBeEnabled();
 });
 
 /** Fake GitLab, JIRA and agent adapters: GitLab connected with a group, JIRA not connected. */

@@ -2044,6 +2044,17 @@ Merged into `main` for v0.20.0.
 - Checks: Vitest (211), Tasks e2e (15), tsc, build and Prettier passed; browser screenshots
   of the board and the list width were looked at. Not run: the desktop app (WebView2).
 
+## Tasks Start work: one branch field (2026-11-30)
+
+- A local task's Branch field lists the repository's local branches; a name among them is that
+  existing branch (Base ref is disabled), any other is a new branch from the base ref. A hint
+  under the field says which. The Use an existing branch checkbox is gone; Rust still gets
+  the explicit choice and checks it against the repository.
+- Checks: Tasks e2e (15), Vitest (211), tsc, Prettier, `cargo fmt`, the `task_agents` Rust
+  tests and Clippy passed; browser
+  screenshots of the open list were looked at. Not run: the desktop app (WebView2) with a
+  real repository.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

@@ -540,9 +540,9 @@ impl Sessions {
             .success();
         if existing_branch != branch_exists {
             return Err(if existing_branch {
-                "The selected existing branch does not exist"
+                "That branch no longer exists"
             } else {
-                "That branch already exists; choose it as an existing branch"
+                "That branch already exists; pick it from the list to work on it"
             }
             .into());
         }

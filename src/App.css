@@ -1459,7 +1459,8 @@ button.danger:hover {
   gap: 6px;
 }
 .task-start-form > label,
-.task-start-row > label {
+.task-start-row > label,
+.task-start-field {
   display: grid;
   gap: 4px;
 }
@@ -1482,10 +1483,9 @@ button.danger:hover {
 .task-path-picker {
   cursor: pointer;
 }
-.task-start-form .task-start-check {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.task-start-hint {
+  color: var(--muted);
+  font-size: 12px;
 }
 .task-agent-work {
   display: grid;
@@ -6112,16 +6112,19 @@ button.ide-status-analysis:hover,
 .settings-font .settings-warning:empty {
   display: none;
 }
-.settings-font-field {
+.settings-font-field,
+.combo-field {
   position: relative;
   display: flex;
 }
-.settings-font-field input {
+.settings-font-field input,
+.combo-field input {
   flex: 1;
   min-width: 0;
   padding-right: calc(28px * var(--ide-zoom));
 }
-.settings-font-field > button {
+.settings-font-field > button,
+.combo-field > button {
   position: absolute;
   top: 1px;
   right: 1px;
@@ -6133,11 +6136,13 @@ button.ide-status-analysis:hover,
   background: transparent;
   color: var(--muted);
 }
-.settings-font-field > button:hover:not(:disabled) {
+.settings-font-field > button:hover:not(:disabled),
+.combo-field > button:hover:not(:disabled) {
   background: var(--hover);
   color: var(--text);
 }
-.settings-font-list {
+.settings-font-list,
+.combo-list {
   position: absolute;
   top: calc(100% + 2px);
   left: 0;
@@ -6151,12 +6156,14 @@ button.ide-status-analysis:hover,
   border-radius: 6px;
   box-shadow: 0 10px 30px #0008;
 }
-.settings-font-list [role="option"] {
+.settings-font-list [role="option"],
+.combo-list [role="option"] {
   padding: calc(4px * var(--ide-zoom)) calc(8px * var(--ide-zoom));
   border-radius: 4px;
   cursor: default;
 }
-.settings-font-list .active {
+.settings-font-list .active,
+.combo-list .active {
   background: var(--hover);
 }
 /* A module font while General → Use for all modules is on. */

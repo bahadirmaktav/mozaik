@@ -1827,7 +1827,9 @@ function StartWorkForm({ task }: { task: Task }) {
       .slice(0, 48) || task.id.slice(0, 8)
   }`;
   const [branch, setBranch] = useState(defaultBranch);
-  const [existingBranch, setExistingBranch] = useState(false);
+  // A typed name that is one of the repository's local branches checks that branch out;
+  // any other name is a new branch from the base ref.
+  const existingBranch = !!branches?.local.includes(branch.trim());
   const [projects, setProjects] = useState<GitLabProject[] | null>(null);
   const [projectId, setProjectId] = useState(0);
   const [remoteBranches, setRemoteBranches] = useState<string[] | null>(null);
@@ -1963,7 +1965,7 @@ function StartWorkForm({ task }: { task: Task }) {
           provider,
           repository,
           baseRef,
-          branch,
+          branch: branch.trim(),
           existingBranch,
           prompt,
           ...picked,
@@ -2166,43 +2168,25 @@ function StartWorkForm({ task }: { task: Task }) {
               )}
             </select>
           </label>
-          <label>
-            <span>Branch</span>
-            {existingBranch ? (
-              <select
-                value={branch}
-                disabled={!branches}
-                onChange={(event) => setBranch(event.target.value)}
-              >
-                {branches?.local.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <input
-                value={branch}
-                onChange={(event) => setBranch(event.target.value)}
-              />
+          <div className="task-start-field">
+            <span id="task-start-branch">Branch</span>
+            <BranchField
+              labelledBy="task-start-branch"
+              value={branch}
+              branches={branches?.local ?? []}
+              current={branches?.current ?? null}
+              onChange={setBranch}
+            />
+            {branches && branch.trim() && (
+              <span className="task-start-hint" role="note">
+                {existingBranch
+                  ? "Existing branch: the agent works on it; Base ref is not used."
+                  : baseRef
+                    ? `New branch from ${baseRef}.`
+                    : "New branch."}
+              </span>
             )}
-          </label>
-          <label className="task-start-check">
-            <input
-              type="checkbox"
-              checked={existingBranch}
-              disabled={!branches}
-              onChange={(event) => {
-                setExistingBranch(event.target.checked);
-                setBranch(
-                  event.target.checked
-                    ? (branches?.local[0] ?? "")
-                    : defaultBranch,
-                );
-              }}
-            />{" "}
-            Use an existing branch
-          </label>
+          </div>
         </>
       )}
       {mode === "remote" && !gitlabReady && (
@@ -2287,7 +2271,10 @@ function StartWorkForm({ task }: { task: Task }) {
             ruleRefuses ||
             !prompt.trim() ||
             (mode === "local"
-              ? !repository || !branch || (!existingBranch && !baseRef)
+              ? !repository ||
+                !branch.trim() ||
+                !branches ||
+                (!existingBranch && !baseRef)
               : !projectId || !targetBranch || !sourceBranch)
           }
           onClick={() => void start()}
@@ -2378,6 +2365,122 @@ function LabelsField({ doc, task }: { doc: TasksDocument; task: Task }) {
           </>
         }
       </div>
+    </div>
+  );
+}
+
+/**
+ * A local task's branch: typed (a new branch) or picked from the repository's local branches
+ * (an existing one). As Settings' font field, the list shows every branch when it opens and
+ * filters only once the user types (a datalist would show only names matching the typed one).
+ */
+function BranchField({
+  labelledBy,
+  value,
+  branches,
+  current,
+  onChange,
+}: {
+  labelledBy: string;
+  value: string;
+  branches: string[];
+  current: string | null;
+  onChange: (branch: string) => void;
+}) {
+  const list = `${labelledBy}-list`;
+  // null: closed; "": every branch; otherwise the typed filter.
+  const [filter, setFilter] = useState<string | null>(null);
+  const [active, setActive] = useState(0);
+  const typed = (filter ?? "").trim().toLowerCase();
+  const shown = branches.filter((name) => name.toLowerCase().includes(typed));
+  const open = filter !== null && shown.length > 0;
+  const show = () => {
+    setFilter("");
+    setActive(Math.max(0, branches.indexOf(value.trim())));
+  };
+  const pick = (name: string) => {
+    onChange(name);
+    setFilter(null);
+  };
+  return (
+    <div className="combo-field">
+      <input
+        type="text"
+        role="combobox"
+        aria-labelledby={labelledBy}
+        aria-expanded={open}
+        aria-controls={list}
+        aria-autocomplete="list"
+        aria-activedescendant={open ? `${list}-${active}` : undefined}
+        spellCheck={false}
+        autoComplete="off"
+        value={value}
+        onClick={() => filter === null && show()}
+        onBlur={() => setFilter(null)}
+        onChange={(event) => {
+          onChange(event.target.value);
+          setFilter(event.target.value);
+          setActive(0);
+        }}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            if (!open) return show();
+            const step = event.key === "ArrowDown" ? 1 : -1;
+            setActive((active + step + shown.length) % shown.length);
+          } else if (event.key === "Enter" && open) {
+            event.preventDefault();
+            pick(shown[Math.min(active, shown.length - 1)]);
+          } else if (event.key === "Escape" && open) {
+            // Closes the list, not the dialog.
+            event.preventDefault();
+            event.stopPropagation();
+            setFilter(null);
+          }
+        }}
+      />
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label="Show local branches"
+        disabled={branches.length === 0}
+        onMouseDown={(event) => {
+          event.preventDefault();
+          (event.currentTarget.previousSibling as HTMLInputElement).focus();
+          if (open) setFilter(null);
+          else show();
+        }}
+      >
+        ▾
+      </button>
+      {open && (
+        <div className="combo-list" role="listbox" id={list}>
+          {shown.map((name, index) => (
+            <div
+              key={name}
+              id={`${list}-${index}`}
+              role="option"
+              aria-selected={index === active}
+              className={index === active ? "active" : undefined}
+              ref={(element) => {
+                if (index === active)
+                  element?.scrollIntoView({ block: "nearest" });
+              }}
+              onMouseDown={(event) => {
+                event.preventDefault();
+                pick(name);
+              }}
+              onMouseMove={() => index !== active && setActive(index)}
+            >
+              {name}
+              {name === current && (
+                <span className="muted"> · checked out</span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
