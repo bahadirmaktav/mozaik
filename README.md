@@ -110,8 +110,8 @@ Mozaik works offline: no accounts, telemetry, updater or remote assets. There ar
 exceptions, both only when you act: the IDE's SonarQube view sends read-only requests to the
 server you enter when you connect or refresh, and the Tasks board talks to the GitLab or JIRA
 server you entered when you connect, search, start, publish, import, move or finish a task (a
-GitLab task clones and pushes its branch). Nothing polls, and every token stays in your
-system's credential store.
+GitLab task clones and pushes its branch). Nothing polls, and every token stays in
+`credentials.json` in Mozaik's config folder, read only by Mozaik's native side.
 
 Mozaik only starts programs you ask for: your shell in a Terminal, and in the IDE the tools
 listed above. A PowerShell terminal also runs the prompt file you chose in Settings → Terminal

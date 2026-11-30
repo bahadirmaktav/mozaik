@@ -64,10 +64,10 @@ These invariants must remain true:
   analytics, CDN resources, or implicit network requests. The one exception is the IDE's
   SonarQube view (`docs/decisions/028-sonarqube.md`): Rust sends read-only GET requests to the
   SonarQube server the user entered, only when the user connects or refreshes, with a user
-  token kept in the system's credential store. No polling, no code sent, no scanner, nothing
+  token kept in Mozaik's `credentials.json` (`docs/decisions/037-tokens-in-app-config.md`). No polling, no code sent, no scanner, nothing
   written on the server; the renderer's CSP stays closed to the network. The other exception
   is the Tasks agent board (`docs/decisions/036-tasks-agent-board.md`): Rust's GitLab and JIRA
-  requests (tokens in their own credential records, same-origin redirects only) and remote
+  requests (tokens in `credentials.json`, same-origin redirects only) and remote
   tasks' `git clone`/`git push`, only on the user's connect, search, start, publish, retry,
   import or Done; nothing polls.
 - Shell execution exists only as user-driven interactive PTY sessions in the Terminal plugin,
@@ -365,7 +365,7 @@ These invariants must remain true:
   unstage, discard with literal pathspecs; whether a commit exists, a file's text at a commit
   and the files changed since one, for SonarQube; a commit's changed files and their text, for
   the Source Control graph). `src-tauri/src/sonar.rs`: the SonarQube
-  connection per project (`sonar.json`), the token in the credential store, read-only GETs
+  connection per project (`sonar.json`), the token in `secrets.rs`'s `credentials.json`, read-only GETs
   with same-origin redirects only, `sonar-project.properties` read (never a token), target,
   issues and Quality Gate. `src-tauri/src/lsp.rs`: window-owned language server processes with framed stdio.
   `src-tauri/src/analysis.rs`: clang-tidy detection and settings (`analysis.json`), runs on

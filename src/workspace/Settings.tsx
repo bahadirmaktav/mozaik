@@ -1656,7 +1656,7 @@ export function Settings({
       section: "Integrations",
       label: "GitLab and JIRA",
       description:
-        "Connections apply immediately. Tokens are stored separately in the operating system credential store.",
+        "Connections apply immediately. Tokens are stored separately in Mozaik's config folder (credentials.json).",
       keywords: "gitlab jira server data center token board remote repository",
       control: <TaskIntegrationSettings />,
       wide: true,

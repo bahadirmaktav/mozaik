@@ -1,8 +1,8 @@
 //! SonarQube (`docs/decisions/028-sonarqube.md`): the issues and Quality Gate of an analysis
 //! that CI made, read from the server the user entered, only when the user connects or
 //! refreshes. Every request is a GET; Mozaik changes nothing on the server, sends it no code
-//! and runs no scanner. The token stays in the system's credential store and only goes to the
-//! server it was entered for.
+//! and runs no scanner. The token stays in Mozaik's token file (`secrets.rs`) and only goes to
+//! the server it was entered for.
 
 use crate::files::atomic_write;
 use reqwest::{StatusCode, Url};
@@ -225,31 +225,14 @@ fn binding_of(app: &tauri::AppHandle, root: &Path) -> Result<Option<Binding>, St
     Ok(stored(&stored_path(app)?)?.remove(&crate::project::display(root)))
 }
 
-fn credential(url: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(SERVICE, url)
-        .map_err(|e| format!("The system's credential store is not available: {e}"))
-}
 fn stored_token(url: &str) -> Result<Option<String>, String> {
-    match credential(url)?.get_password() {
-        Ok(token) => Ok(Some(token)),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(e) => Err(format!(
-            "The token could not be read from the credential store: {e}"
-        )),
-    }
+    crate::secrets::get(SERVICE, url)
 }
 fn store_token(url: &str, token: &str) -> Result<(), String> {
-    credential(url)?
-        .set_password(token)
-        .map_err(|e| format!("The token could not be kept in the credential store: {e}"))
+    crate::secrets::set(SERVICE, url, token)
 }
 fn forget_token(url: &str) -> Result<(), String> {
-    match credential(url)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(format!(
-            "The token could not be removed from the credential store: {e}"
-        )),
-    }
+    crate::secrets::remove(SERVICE, url)
 }
 
 // ---- sonar-project.properties ----------------------------------------------------------------

@@ -1,5 +1,5 @@
 //! JIRA Server/Data Center task import and explicit workflow updates.
-//! The PAT remains in the OS credential store and is never serialized for the renderer.
+//! The PAT stays in Mozaik's token file (`secrets.rs`) and is never serialized for the renderer.
 use crate::{
     files::atomic_write,
     task_jira_markup::wiki_to_markdown,
@@ -106,9 +106,8 @@ fn issue_key(value: &str) -> Result<&str, String> {
     }
 }
 
-fn credential(origin: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(SERVICE, origin)
-        .map_err(|error| format!("The credential store is unavailable: {error}"))
+fn token(origin: &str) -> Result<String, String> {
+    crate::secrets::get(SERVICE, origin)?.ok_or_else(|| "Enter a JIRA token".into())
 }
 
 struct Api {
@@ -148,10 +147,7 @@ impl Api {
         })
     }
     fn new(config: &Config) -> Result<Self, String> {
-        let token = credential(&config.origin)?
-            .get_password()
-            .map_err(|error| format!("The JIRA token could not be read: {error}"))?;
-        Self::with_token(&config.origin, token)
+        Self::with_token(&config.origin, token(&config.origin)?)
     }
     async fn request(
         &self,
@@ -207,7 +203,7 @@ impl Api {
     }
 }
 
-/// The credential store may wait to be unlocked: read off the main thread.
+/// Reads files: off the main thread.
 #[tauri::command]
 pub async fn task_jira_settings(app: tauri::AppHandle) -> Result<JiraSettings, String> {
     crate::directory::blocking(move || {
@@ -215,11 +211,9 @@ pub async fn task_jira_settings(app: tauri::AppHandle) -> Result<JiraSettings, S
         Ok(JiraSettings {
             origin: config.as_ref().map(|config| config.origin.clone()),
             board_id: config.as_ref().map(|config| config.board_id),
-            has_token: config.as_ref().is_some_and(|config| {
-                credential(&config.origin)
-                    .and_then(|entry| entry.get_password().map_err(|e| e.to_string()))
-                    .is_ok()
-            }),
+            has_token: config
+                .as_ref()
+                .is_some_and(|config| token(&config.origin).is_ok()),
         })
     })
     .await
@@ -243,9 +237,7 @@ pub async fn task_jira_connect(
     api.get("/rest/api/2/myself", &[]).await?;
     api.get(&format!("/rest/agile/1.0/board/{board_id}"), &[])
         .await?;
-    credential(&origin)?
-        .set_password(&token)
-        .map_err(|error| format!("The JIRA token could not be saved: {error}"))?;
+    crate::secrets::set(SERVICE, &origin, &token)?;
     state.save(&Config {
         origin: origin.clone(),
         board_id,

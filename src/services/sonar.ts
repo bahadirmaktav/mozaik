@@ -19,7 +19,7 @@ export interface SonarProperties {
 }
 export interface SonarInfo {
   binding: SonarBinding | null;
-  /** A token for the server is in the system's credential store. */
+  /** A token for the server is in Mozaik's token file. */
   hasToken: boolean;
   /** The server's address is `http://`. */
   insecure: boolean;

@@ -443,9 +443,9 @@ lines and **Open in Editor** opens the line in its code tab. Mozaik runs no cove
 
 **SonarQube** (the sidebar's arcs icon) shows the issues of the analysis your CI made on a SonarQube
 server. Enter the server address, project key and a user token (My Account → Security on the server);
-the address and key come from `sonar-project.properties` when it has them. The token is kept in the
-system's credential store (Windows Credential Manager, the Secret Service on Linux), never in the
-project. Mozaik picks the analysis of the current branch's merge request, else the branch, else the
+the address and key come from `sonar-project.properties` when it has them. The token is kept in
+`credentials.json` in Mozaik's config folder (`%APPDATA%dev.mozaik.desktop` on Windows,
+`~/.config/dev.mozaik.desktop` on Linux), never in the project. Mozaik picks the analysis of the current branch's merge request, else the branch, else the
 main branch (**Main branch** forces it), and shows the Quality Gate and issues in the view, in
 **Problems** and in the code. While you edit, issues move with their lines; one whose lines you changed
 waits under **Changed, awaiting CI**, because only the next analysis can say it is fixed. After CI

@@ -119,14 +119,8 @@ pub fn storage(app: &tauri::AppHandle) -> Result<GitLab, String> {
     ))
 }
 
-fn credential(origin: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(SERVICE, origin)
-        .map_err(|error| format!("The credential store is unavailable: {error}"))
-}
 fn token(origin: &str) -> Result<String, String> {
-    credential(origin)?
-        .get_password()
-        .map_err(|error| format!("The GitLab token could not be read: {error}"))
+    crate::secrets::get(SERVICE, origin)?.ok_or_else(|| "Enter a GitLab token".into())
 }
 fn valid_origin(origin: &str) -> Result<String, String> {
     let mut url = Url::parse(origin.trim()).map_err(|_| "Enter a valid GitLab URL")?;
@@ -237,8 +231,7 @@ impl Api {
     }
 }
 
-/// Reading the credential store can wait (a locked Linux keyring asks to be unlocked): the
-/// settings commands that read it run off the main thread.
+/// The settings commands read files: they run off the main thread.
 #[tauri::command]
 pub async fn task_gitlab_settings(app: tauri::AppHandle) -> Result<GitLabSettings, String> {
     crate::directory::blocking(move || {
@@ -326,9 +319,7 @@ pub async fn task_gitlab_connect(
         client: Api::new_client(&origin)?,
     };
     temporary.get("user", &[]).await?;
-    credential(&origin)?
-        .set_password(&token_value)
-        .map_err(|error| format!("The GitLab token could not be saved: {error}"))?;
+    crate::secrets::set(SERVICE, &origin, &token_value)?;
     state.save(&config)?;
     Ok(GitLabSettings {
         origin: Some(origin),

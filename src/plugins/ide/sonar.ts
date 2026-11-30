@@ -173,7 +173,7 @@ export async function disconnect(id: string) {
   if (!root || !state.info?.binding) return;
   const answer = await host().ask(
     "Disconnect from SonarQube",
-    `Disconnect this project from ${state.info.binding.url}? The token is removed from the credential store when no other project uses this server.`,
+    `Disconnect this project from ${state.info.binding.url}? The token is removed from Mozaik's token file when no other project uses this server.`,
     ["Disconnect", "Cancel"],
   );
   if (answer !== "Disconnect") return;

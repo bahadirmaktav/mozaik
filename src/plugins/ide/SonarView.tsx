@@ -111,8 +111,8 @@ function ConnectForm({ project }: { project: Project }) {
         />
       </label>
       <p className="sonar-note">
-        A user token from SonarQube's My Account → Security. It is kept in the
-        system's credential store, never in the project.
+        A user token from SonarQube's My Account → Security. It is kept in
+        Mozaik's config folder, never in the project.
       </p>
       {props?.hasToken && <TokenInFile />}
       {state.error && (

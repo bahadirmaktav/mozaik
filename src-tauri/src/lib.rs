@@ -21,6 +21,7 @@ mod recovery;
 mod rename;
 mod requests;
 mod search;
+mod secrets;
 mod shortcuts;
 mod sonar;
 mod task_agent_processes;
@@ -176,6 +177,7 @@ pub fn run() {
             for dir in [app.path().app_config_dir()?, app.path().app_data_dir()?] {
                 rename::adopt_previous(&dir)?;
             }
+            secrets::init(&app.path().app_config_dir()?);
             let storage = recovery::Storage::new(app.path().app_data_dir()?.join("recovery"))
                 .map_err(std::io::Error::other)?;
             app.manage(storage);

@@ -29,9 +29,8 @@ Two ways to analyze locally were checked and are closed:
   request is made. The renderer cannot reach the network (CSP and capabilities are unchanged);
   every request goes through Rust. This is the one exception to "no implicit network
   requests": the requests are explicit, to the user's own server.
-- **Token.** A SonarQube user token, kept in the system's credential store (`keyring`: the
-  Windows Credential Manager, the Secret Service on Linux through zbus); without one the
-  connection fails, there is no plaintext fallback. The renderer sends it once and gets back
+- **Token.** A SonarQube user token, kept in Mozaik's `credentials.json` in the app config
+  folder (decision [037](037-tokens-in-app-config.md) replaced the system's credential store). The renderer sends it once and gets back
   only whether one is kept. It is sent as a Bearer header and never logged. A redirect is
   followed only on the same scheme, host and port, so the token never reaches another
   server; another address is reported for the user to enter. TLS uses the system's TLS and

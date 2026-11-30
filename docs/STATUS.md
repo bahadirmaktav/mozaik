@@ -1855,6 +1855,16 @@ Merged into `main` for v0.20.0.
     `docs/VALIDATION.md`: the earlier items, the Tasks agent board and the new Memory and
     responsiveness section.
 
+## Tokens in the app config folder ([037](decisions/037-tokens-in-app-config.md), 2026-11-30)
+
+- SonarQube, GitLab and JIRA tokens moved from the system's credential store to
+  `credentials.json` in the app config folder (`src-tauri/src/secrets.rs`); `keyring` removed.
+  Reason: Windows with `DisableDomainCreds = 1` refused the credential ("No such logon
+  session") and GitLab could not be connected. Tokens kept by earlier versions are entered again.
+- Checks: Rust tests for keeping/removing tokens and a damaged file left unchanged (the `0600`
+  test runs on Unix only), Clippy with `-D warnings`, `cargo fmt`. Not run natively: connecting
+  GitLab, JIRA and SonarQube on Windows or Linux.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

@@ -42,14 +42,8 @@ reqwest = { version = "0.13", default-features = false, features = ["native-tls"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-[target.'cfg(target_os = "linux")'.dependencies]
-# The SonarQube token in the Secret Service, through zbus (no C library).
-keyring = { version = "3", features = ["async-secret-service", "tokio", "crypto-rust"] }
-
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_UI_Shell"] }
-# The SonarQube token in the Windows Credential Manager.
-keyring = { version = "3", features = ["windows-native"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

@@ -140,7 +140,8 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
 
 - Workspace Settings → Tasks → Integrations holds the GitLab origin (GitLab.com or self-managed),
   the default SSH/HTTPS clone protocol and a group (an ID or a path) (`tasks-gitlab.json` in app config). The personal
-  access token is in the OS credential store (`mozaik.tasks.gitlab`), read only by Rust, sent
+  access token is in `credentials.json` (`mozaik.tasks.gitlab`, decision
+  [037](037-tokens-in-app-config.md)), read only by Rust, sent
   as `PRIVATE-TOKEN` to that origin only (redirects to another origin are refused) and never
   written into a clone URL, log, environment or renderer state. Clone and push use the
   system's Git credential helper or SSH agent.

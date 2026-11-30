@@ -466,8 +466,8 @@ inside a Git repository, plus one folder without Git. Note the clangd version.
   build succeeded in WSL (Ubuntu 24.04), but the packages have not been installed or run on a
   Linux desktop, and that build is not a substitute for Wayland smoke. First steps there: start
   the AppImage and install the `.deb`; open each module; middle-click a tab while text is
-  selected in another editor and see that nothing is pasted (WebKitGTK); with a Secret Service
-  running, connect SonarQube and find the token in the keyring.
+  selected in another editor and see that nothing is pasted (WebKitGTK); connect SonarQube and
+  find the token in `~/.config/dev.mozaik.desktop/credentials.json` with mode `0600`.
 - Excalidraw: the library is not persisted between sessions and its "Browse libraries" web
   page is not opened. Web embeds and web links on elements are disabled offline. Excalidraw's
   internal HTML5 drags (library item onto the canvas) may be blocked on Windows by the native
@@ -554,8 +554,8 @@ inside a Git repository, plus one folder without Git. Note the clangd version.
    `sonar-project.properties` filling in the address and key: a wrong token, a project the token
    cannot see and a wrong address each say so; an `https://` server whose certificate comes from
    a company CA the system trusts connects, one with an untrusted certificate is refused. Check the
-   token in Windows' Credential Manager (and the Secret Service on Linux), and that Disconnect
-   removes it when no other project uses the server.
+   token in `credentials.json` in the app config folder, and that Disconnect removes it when
+   no other project uses the server.
 2. On a branch with a merge request that CI analyzed: the view shows that merge request, its
    commit and Quality Gate; on a branch without one, the branch or the main branch. Compare the
    issues with the server's web page for the same merge request.
@@ -811,8 +811,7 @@ Run on Windows and on Linux Wayland:
    stay. After restarting Mozaik the details show the same.
 3. Answer an OpenCode approval, and Stop an agent: the window stays responsive while Mozaik
    waits for the server or the process.
-4. On GNOME Wayland with a locked keyring, open Settings → Tasks: the window stays live while
-   the unlock dialog is shown. Settings → IDE lists rust-analyzer found through rustup without
+4. Settings → IDE lists rust-analyzer found through rustup without
    freezing the window.
 5. A GitLab task still clones and pushes over SSH and over HTTPS (Git runs with
    `GIT_ALLOW_PROTOCOL=https:http:ssh`).
