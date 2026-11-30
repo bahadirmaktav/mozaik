@@ -787,7 +787,8 @@ Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent s
    the API fail after a push: Publish Failed, Retry opens or links the merge request once.
 6. Done with an unmerged merge request asks first; an unpushed or dirty clone is kept.
 7. JIRA Server/Data Center board: switch to JIRA; the board's columns and your issues (open
-   and resolved in the last 14 days) appear in JIRA's order. Drag a card to each column (a
+   and resolved in the last 14 days) appear in JIRA's order; the label picker lists their JIRA
+   labels and filters them, and the local board keeps its own label. Drag a card to each column (a
    transition with a required screen shows JIRA's reason and the card stays); change title,
    description (wiki markup survives unchanged in JIRA), priority and labels and check them in
    JIRA; change the issue in JIRA, then edit it in Mozaik without refreshing: refused and

@@ -1,5 +1,6 @@
 import {
   statuses,
+  type Mode,
   type Selection,
   type Status,
   type Task,
@@ -23,6 +24,11 @@ export const isCollapsed = (
 /** Local tasks; the JIRA board's issues are the others. */
 export const localTasks = (document: TasksDocument) =>
   document.tasks.filter((t) => !t.jira);
+/** The tasks of one board: local ones, or the JIRA board's issues. */
+export const boardTasks = (document: TasksDocument, board: Mode) =>
+  document.tasks.filter((t) => !!t.jira === (board === "jira"));
+const shownBoard = (document: TasksDocument): Mode =>
+  document.preferences.mode === "jira" ? "jira" : "local";
 
 // Theme colors (`workspace/themes.ts`), so labels read on light and dark themes.
 const LABEL_COLORS = [
@@ -39,17 +45,25 @@ export function labelColor(name: string) {
   for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) | 0;
   return LABEL_COLORS[Math.abs(hash) % LABEL_COLORS.length];
 }
-/** Every label some local task has, sorted by name. */
-export function allLabels(document: TasksDocument) {
-  return [...new Set(localTasks(document).flatMap((t) => t.labels))].sort(
-    (a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }),
-  );
+/** Every label some task of the board (the one shown by default) has, sorted by name. */
+export function allLabels(
+  document: TasksDocument,
+  board: Mode = shownBoard(document),
+) {
+  return [
+    ...new Set(boardTasks(document, board).flatMap((t) => t.labels)),
+  ].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
 }
-/** The stored selection, or All when no task has its label any more. */
+/** The shown board's stored selection (each board keeps its own), or All when no task of
+ * that board has its label any more. */
 export function selection(document: TasksDocument): Selection {
-  const selected = document.preferences.selection;
+  const board = shownBoard(document);
+  const selected =
+    (board === "jira"
+      ? document.preferences.jiraSelection
+      : document.preferences.selection) ?? ({ kind: "all" } as Selection);
   return selected.kind === "label" &&
-    !localTasks(document).some((t) => t.labels.includes(selected.name))
+    !boardTasks(document, board).some((t) => t.labels.includes(selected.name))
     ? { kind: "all" }
     : selected;
 }
@@ -81,7 +95,7 @@ export function groups(document: TasksDocument, selected: Selection) {
 }
 export { anchors, step } from "../shared/order";
 
-/** A JIRA board column with its issues in JIRA's order. `index` is the board's; the last
+/** A JIRA board column with its issues of the selection in JIRA's order. `index` is the board's; the last
  * column, `null`, holds issues whose status no column has (and those off the board). */
 export interface BoardColumn {
   index: number | null;
@@ -89,8 +103,13 @@ export interface BoardColumn {
   category: Status;
   tasks: Task[];
 }
-export function jiraColumns(document: TasksDocument): BoardColumn[] {
-  const issues = document.tasks.filter((t) => t.jira).sort(byOrder);
+export function jiraColumns(
+  document: TasksDocument,
+  selected: Selection = { kind: "all" },
+): BoardColumn[] {
+  const issues = boardTasks(document, "jira")
+    .filter((t) => shows(selected, t))
+    .sort(byOrder);
   const columns = document.jiraBoard?.columns ?? [];
   const placed = new Set<string>();
   const board: BoardColumn[] = columns.map((column, index) => {

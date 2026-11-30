@@ -229,7 +229,11 @@ async function installFakeBackend(page: Page, seed: boolean | "jira" = false) {
         );
       });
     b.select = (selection: Record<string, string>) =>
-      save("select", () => (doc.preferences.selection = selection));
+      save("select", () => {
+        if (doc.preferences.mode === "jira")
+          doc.preferences.jiraSelection = selection;
+        else doc.preferences.selection = selection;
+      });
     b.setMode = (mode: string) =>
       save("setMode", () => (doc.preferences.mode = mode));
   }, seed);
@@ -997,7 +1001,9 @@ test("the JIRA board mirrors JIRA's columns and saves every change in JIRA", asy
     .poll(() => page.evaluate(() => (window as any).__tasks.jira))
     .toEqual([["refresh"]]);
   await expect(page.locator(".tasks-section")).toHaveCount(4);
-  await expect(page.locator(".tasks-picker")).toHaveCount(0);
+  await expect(page.locator(".tasks-picker")).toHaveAccessibleName(
+    "Label: All Tasks",
+  );
   await expect(page.getByRole("button", { name: /^Add task to/ })).toHaveCount(
     0,
   );
@@ -1075,6 +1081,29 @@ test("the JIRA board mirrors JIRA's columns and saves every change in JIRA", asy
   ).toHaveLength(0);
   await page.keyboard.press("Escape");
   await expect(details).toHaveCount(0);
+
+  // The JIRA board filters by its issues' labels and keeps its own selection.
+  const picker = page.locator(".tasks-picker");
+  await picker.click();
+  await expect(page.getByRole("menuitemcheckbox")).toHaveText([
+    /All Tasks$/,
+    "No Label",
+    "backend",
+    "ui",
+  ]);
+  await page.getByRole("menuitemcheckbox", { name: "No Label" }).click();
+  await expect(picker).toHaveAccessibleName("Label: No Label");
+  await expect(titles(page, "In Review")).toHaveCount(0);
+  await picker.click();
+  await page.getByRole("menuitemcheckbox", { name: "ui" }).click();
+  await expect(titles(page, "In Review")).toHaveText(["Renamed in Mozaik"]);
+  const prefs = (await fake(page)).preferences;
+  expect(prefs.jiraSelection).toEqual({ kind: "label", name: "ui" });
+  expect(prefs.selection).toEqual({ kind: "all" });
+  await board.getByRole("button", { name: "Local" }).click();
+  await expect(picker).toHaveAccessibleName("Label: All Tasks");
+  await board.getByRole("button", { name: "JIRA" }).click();
+  await expect(picker).toHaveAccessibleName("Label: ui");
 });
 
 test("dragging a JIRA issue to another column moves it in JIRA", async ({

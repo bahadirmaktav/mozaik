@@ -39,6 +39,11 @@ the user places a card, and the agent state on it (Running, Review, …) says th
     meanwhile appear on the next refresh. An issue the refresh no longer returns goes, unless
     it has agent work: that one stays, off the board, until the user deletes Mozaik's copy.
     An issue on the board cannot be deleted in Mozaik.
+- **Labels filter** the JIRA board as they do the local one (all, no label, one label),
+  from JIRA's labels on the user's issues. Each board keeps its own selection
+  (`preferences.selection` and `preferences.jiraSelection`); a label no issue has any more
+  shows all. Columns stay when the filter empties them. (Added 2026-11-30 at the user's
+  request.)
 - **Agent work never moves a card**, on either board: Start no longer moves the task to In
   Progress or applies a JIRA transition, and a turn's end changes no column. Moving agent
   work to Done (a local Done, or a JIRA column whose category is Done) still runs the agent's
@@ -49,7 +54,8 @@ the user places a card, and the agent state on it (Running, Review, …) says th
 ## Data
 
 `tasks.json` stays schema 2; the new fields have defaults, so the file the labels change wrote
-reads as before. `preferences.mode` is `local` or `jira`. A JIRA issue's task keeps its Mozaik
+reads as before. `preferences.mode` is `local` or `jira`; `preferences.jiraSelection` is the
+JIRA board's label selection. A JIRA issue's task keeps its Mozaik
 id (agent sessions are keyed by it) and has `jira.statusId`, `statusName`, `priorityId`,
 `priorityName`, `descriptionWiki`, `updated` and `onBoard`; its `status` is the status
 category and its `descriptionMarkdown` the converted preview. `jiraBoard` holds the columns,

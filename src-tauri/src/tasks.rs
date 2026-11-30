@@ -135,9 +135,12 @@ pub enum Selection {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Preferences {
-    /// The local board's selection; the JIRA board shows all its issues.
+    /// The local board's selection.
     #[serde(default)]
     pub selection: Selection,
+    /// The JIRA board's selection, of its issues' labels.
+    #[serde(default)]
+    pub jira_selection: Selection,
     #[serde(default)]
     pub mode: Mode,
 }
@@ -271,6 +274,7 @@ impl Document {
             tasks: Vec::new(),
             preferences: Preferences {
                 selection: Selection::All,
+                jira_selection: Selection::All,
                 mode: Mode::Local,
             },
             jira_board: None,
@@ -287,17 +291,22 @@ impl Document {
             task.labels = fit_labels(std::mem::take(&mut task.labels));
         }
         if let Selection::Label(name) = &self.preferences.selection
-            && !self.has_label(name)
+            && !self.has_label(name, Mode::Local)
         {
             self.preferences.selection = Selection::All;
         }
+        if let Selection::Label(name) = &self.preferences.jira_selection
+            && !self.has_label(name, Mode::Jira)
+        {
+            self.preferences.jira_selection = Selection::All;
+        }
         Ok(self)
     }
-    /// Labels select local tasks only; the JIRA board shows all its issues.
-    fn has_label(&self, name: &str) -> bool {
-        self.tasks
-            .iter()
-            .any(|t| t.jira.is_none() && t.labels.iter().any(|l| l == name))
+    /// Whether a task of `board` has the label: each board selects its own tasks.
+    fn has_label(&self, name: &str, board: Mode) -> bool {
+        self.tasks.iter().any(|t| {
+            t.jira.is_some() == (board == Mode::Jira) && t.labels.iter().any(|l| l == name)
+        })
     }
     fn task(&mut self, id: &str) -> Result<&mut Task, String> {
         self.tasks
@@ -542,13 +551,18 @@ impl Document {
             .retain(|t| t.jira.is_some() || t.status != Status::Done || !ids.contains(&t.id));
         before - self.tasks.len()
     }
+    /// Selects the labels of the board shown.
     pub fn select(&mut self, selection: Selection) -> Result<(), String> {
+        let board = self.preferences.mode;
         if let Selection::Label(name) = &selection
-            && !self.has_label(name)
+            && !self.has_label(name, board)
         {
             return Err("No task has that label any more".into());
         }
-        self.preferences.selection = selection;
+        match board {
+            Mode::Local => self.preferences.selection = selection,
+            Mode::Jira => self.preferences.jira_selection = selection,
+        }
         Ok(())
     }
 
@@ -1322,7 +1336,8 @@ mod tests {
         );
         let t = one.clone();
         assert!(tasks.update(move |d| d.delete_task(&t)).is_err());
-        // Clear Done, labels and an agent's Done concern local tasks only.
+        // Clear Done and an agent's Done concern local tasks only; each board selects its
+        // own labels and keeps its own selection.
         let ids = vec![one.clone()];
         let (_, cleared) = tasks.update(move |d| Ok(d.clear_done(&ids))).unwrap();
         assert_eq!(cleared, 0);
@@ -1331,6 +1346,19 @@ mod tests {
                 .update(|d| d.select(Selection::Label("jira".into())))
                 .is_err()
         );
+        let (document, _) = tasks
+            .update(|d| {
+                d.set_mode(Mode::Jira);
+                d.select(Selection::Label("jira".into()))?;
+                d.set_mode(Mode::Local);
+                d.select(Selection::Unlabeled)
+            })
+            .unwrap();
+        assert_eq!(
+            document.preferences.jira_selection,
+            Selection::Label("jira".into())
+        );
+        assert_eq!(document.preferences.selection, Selection::Unlabeled);
         let t = two.clone();
         let (document, _) = tasks.update(move |d| d.complete_agent_work(&t)).unwrap();
         assert_eq!(task(&document, &two).status, Status::Todo);

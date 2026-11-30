@@ -16,7 +16,7 @@ are JIRA's on JIRA tasks (2026-11-30).
   by every import, as its title, description and priority are. Invalid JIRA labels are left
   out rather than refused. A local task's labels are the user's. (Since decision
   [039](039-tasks-jira-board.md) JIRA issues are on a board of their own, where their labels
-  are edited and saved in JIRA; the label selection below is the local board's.)
+  are edited and saved in JIRA and filter that board with a selection of its own.)
 - The panel shows **All Tasks**, **No Label** (the tasks without one, what the Inbox was) or
   **one label**; the selection is kept in `tasks.json` (`preferences.selection`), and a label
   no task has any more shows All Tasks. A task added while a label is shown gets that label.

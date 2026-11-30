@@ -1951,7 +1951,8 @@ Merged into `main` for v0.20.0.
   another column, or its Status, applies JIRA's transition; title, description (edited as
   wiki markup, previewed as Markdown), priority (JIRA's list) and labels are saved in JIRA,
   refused when JIRA's copy changed since Mozaik read it. The board is read on Refresh and when
-  it is shown; nothing polls.
+  it is shown; nothing polls. The JIRA board filters by its issues' labels (all, no label, one
+  label), with its own kept selection.
 - Agent work moves no card on either board; Start's JIRA transition and Done's comment and
   worklog are gone. Done with agent work still runs the completion checks, then (JIRA) the
   transition. The import and its status and priority rules (the three sections above) are

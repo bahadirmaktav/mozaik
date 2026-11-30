@@ -122,7 +122,11 @@ interface Section {
   column: number | null;
   local: boolean;
 }
-function sectionsOf(doc: TasksDocument, grouped: Record<Status, Task[]>) {
+function sectionsOf(
+  doc: TasksDocument,
+  grouped: Record<Status, Task[]>,
+  selected: Selection,
+) {
   if (doc.preferences.mode !== "jira")
     return statuses.map((status): Section => ({
       key: status,
@@ -132,7 +136,7 @@ function sectionsOf(doc: TasksDocument, grouped: Record<Status, Task[]>) {
       column: null,
       local: true,
     }));
-  return jiraColumns(doc).map((column): Section => ({
+  return jiraColumns(doc, selected).map((column): Section => ({
     key: `jira:${column.index ?? "other"}`,
     name: column.name,
     status: column.category,
@@ -430,7 +434,10 @@ function ListScreen({
   const listKey = JSON.stringify(list);
   const grouped = useMemo(() => groups(doc, list), [doc, listKey]);
   const mode: Mode = doc.preferences.mode === "jira" ? "jira" : "local";
-  const sections = useMemo(() => sectionsOf(doc, grouped), [doc, grouped]);
+  const sections = useMemo(
+    () => sectionsOf(doc, grouped, list),
+    [doc, grouped, listKey],
+  );
   const sectionOf = (key: string) => sections.find((s) => s.key === key);
   const { jira } = useIntegrations();
   const jiraOn = jiraConnected(jira);
@@ -727,7 +734,7 @@ function ListScreen({
             </button>
           ))}
         </div>
-        {mode === "local" && (
+        {(mode === "local" || sections.length > 0) && (
           <button
             className="tasks-picker"
             aria-haspopup="menu"
@@ -2205,11 +2212,7 @@ function LabelsField({ doc, task }: { doc: TasksDocument; task: Task }) {
     void (task.jira
       ? tasks.jiraEdit(task.id, { labels })
       : tasks.update(task.id, { labels }));
-  const known = task.jira
-    ? [
-        ...new Set(doc.tasks.filter((t) => t.jira).flatMap((t) => t.labels)),
-      ].sort()
-    : allLabels(doc);
+  const known = allLabels(doc, task.jira ? "jira" : "local");
   function add() {
     const name = text.trim();
     setText("");

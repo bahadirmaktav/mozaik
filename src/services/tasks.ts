@@ -66,7 +66,8 @@ export interface TasksDocument {
   schemaVersion: number;
   revision: number;
   tasks: Task[];
-  preferences: { selection: Selection; mode: Mode };
+  /** `selection` is the local board's, `jiraSelection` the JIRA board's. */
+  preferences: { selection: Selection; jiraSelection?: Selection; mode: Mode };
   jiraBoard?: JiraBoard;
 }
 export type TaskPatch = Partial<
@@ -92,6 +93,7 @@ export const tasksBackend = {
   /** Deletes those of `ids` still Done; the rest stay. */
   clearDone: (ids: string[]) =>
     native<TasksDocument>("tasks_clear_done", { ids }),
+  /** Selects the labels of the board shown. */
   select: (selection: Selection) =>
     native<TasksDocument>("tasks_select", { selection }),
   setMode: (mode: Mode) => native<TasksDocument>("tasks_set_mode", { mode }),

@@ -142,8 +142,27 @@ describe("the JIRA board", () => {
       [1, "Review", ["C"]],
       [null, "Other", ["D", "E"]],
     ]);
-    // Labels and groups belong to the local board.
+    // Labels and groups belong to each board.
     expect(allLabels(doc)).toEqual(["Work"]);
+    const labelled: TasksDocument = {
+      ...doc,
+      tasks: doc.tasks.map((t) =>
+        t.id === "A" || t.id === "D" ? { ...t, labels: ["ui"] } : t,
+      ),
+      preferences: {
+        selection: work,
+        jiraSelection: { kind: "label", name: "ui" },
+        mode: "jira",
+      },
+    };
+    expect(allLabels(labelled)).toEqual(["ui"]);
+    expect(selection(labelled)).toEqual({ kind: "label", name: "ui" });
+    expect(
+      jiraColumns(labelled, selection(labelled)).map((c) => ids(c.tasks)),
+    ).toEqual([["A"], [], ["D"]]);
+    expect(
+      jiraColumns(labelled, { kind: "unlabeled" }).map((c) => ids(c.tasks)),
+    ).toEqual([["B"], ["C"], ["E"]]);
     expect(ids(groups(doc, { kind: "all" }).todo)).toEqual(["local"]);
     expect(priorityTone("Blocker")).toBe("high");
     expect(priorityTone("Trivial")).toBe("low");
