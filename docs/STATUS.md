@@ -1996,8 +1996,7 @@ Merged into `main` for v0.20.0.
 
 - A task's **Labels** sit in the Status and Priority row, taking the rest of it and wrapping
   under them in a narrow panel; chips and Add label sit in one box as tall as the selects,
-  which grows when they wrap. The name no longer
-  overlaps the chips. A JIRA card's status,
+  which grows when they wrap. The name no longer overlaps the chips. A JIRA card's status,
   priority and labels stay editable there (a read-only version was tried and dropped).
 - Checks: the Tasks E2E scenarios (13), Vitest (210), `tsc`, the build and Prettier passed;
   the details were looked at in Playwright's Chromium. Not run on a native WebView.
