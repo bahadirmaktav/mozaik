@@ -4,7 +4,7 @@ use crate::{
     files::atomic_write,
     task_agents::Sessions,
     task_jira_markup::wiki_to_markdown,
-    tasks::{Document, ImportedIssue, JiraIssue, Status, Tasks},
+    tasks::{Document, ImportedIssue, JiraIssue, Priority, Status, Tasks},
 };
 use reqwest::{StatusCode, Url};
 use serde::{Deserialize, Serialize};
@@ -269,7 +269,23 @@ fn parse_issue(origin: &str, value: &Value) -> Option<ImportedIssue> {
         summary,
         description,
         status: status_category(fields),
+        priority: priority(fields),
     })
+}
+
+/// JIRA's priority by name, its default scheme and the older one; any other is Medium.
+fn priority(fields: &Value) -> Priority {
+    let name = fields
+        .pointer("/priority/name")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_lowercase();
+    match name.as_str() {
+        "highest" | "high" | "blocker" | "critical" => Priority::High,
+        "low" | "lowest" | "minor" | "trivial" => Priority::Low,
+        _ => Priority::Medium,
+    }
 }
 
 /// JIRA's status category as a Mozaik column.
@@ -284,7 +300,7 @@ fn status_category(fields: &Value) -> Status {
     }
 }
 
-const FIELDS: &str = "summary,description,status";
+const FIELDS: &str = "summary,description,status,priority";
 /// Known issues read one by one per import at most; the rest wait for the next one.
 const MAX_CHECKED: usize = 100;
 
@@ -476,6 +492,19 @@ mod tests {
         assert_eq!(issue.summary, "Fix it");
         assert_eq!(issue.description, "## Why\n**now**");
         assert_eq!(issue.status, Status::InProgress);
+        assert_eq!(issue.priority, Priority::Medium, "no priority field");
+        for (name, expected) in [
+            ("Highest", Priority::High),
+            ("Critical", Priority::High),
+            ("Major", Priority::Medium),
+            ("Medium", Priority::Medium),
+            ("Lowest", Priority::Low),
+            ("Trivial", Priority::Low),
+            ("P2 - Team", Priority::Medium),
+        ] {
+            let fields = json!({"priority":{"name":name}});
+            assert_eq!(priority(&fields), expected, "{name}");
+        }
         let bare = parse_issue(
             "https://j",
             &json!({"key":"A-1","fields":{"summary":"x","description":null}}),

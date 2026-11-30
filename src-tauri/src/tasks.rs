@@ -52,13 +52,14 @@ pub struct JiraIssue {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<Status>,
 }
-/// One issue read by an import: its title and description belong to JIRA; its status moves
-/// the task when it changed in JIRA.
+/// One issue read by an import: its title, description and priority belong to JIRA; its
+/// status moves the task when it changed in JIRA.
 pub(crate) struct ImportedIssue {
     pub jira: JiraIssue,
     pub summary: String,
     pub description: String,
     pub status: Status,
+    pub priority: Priority,
 }
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -267,10 +268,10 @@ impl Document {
         Ok(id)
     }
 
-    /// A JIRA task's title and description are JIRA's and refreshed here. A new issue takes
+    /// A JIRA task's title, description and priority are JIRA's and refreshed here. A new issue takes
     /// JIRA's status; a known one moves to the end of JIRA's column only when JIRA's status
     /// changed since Mozaik last saw it (or was never recorded), and never while `busy` (agent
-    /// work, whose Done goes through its own checks) holds it. Order, list and priority stay.
+    /// work, whose Done goes through its own checks) holds it. Order and list stay.
     pub(crate) fn import_jira(
         &mut self,
         issues: Vec<ImportedIssue>,
@@ -301,6 +302,7 @@ impl Document {
                 && !moves
                 && task.title == title
                 && task.description_markdown == description
+                && task.priority == issue.priority
                 && task.jira.as_ref() == Some(&jira)
             {
                 continue;
@@ -311,6 +313,7 @@ impl Document {
             }
             task.title = title;
             task.description_markdown = description;
+            task.priority = issue.priority;
             task.jira = Some(jira);
             task.updated_at = now();
         }
@@ -342,10 +345,12 @@ impl Document {
         if let Some(list) = &patch.list_id {
             self.list(list)?;
         }
-        if (patch.title.is_some() || patch.description_markdown.is_some())
+        if (patch.title.is_some()
+            || patch.description_markdown.is_some()
+            || patch.priority.is_some())
             && self.task(id)?.jira.is_some()
         {
-            return Err("A JIRA task's title and description come from JIRA".into());
+            return Err("A JIRA task's title, description and priority come from JIRA".into());
         }
         let title = patch.title.as_deref().map(check_title).transpose()?;
         if let Some(text) = &patch.description_markdown
@@ -957,6 +962,7 @@ mod tests {
             summary: summary.into(),
             description: description.into(),
             status,
+            priority: Priority::Medium,
         }
     }
     fn import(tasks: &Tasks, issues: Vec<ImportedIssue>) -> Document {
@@ -1003,7 +1009,6 @@ mod tests {
                     &f,
                     TaskPatch {
                         status: Some(Status::Todo),
-                        priority: Some(Priority::High),
                         list_id: Some(w),
                         ..Default::default()
                     },
@@ -1019,6 +1024,10 @@ mod tests {
                 description_markdown: Some("Mine".into()),
                 ..Default::default()
             },
+            TaskPatch {
+                priority: Some(Priority::Low),
+                ..Default::default()
+            },
         ] {
             let f = first.clone();
             let error = tasks.update(move |d| d.update_task(&f, patch)).unwrap_err();
@@ -1027,7 +1036,10 @@ mod tests {
 
         let document = import(
             &tasks,
-            vec![issue("MOZ-1", "Renamed", "New body", Status::InProgress)],
+            vec![ImportedIssue {
+                priority: Priority::High,
+                ..issue("MOZ-1", "Renamed", "New body", Status::InProgress)
+            }],
         );
         assert_eq!(document.tasks.len(), 2, "matched by key");
         let task = task(&document, &first);
@@ -1038,7 +1050,7 @@ mod tests {
             Status::Todo,
             "a column changed only in Mozaik stays"
         );
-        assert_eq!(task.priority, Priority::High);
+        assert_eq!(task.priority, Priority::High, "the priority is JIRA's");
         assert_eq!(task.list_id, work);
     }
 

@@ -173,13 +173,13 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
 
 - Origin and board id in settings, token in its own credential record (`mozaik.tasks.jira`,
   Bearer, same-origin redirects only). Import reads the board's unresolved issues assigned to the user
-  (`/rest/agile/1.0/board/{id}/issue`, paged, fields `summary,description,status`) into the
+  (`/rest/agile/1.0/board/{id}/issue`, paged, fields `summary,description,status,priority`) into the
   Inbox; a re-import updates the same task by issue key. Known issues that search no longer
   returns (resolved, unassigned or off the board) are read one by one
   (`/rest/api/2/issue/{key}`, at most 100 per import), except those Done in both JIRA and
   Mozaik; one that cannot be read leaves its task as it is.
 - A task is either **JIRA** (imported) or **Local** (created in Mozaik), and cards and the
-  detail panel say which. A JIRA task's title and description are JIRA's: read-only in Mozaik
+  detail panel say which. A JIRA task's title, description and priority are JIRA's: read-only in Mozaik
   (Rust refuses a change too) and refreshed by every import. The description's wiki markup is
   converted to Markdown (`task_jira_markup.rs`: headings, emphasis, monospace, code and
   noformat blocks, quotes and panels, lists, links, tables; images become their file name,
@@ -192,9 +192,11 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   task with agent work keeps its column (its Done goes through the agent's checks and cleanup)
   and the change waits for a later import. An import's move never offers a transition back.
   (Until 2026-11-30 only the first import placed a task; tasks imported before then have no
-  recorded category and follow JIRA once.) Order, list and priority stay Mozaik's (JIRA's
-  priority is not mapped; a new task is Medium) for both kinds of task. No other JIRA fields
-  (project, type, priority, labels) are kept.
+  recorded category and follow JIRA once.) Order and list stay Mozaik's for both kinds of task.
+- JIRA's priority is mapped by name: Highest, High, Blocker and Critical → High; Low, Lowest,
+  Minor and Trivial → Low; any other name (Medium, Major, a custom scheme) or none → Medium.
+  (Until 2026-11-30 the priority was Mozaik's and JIRA's was not read.) A local task's
+  priority stays the user's. No other JIRA fields (project, type, labels) are kept.
 - Start may apply a chosen In Progress transition after the agent started; Cancel does
   neither. A remote JIRA task's merge request description links the issue. On Done Mozaik
   offers the Done transition with an editable agent-summary comment and an optional worklog.

@@ -788,7 +788,8 @@ Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent s
 6. Done with an unmerged merge request asks first; an unpushed or dirty clone is kept.
 7. JIRA Server/Data Center: import the board's assigned issues twice (no duplicates; a
    description with wiki markup reads as Markdown; an issue in progress starts In Progress; a
-   moved card, its list and priority survive the second import; an issue moved to In Progress
+   moved card and its list survive the second import; a card shows JIRA's priority and
+   follows its change; an issue moved to In Progress
    or Done in JIRA moves its card on the next import, one with agent work does not), apply
    In Progress on Start, Done with an edited comment and a worklog; the merge request links
    the issue.

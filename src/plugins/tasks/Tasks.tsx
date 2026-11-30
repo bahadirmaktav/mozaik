@@ -946,10 +946,15 @@ function TaskDetail({
     value: string,
     options: [string, string][],
     change: (value: string) => void,
+    owned = false,
   ) => (
-    <label>
+    <label title={owned ? jiraOwned : undefined}>
       <span>{label}</span>
-      <select value={value} onChange={(event) => change(event.target.value)}>
+      <select
+        value={value}
+        disabled={owned}
+        onChange={(event) => change(event.target.value)}
+      >
         {options.map(([id, name]) => (
           <option key={id} value={id}>
             {name}
@@ -1087,6 +1092,8 @@ function TaskDetail({
                     void tasks.update(task.id, {
                       priority: priority as Task["priority"],
                     }),
+                  // JIRA owns a JIRA task's priority; an import refreshes it.
+                  fromJira,
                 )}
               </div>
               {fromJira ? (

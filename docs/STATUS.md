@@ -1907,6 +1907,15 @@ Merged into `main` for v0.20.0.
   format check and the Tasks Playwright scenarios (12). Not run natively: an import against a
   real JIRA.
 
+## JIRA priority on import ([036](decisions/036-tasks-agent-board.md), 2026-11-30)
+
+- A JIRA task's priority is now JIRA's: imports read the `priority` field and map its name
+  (Highest/High/Blocker/Critical → High, Low/Lowest/Minor/Trivial → Low, others → Medium); the
+  details' Priority is disabled for JIRA tasks and Rust refuses a change.
+- Checks: Rust tests for the name mapping and the refused change; Clippy with `-D warnings`,
+  `cargo fmt`, Rust tests (182), vitest, the build, the format check and the Tasks Playwright
+  scenarios. Not run natively: an import against a real JIRA.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

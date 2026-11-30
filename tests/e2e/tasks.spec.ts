@@ -121,9 +121,13 @@ async function installFakeBackend(page: Page, seed: boolean | "jira" = false) {
         const t = find(id);
         if (
           t.jira &&
-          (patch.title !== undefined || patch.descriptionMarkdown !== undefined)
+          (patch.title !== undefined ||
+            patch.descriptionMarkdown !== undefined ||
+            patch.priority !== undefined)
         )
-          throw new Error("A JIRA task's title and description come from JIRA");
+          throw new Error(
+            "A JIRA task's title, description and priority come from JIRA",
+          );
         if (patch.title !== undefined && !patch.title.trim())
           throw new Error("A task needs a title");
         if (patch.status && patch.status !== t.status)
@@ -864,7 +868,7 @@ test("a card opens its details in a side panel beside the board", async ({
   ).toBeFocused();
 });
 
-test("JIRA tasks keep JIRA's title and description, the rest stays editable", async ({
+test("JIRA tasks keep JIRA's title, description and priority, the rest stays editable", async ({
   page,
 }) => {
   await start(page, "jira");
@@ -888,15 +892,15 @@ test("JIRA tasks keep JIRA's title and description, the rest stays editable", as
   await expect(
     details.getByRole("textbox", { name: "Description (Markdown)" }),
   ).toHaveCount(0);
-  await expect(details.locator(".task-preview strong")).toHaveText("JIRA"); // List and priority are Mozaik's for every task.
-  await page.getByRole("combobox", { name: "Priority" }).selectOption("high");
+  await expect(details.locator(".task-preview strong")).toHaveText("JIRA");
+  // The priority is JIRA's; the list is Mozaik's for every task.
+  await expect(page.getByRole("combobox", { name: "Priority" })).toBeDisabled();
   await page.getByRole("combobox", { name: "List" }).selectOption("work");
   await expect
     .poll(async () =>
       (await fake(page)).tasks.find((t: any) => t.id === "Issue"),
     )
     .toMatchObject({
-      priority: "high",
       listId: "work",
       title: "Imported issue",
     });
@@ -911,7 +915,7 @@ test("JIRA tasks keep JIRA's title and description, the rest stays editable", as
     (await page.evaluate(() => (window as any).__tasks.calls)).filter(
       (c: string) => c === "updateTask",
     ),
-  ).toHaveLength(2);
+  ).toHaveLength(1);
 });
 
 test("moving a JIRA task by hand asks before JIRA follows", async ({
