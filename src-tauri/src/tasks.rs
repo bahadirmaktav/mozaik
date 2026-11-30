@@ -47,9 +47,13 @@ pub struct JiraIssue {
     pub origin: String,
     pub key: String,
     pub url: String,
+    /// JIRA's status category when Mozaik last read or changed it. An import moves the task
+    /// only when JIRA's differs from it, so a column changed in Mozaik alone stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Status>,
 }
-/// One issue read by an import: its title and description belong to JIRA, the status only
-/// places a new task.
+/// One issue read by an import: its title and description belong to JIRA; its status moves
+/// the task when it changed in JIRA.
 pub(crate) struct ImportedIssue {
     pub jira: JiraIssue,
     pub summary: String,
@@ -263,9 +267,15 @@ impl Document {
         Ok(id)
     }
 
-    /// A JIRA task's title and description are JIRA's and refreshed here; its status, order,
-    /// list and priority are Mozaik's, so only a new issue takes JIRA's status.
-    pub(crate) fn import_jira(&mut self, issues: Vec<ImportedIssue>) -> Result<(), String> {
+    /// A JIRA task's title and description are JIRA's and refreshed here. A new issue takes
+    /// JIRA's status; a known one moves to the end of JIRA's column only when JIRA's status
+    /// changed since Mozaik last saw it (or was never recorded), and never while `busy` (agent
+    /// work, whose Done goes through its own checks) holds it. Order, list and priority stay.
+    pub(crate) fn import_jira(
+        &mut self,
+        issues: Vec<ImportedIssue>,
+        busy: &HashSet<String>,
+    ) -> Result<(), String> {
         for issue in issues {
             let title = check_title(&issue.summary)?;
             let description = fit_description(issue.description);
@@ -278,20 +288,55 @@ impl Document {
                 Some(index) => self.tasks[index].id.clone(),
                 None => self.create_task(INBOX, issue.status, &title)?,
             };
+            let key = self.next_key(issue.status);
             let task = self.task(&id)?;
+            let seen = task.jira.as_ref().and_then(|jira| jira.status);
+            let follow = existing.is_none() || (!busy.contains(&id) && seen != Some(issue.status));
+            let jira = JiraIssue {
+                status: if follow { Some(issue.status) } else { seen },
+                ..issue.jira
+            };
+            let moves = follow && task.status != issue.status;
             if existing.is_some()
+                && !moves
                 && task.title == title
                 && task.description_markdown == description
-                && task.jira.as_ref() == Some(&issue.jira)
+                && task.jira.as_ref() == Some(&jira)
             {
                 continue;
             }
+            if moves {
+                task.status = issue.status;
+                task.order_key = key;
+            }
             task.title = title;
             task.description_markdown = description;
-            task.jira = Some(issue.jira);
+            task.jira = Some(jira);
             task.updated_at = now();
         }
         Ok(())
+    }
+    /// Known issues of `origin` an import did not return (resolved, no longer assigned or off
+    /// the board) that may still change: all but those Done in both JIRA and Mozaik.
+    pub(crate) fn jira_keys_to_check(&self, origin: &str, found: &HashSet<String>) -> Vec<String> {
+        self.tasks
+            .iter()
+            .filter_map(|task| {
+                let jira = task.jira.as_ref()?;
+                let settled = task.status == Status::Done && jira.status == Some(Status::Done);
+                (jira.origin == origin && !found.contains(&jira.key) && !settled)
+                    .then(|| jira.key.clone())
+            })
+            .collect()
+    }
+    /// After Mozaik changed an issue's status in JIRA, that is the status last seen, so the
+    /// next import keeps the task's column.
+    pub(crate) fn record_jira_status(&mut self, key: &str, status: Status) {
+        for task in &mut self.tasks {
+            if let Some(jira) = task.jira.as_mut().filter(|jira| jira.key == key) {
+                jira.status = Some(status);
+            }
+        }
     }
     pub fn update_task(&mut self, id: &str, patch: TaskPatch) -> Result<(), String> {
         if let Some(list) = &patch.list_id {
@@ -907,11 +952,21 @@ mod tests {
                 origin: "https://jira.example.com".into(),
                 key: key.into(),
                 url: format!("https://jira.example.com/browse/{key}"),
+                status: None,
             },
             summary: summary.into(),
             description: description.into(),
             status,
         }
+    }
+    fn import(tasks: &Tasks, issues: Vec<ImportedIssue>) -> Document {
+        tasks
+            .update(move |d| d.import_jira(issues, &HashSet::new()))
+            .unwrap()
+            .0
+    }
+    fn task<'a>(document: &'a Document, id: &str) -> &'a Task {
+        document.tasks.iter().find(|t| t.id == id).unwrap()
     }
 
     #[test]
@@ -920,10 +975,13 @@ mod tests {
         let (document, _) = tasks
             .update(|d| {
                 d.create_list("Work")?;
-                d.import_jira(vec![
-                    issue("MOZ-1", "First", "Body *one*", Status::InProgress),
-                    issue("MOZ-2", "Second", "", Status::Todo),
-                ])
+                d.import_jira(
+                    vec![
+                        issue("MOZ-1", "First", "Body *one*", Status::InProgress),
+                        issue("MOZ-2", "Second", "", Status::Todo),
+                    ],
+                    &HashSet::new(),
+                )
             })
             .unwrap();
         let work = document.lists[1].id.clone();
@@ -967,25 +1025,111 @@ mod tests {
             assert!(error.contains("come from JIRA"), "{error}");
         }
 
-        let (document, _) = tasks
-            .update(|d| d.import_jira(vec![issue("MOZ-1", "Renamed", "New body", Status::Done)]))
-            .unwrap();
+        let document = import(
+            &tasks,
+            vec![issue("MOZ-1", "Renamed", "New body", Status::InProgress)],
+        );
         assert_eq!(document.tasks.len(), 2, "matched by key");
-        let first = document.tasks.iter().find(|t| t.id == first).unwrap();
-        assert_eq!(first.title, "Renamed");
-        assert_eq!(first.description_markdown, "New body");
-        assert_eq!(first.status, Status::Todo, "the column stays Mozaik's");
-        assert_eq!(first.priority, Priority::High);
-        assert_eq!(first.list_id, work);
+        let task = task(&document, &first);
+        assert_eq!(task.title, "Renamed");
+        assert_eq!(task.description_markdown, "New body");
+        assert_eq!(
+            task.status,
+            Status::Todo,
+            "a column changed only in Mozaik stays"
+        );
+        assert_eq!(task.priority, Priority::High);
+        assert_eq!(task.list_id, work);
+    }
+
+    #[test]
+    fn jira_status_changes_move_tasks_unless_agent_work_holds_them() {
+        let (_dir, tasks) = store();
+        let document = import(
+            &tasks,
+            vec![
+                issue("MOZ-1", "One", "", Status::Todo),
+                issue("MOZ-2", "Two", "", Status::Todo),
+                issue("MOZ-3", "Three", "", Status::InProgress),
+            ],
+        );
+        let (one, two, three) = (
+            id(&document, "One"),
+            id(&document, "Two"),
+            id(&document, "Three"),
+        );
+        assert_eq!(
+            task(&document, &one).jira.as_ref().unwrap().status,
+            Some(Status::Todo)
+        );
+        let busy = HashSet::from([two.clone()]);
+        let (document, _) = tasks
+            .update(move |d| {
+                d.import_jira(
+                    vec![
+                        issue("MOZ-1", "One", "", Status::InProgress),
+                        issue("MOZ-2", "Two", "", Status::Done),
+                        issue("MOZ-3", "Three", "", Status::InProgress),
+                    ],
+                    &busy,
+                )
+            })
+            .unwrap();
+        assert_eq!(titles(&document, Status::InProgress), ["Three", "One"]);
+        let held = task(&document, &two);
+        assert_eq!(held.status, Status::Todo, "agent work keeps its column");
+        assert_eq!(
+            held.jira.as_ref().unwrap().status,
+            Some(Status::Todo),
+            "and the change waits for a later import"
+        );
+        let document = import(&tasks, vec![issue("MOZ-2", "Two", "", Status::Done)]);
+        assert_eq!(task(&document, &two).status, Status::Done);
+
+        // A status Mozaik sent to JIRA itself is not a change on the next import.
+        let t = three.clone();
+        tasks
+            .update(move |d| {
+                d.move_task(&t, Status::Done, None, None)?;
+                d.record_jira_status("MOZ-3", Status::Done);
+                Ok(())
+            })
+            .unwrap();
+        let document = import(&tasks, vec![issue("MOZ-3", "Three", "", Status::Done)]);
+        let before = task(&document, &three).clone();
+        assert_eq!(before.status, Status::Done);
+        let document = import(&tasks, vec![issue("MOZ-3", "Three", "", Status::Done)]);
+        assert_eq!(task(&document, &three), &before, "an unchanged issue stays");
+    }
+
+    #[test]
+    fn issues_missing_from_an_import_are_checked_until_done_on_both_sides() {
+        let (_dir, tasks) = store();
+        let document = import(
+            &tasks,
+            vec![
+                issue("MOZ-1", "Open", "", Status::Todo),
+                issue("MOZ-2", "Found", "", Status::Todo),
+                issue("MOZ-3", "Settled", "", Status::Done),
+            ],
+        );
+        let found = HashSet::from(["MOZ-2".to_string()]);
+        assert_eq!(
+            document.jira_keys_to_check("https://jira.example.com", &found),
+            ["MOZ-1"]
+        );
+        assert!(
+            document
+                .jira_keys_to_check("https://other.example.com", &found)
+                .is_empty()
+        );
     }
 
     #[test]
     fn overlong_jira_descriptions_are_cut_with_a_note() {
         let (_dir, tasks) = store();
         let long = "x".repeat(MAX_DESCRIPTION + 10);
-        let (document, _) = tasks
-            .update(move |d| d.import_jira(vec![issue("MOZ-9", "Long", &long, Status::Todo)]))
-            .unwrap();
+        let document = import(&tasks, vec![issue("MOZ-9", "Long", &long, Status::Todo)]);
         let text = &document.tasks[0].description_markdown;
         assert_eq!(text.chars().count(), MAX_DESCRIPTION);
         assert!(text.ends_with("the full text is in JIRA._"));

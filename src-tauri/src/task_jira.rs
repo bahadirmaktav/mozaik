@@ -2,13 +2,14 @@
 //! The PAT stays in Mozaik's token file (`secrets.rs`) and is never serialized for the renderer.
 use crate::{
     files::atomic_write,
+    task_agents::Sessions,
     task_jira_markup::wiki_to_markdown,
     tasks::{Document, ImportedIssue, JiraIssue, Status, Tasks},
 };
 use reqwest::{StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{fs, path::PathBuf, time::Duration};
+use std::{collections::HashSet, fs, path::PathBuf, time::Duration};
 use tauri::{Emitter, Manager};
 
 const SERVICE: &str = "mozaik.tasks.jira";
@@ -258,26 +259,34 @@ fn parse_issue(origin: &str, value: &Value) -> Option<ImportedIssue> {
         .and_then(Value::as_str)
         .map(wiki_to_markdown)
         .unwrap_or_default();
-    // JIRA's status category places a new task; the column is Mozaik's afterwards.
-    let status = match fields
+    Some(ImportedIssue {
+        jira: JiraIssue {
+            origin: origin.into(),
+            url: format!("{origin}/browse/{key}"),
+            key,
+            status: None,
+        },
+        summary,
+        description,
+        status: status_category(fields),
+    })
+}
+
+/// JIRA's status category as a Mozaik column.
+fn status_category(fields: &Value) -> Status {
+    match fields
         .pointer("/status/statusCategory/key")
         .and_then(Value::as_str)
     {
         Some("indeterminate") => Status::InProgress,
         Some("done") => Status::Done,
         _ => Status::Todo,
-    };
-    Some(ImportedIssue {
-        jira: JiraIssue {
-            origin: origin.into(),
-            url: format!("{origin}/browse/{key}"),
-            key,
-        },
-        summary,
-        description,
-        status,
-    })
+    }
 }
+
+const FIELDS: &str = "summary,description,status";
+/// Known issues read one by one per import at most; the rest wait for the next one.
+const MAX_CHECKED: usize = 100;
 
 #[tauri::command]
 pub async fn task_jira_import_assigned(
@@ -298,7 +307,7 @@ pub async fn task_jira_import_assigned(
                         "jql",
                         "assignee = currentUser() AND resolution = Unresolved".into(),
                     ),
-                    ("fields", "summary,description,status".into()),
+                    ("fields", FIELDS.into()),
                     ("startAt", start.to_string()),
                     ("maxResults", "100".into()),
                 ],
@@ -321,7 +330,36 @@ pub async fn task_jira_import_assigned(
             break;
         }
     }
-    let (document, _) = tasks.update(|document| document.import_jira(issues))?;
+    // Issues resolved or moved away since the last import are no longer in that search; each
+    // known one that may still change is read by key. One that cannot be read (deleted, no
+    // permission) keeps its task as it is.
+    let found: HashSet<String> = issues.iter().map(|issue| issue.jira.key.clone()).collect();
+    let snapshot = tasks.snapshot()?;
+    for key in snapshot
+        .jira_keys_to_check(&config.origin, &found)
+        .into_iter()
+        .take(MAX_CHECKED)
+    {
+        let Ok(key) = issue_key(&key) else { continue };
+        if let Ok(value) = api
+            .get(
+                &format!("/rest/api/2/issue/{key}"),
+                &[("fields", FIELDS.into())],
+            )
+            .await
+            && let Some(issue) = parse_issue(&config.origin, &value)
+        {
+            issues.push(issue);
+        }
+    }
+    // Agent work keeps its column: its Done goes through the agent's own checks and cleanup.
+    let busy: HashSet<String> = app
+        .state::<Sessions>()
+        .list()?
+        .into_iter()
+        .map(|session| session.task_id)
+        .collect();
+    let (document, _) = tasks.update(|document| document.import_jira(issues, &busy))?;
     let _ = app.emit("tasks-changed", &document);
     Ok(document)
 }
@@ -357,7 +395,9 @@ pub async fn task_jira_transitions(
 
 #[tauri::command]
 pub async fn task_jira_transition(
+    app: tauri::AppHandle,
     state: tauri::State<'_, Jira>,
+    tasks: tauri::State<'_, Tasks>,
     issue_key_value: String,
     transition_id: String,
     comment: Option<String>,
@@ -374,6 +414,24 @@ pub async fn task_jira_transition(
         json!({"transition":{"id":transition_id}}),
     )
     .await?;
+    // The status the issue reached is the one last seen, so the next import keeps the
+    // task's column. The transition is done even if this read fails.
+    if let Ok(value) = api
+        .get(
+            &format!("/rest/api/2/issue/{key}"),
+            &[("fields", "status".into())],
+        )
+        .await
+        && let Some(fields) = value.get("fields")
+    {
+        let status = status_category(fields);
+        if let Ok((document, _)) = tasks.update(|document| {
+            document.record_jira_status(key, status);
+            Ok(())
+        }) {
+            let _ = app.emit("tasks-changed", &document);
+        }
+    }
     if let Some(comment) = comment.filter(|comment| !comment.trim().is_empty()) {
         api.post(
             &format!("/rest/api/2/issue/{key}/comment"),

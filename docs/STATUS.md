@@ -1894,6 +1894,19 @@ Merged into `main` for v0.20.0.
   - Not done: the installer was not built here, and connecting GitLab or starting a Tasks
     OpenCode agent was not run natively.
 
+## JIRA status follows on import ([036](decisions/036-tasks-agent-board.md), 2026-11-30)
+
+- A re-import moved nothing: only the first import placed a task by JIRA's status, and the
+  search (`resolution = Unresolved`) no longer returned issues resolved in JIRA. Each JIRA task
+  now keeps the status category Mozaik last saw; an import moves the task when JIRA's changed
+  since (JIRA wins when both changed), a transition Mozaik applies records the status reached,
+  and known issues missing from the search are read by key (up to 100, not those Done on both
+  sides). Tasks with agent work keep their column.
+- Checks: Rust tests for following, holding agent work, recorded transitions and the keys to
+  read; Clippy with `-D warnings`, `cargo fmt`, Rust tests (182), vitest (209), the build, the
+  format check and the Tasks Playwright scenarios (12). Not run natively: an import against a
+  real JIRA.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

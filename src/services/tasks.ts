@@ -34,7 +34,14 @@ export interface Task {
   createdAt: string;
   updatedAt: string;
   /** Set on a task imported from JIRA, which owns its title and description. */
-  jira?: { origin: string; key: string; url: string };
+  jira?: {
+    origin: string;
+    key: string;
+    url: string;
+    /** JIRA's status when Mozaik last read or changed it; an import moves the task only
+     * when JIRA's status changed since. */
+    status?: Status;
+  };
 }
 export interface TasksDocument {
   schemaVersion: number;
