@@ -305,9 +305,12 @@ pub async fn task_gitlab_connect(
     clone_protocol: CloneProtocol,
 ) -> Result<GitLabSettings, String> {
     let origin = valid_origin(&origin)?;
-    if token_value.trim().is_empty() {
-        return Err("Enter a GitLab personal access token".into());
-    }
+    // An empty token reconnects with the one kept for this server.
+    let token_value = if token_value.trim().is_empty() {
+        token(&origin).map_err(|_| "Enter a GitLab personal access token".to_owned())?
+    } else {
+        token_value
+    };
     let group = state.load().ok().flatten().and_then(|value| value.group);
     let config = Config {
         origin: origin.clone(),

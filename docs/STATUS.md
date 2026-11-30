@@ -2022,6 +2022,13 @@ Merged into `main` for v0.20.0.
   `cargo fmt`, Clippy and the Rust tests (190, one ignored) passed. Not run: a real Claude,
   Codex or OpenCode turn writing the block, a push to GitLab.
 
+## Tasks settings: saved connections stay shown (2026-11-30)
+
+- Settings → Tasks shows each connection's state; an empty token field says "Kept for this
+  server" and Connect reuses that token for the same origin (GitLab and JIRA).
+- Checks: Tasks e2e (15) passed, tsc, Prettier, `cargo fmt` and Clippy clean. Not run: a
+  reconnect against a real GitLab or JIRA server.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

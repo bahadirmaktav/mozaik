@@ -4,7 +4,16 @@ import {
   type CloneProtocol,
 } from "../../services/taskGitlab";
 import { taskJiraBackend } from "../../services/taskJira";
-import { setGitlabSettings, setJiraSettings } from "./integrations";
+import {
+  gitlabConnected,
+  jiraConnected,
+  setGitlabSettings,
+  setJiraSettings,
+  useIntegrations,
+} from "./integrations";
+
+/** Kept tokens are never sent back to the renderer: a blank field reconnects with the kept one. */
+const KEPT = "Kept for this server";
 
 export function TaskIntegrationSettings() {
   const [gitlabOrigin, setGitlabOrigin] = useState("https://gitlab.com");
@@ -16,18 +25,30 @@ export function TaskIntegrationSettings() {
   const [jiraToken, setJiraToken] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const saved = useIntegrations();
   useEffect(() => {
-    void Promise.all([
-      taskGitlabBackend.settings(),
-      taskJiraBackend.settings(),
-    ]).then(([gitlab, jira]) => {
-      if (gitlab.origin) setGitlabOrigin(gitlab.origin);
-      setProtocol(gitlab.cloneProtocol);
-      setGitlabGroup(gitlab.group ?? "");
-      if (jira.origin) setJiraOrigin(jira.origin);
-      if (jira.boardId) setJiraBoard(String(jira.boardId));
-    });
+    // Each form fills on its own: a damaged JIRA file leaves GitLab's filled.
+    void taskGitlabBackend
+      .settings()
+      .then((gitlab) => {
+        if (gitlab.origin) setGitlabOrigin(gitlab.origin);
+        setProtocol(gitlab.cloneProtocol);
+        setGitlabGroup(gitlab.group ?? "");
+      })
+      .catch(() => {});
+    void taskJiraBackend
+      .settings()
+      .then((jira) => {
+        if (jira.origin) setJiraOrigin(jira.origin);
+        if (jira.boardId) setJiraBoard(String(jira.boardId));
+      })
+      .catch(() => {});
   }, []);
+  // The kept token belongs to the saved server; another origin needs its own.
+  const gitlabKept =
+    !!saved.gitlab?.hasToken && sameOrigin(saved.gitlab.origin, gitlabOrigin);
+  const jiraKept =
+    !!saved.jira?.hasToken && sameOrigin(saved.jira.origin, jiraOrigin);
   async function run<T>(
     action: () => Promise<T>,
     success: string,
@@ -58,7 +79,7 @@ export function TaskIntegrationSettings() {
         <input
           aria-label="GitLab personal access token"
           type="password"
-          placeholder="Personal access token"
+          placeholder={gitlabKept ? KEPT : "Personal access token"}
           value={gitlabToken}
           onChange={(event) => setGitlabToken(event.target.value)}
         />
@@ -72,7 +93,7 @@ export function TaskIntegrationSettings() {
         </select>
         <button
           type="button"
-          disabled={busy || !gitlabToken}
+          disabled={busy || (!gitlabToken && !gitlabKept)}
           onClick={() =>
             void run(
               () =>
@@ -110,6 +131,10 @@ export function TaskIntegrationSettings() {
         >
           Save Group
         </button>
+        <ConnectionState
+          connected={gitlabConnected(saved.gitlab)}
+          origin={saved.gitlab?.origin}
+        />
       </fieldset>
       <fieldset>
         <legend>JIRA Server / Data Center</legend>
@@ -129,13 +154,13 @@ export function TaskIntegrationSettings() {
         <input
           aria-label="JIRA personal access token"
           type="password"
-          placeholder="Personal access token"
+          placeholder={jiraKept ? KEPT : "Personal access token"}
           value={jiraToken}
           onChange={(event) => setJiraToken(event.target.value)}
         />
         <button
           type="button"
-          disabled={busy || !jiraToken || !Number(jiraBoard)}
+          disabled={busy || (!jiraToken && !jiraKept) || !Number(jiraBoard)}
           onClick={() =>
             void run(
               () =>
@@ -151,8 +176,34 @@ export function TaskIntegrationSettings() {
         >
           Connect JIRA
         </button>
+        <ConnectionState
+          connected={jiraConnected(saved.jira)}
+          origin={
+            saved.jira?.origin &&
+            `${saved.jira.origin}, board ${saved.jira.boardId}`
+          }
+        />
       </fieldset>
       {status && <p role="status">{status}</p>}
     </div>
   );
+}
+
+function ConnectionState({
+  connected,
+  origin,
+}: {
+  connected: boolean;
+  origin?: string | null | false;
+}) {
+  return (
+    <p className="task-connection-state">
+      {connected && origin ? `Connected: ${origin}` : "Not connected"}
+    </p>
+  );
+}
+
+/** Rust keeps an origin without its trailing slash. */
+function sameOrigin(saved: string | null, typed: string) {
+  return !!saved && saved === typed.trim().replace(/\/+$/, "");
 }

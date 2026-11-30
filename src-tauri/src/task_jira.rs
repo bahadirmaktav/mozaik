@@ -263,9 +263,12 @@ pub async fn task_jira_connect(
     if board_id == 0 {
         return Err("Enter a JIRA Software board ID".into());
     }
-    if token.trim().is_empty() {
-        return Err("Enter a JIRA personal access token".into());
-    }
+    // An empty token reconnects with the one kept for this server.
+    let token = if token.trim().is_empty() {
+        self::token(&origin).map_err(|_| "Enter a JIRA personal access token".to_owned())?
+    } else {
+        token
+    };
     let api = Api::with_token(&origin, token.clone())?;
     api.get("/rest/api/2/myself", &[]).await?;
     api.get(&format!("/rest/agile/1.0/board/{board_id}"), &[])

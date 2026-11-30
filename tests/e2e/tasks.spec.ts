@@ -1188,3 +1188,40 @@ test("dragging a JIRA issue to another column moves it in JIRA", async ({
     .click();
   await expect(titles(page, "Todo")).toHaveText(["Alpha", "Beta", "Gamma"]);
 });
+
+test("Settings keep the saved connections and reconnect with the kept token", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".titlebar")).toBeVisible();
+  await installFakeBackend(page, true);
+  await installIntegrationFakes(page);
+  await page.keyboard.press("Control+Shift+Comma");
+  await page.getByRole("tab", { name: "Tasks" }).click();
+  const origin = page.getByRole("textbox", { name: "GitLab origin" });
+  await expect(origin).toHaveValue("https://gitlab.example");
+  await expect(page.getByRole("textbox", { name: "GitLab group" })).toHaveValue(
+    "team",
+  );
+  const token = page.getByLabel("GitLab personal access token");
+  await expect(token).toHaveValue("");
+  await expect(token).toHaveAttribute("placeholder", "Kept for this server");
+  const gitlab = page.locator("fieldset", { hasText: "GitLab" });
+  await expect(gitlab.locator(".task-connection-state")).toHaveText(
+    "Connected: https://gitlab.example",
+  );
+  const connect = page.getByRole("button", { name: "Connect GitLab" });
+  await expect(connect).toBeEnabled();
+  // Another server has no kept token.
+  await origin.fill("https://other.example");
+  await expect(token).toHaveAttribute("placeholder", "Personal access token");
+  await expect(connect).toBeDisabled();
+  // JIRA was never connected.
+  const jira = page.locator("fieldset", { hasText: "JIRA" });
+  await expect(jira.locator(".task-connection-state")).toHaveText(
+    "Not connected",
+  );
+  await expect(
+    page.getByRole("button", { name: "Connect JIRA" }),
+  ).toBeDisabled();
+});

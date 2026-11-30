@@ -5974,6 +5974,11 @@ button.debug-row:hover,
 .task-integration-settings .task-gitlab-group {
   grid-column: 1 / 4;
 }
+.task-integration-settings .task-connection-state {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--muted);
+}
 /* The latest clang-tidy run in the IDE status bar. */
 .ide-status-analysis {
   display: inline-flex;

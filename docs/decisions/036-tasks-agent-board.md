@@ -158,6 +158,10 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   as `PRIVATE-TOKEN` to that origin only (redirects to another origin are refused) and never
   written into a clone URL, log, environment or renderer state. Clone and push use the
   system's Git credential helper or SSH agent.
+- The settings show the saved origin, group, protocol and JIRA board again, and which
+  connection is made. A kept token never returns to the renderer: its field says "Kept for
+  this server", and Connect with it empty reconnects with that token (the same origin only),
+  so the JIRA board can change without typing the token again.
 - Start asks for no connection: it lists the projects of the settings' group and its subgroups
   (`/groups/{group}/projects`, unarchived, paged), picked in the command palette, which
   searches them, and, without a group, points to Settings. It
