@@ -592,12 +592,13 @@ impl Sessions {
         Ok(worktree)
     }
 
-    /// Commits a successful turn's changes once to the task branch in its worktree (never an
-    /// empty commit, never a push) and returns the new commit's short id.
+    /// Commits a successful turn's changes once to the task branch in its worktree with
+    /// `message` (`commit_message`; never an empty commit, never a push) and returns the new
+    /// commit's short id.
     pub fn commit_local_turn(
         &self,
         workspace: &LocalWorkspace,
-        title: &str,
+        message: &str,
     ) -> Result<Option<String>, String> {
         let worktree = self.managed_worktree(workspace)?;
         let status = git(
@@ -608,8 +609,7 @@ impl Sessions {
             return Ok(None);
         }
         git(&worktree, ["add", "--all"])?;
-        let message = format!("{}: agent changes", title.trim());
-        git(&worktree, ["commit", "-m", &message])?;
+        git(&worktree, ["commit", "-m", message])?;
         Ok(Some(text(&git(
             &worktree,
             ["rev-parse", "--short", "HEAD"],
@@ -854,9 +854,110 @@ pub async fn task_agent_sessions(app: tauri::AppHandle) -> Result<Vec<Session>, 
     .await
 }
 
+/// The commit message the agent ends its answer with: a fenced block tagged `commit`
+/// (`AUTONOMY` asks for it). The last one counts.
+fn commit_block(answer: &str) -> Option<(usize, usize, String)> {
+    let start = answer.rfind("```commit")?;
+    let body_start = start + answer[start..].find('\n')? + 1;
+    let body_end = body_start + answer[body_start..].find("```")?;
+    let end = body_end + 3;
+    let body = answer[body_start..body_end].replace("\r\n", "\n");
+    Some((start, end, body.trim().to_owned()))
+}
+
+/// The agent's answer without its commit block (for the merge request's description).
+pub fn without_commit_block(answer: &str) -> String {
+    match commit_block(answer) {
+        Some((start, end, _)) => format!("{}{}", &answer[..start], &answer[end..])
+            .trim()
+            .to_owned(),
+        None => answer.trim().to_owned(),
+    }
+}
+
+/// A Conventional Commits subject line: a known type, an optional scope, `!`, a summary.
+fn conventional(subject: &str) -> bool {
+    let Some((head, summary)) = subject.split_once(": ") else {
+        return false;
+    };
+    let head = head.strip_suffix('!').unwrap_or(head);
+    let (kind, scope_ok) = match head.split_once('(') {
+        Some((kind, scope)) => (
+            kind,
+            scope
+                .strip_suffix(')')
+                .is_some_and(|scope| !scope.is_empty() && !scope.contains(['(', ')'])),
+        ),
+        None => (head, true),
+    };
+    const TYPES: [&str; 11] = [
+        "feat", "fix", "docs", "style", "refactor", "perf", "test", "build", "ci", "chore",
+        "revert",
+    ];
+    TYPES.contains(&kind)
+        && scope_ok
+        && !summary.trim().is_empty()
+        && summary == summary.trim()
+        && subject.chars().count() <= 100
+}
+
+/// Used when the agent gave no Conventional Commits message.
+pub const FALLBACK_COMMIT: &str = "chore: apply agent changes";
+
+/// The message a turn's changes are committed with: the agent's own when its first line is a
+/// Conventional Commits subject, otherwise `FALLBACK_COMMIT` (the flag says which). A JIRA
+/// task's key is added as a `JIRA: <key>` footer unless the message has that line already,
+/// so the commit is linked to the issue.
+pub fn commit_message(answer: &str, jira_key: Option<&str>) -> (String, bool) {
+    let agent = commit_block(answer)
+        .map(|(_, _, body)| body)
+        .filter(|body| conventional(body.lines().next().unwrap_or_default()));
+    let from_agent = agent.is_some();
+    let mut message = agent.unwrap_or_else(|| FALLBACK_COMMIT.into());
+    if let Some(key) = jira_key {
+        let footer = format!("JIRA: {key}");
+        if !message.lines().any(|line| line.trim() == footer) {
+            message = format!("{message}\n\n{footer}");
+        }
+    }
+    (message, from_agent)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_agent_writes_the_commit_message_and_jira_tasks_get_their_key() {
+        let answer = "Done.\n\nAssumptions: none.\n\n```commit\nfix(auth): handle an empty token\n\nThe login form sent an empty token.\n```\n";
+        let (message, ours) = commit_message(answer, Some("ABC-1234"));
+        assert!(ours);
+        assert_eq!(
+            message,
+            "fix(auth): handle an empty token\n\nThe login form sent an empty token.\n\nJIRA: ABC-1234"
+        );
+        assert_eq!(without_commit_block(answer), "Done.\n\nAssumptions: none.");
+        // A footer the agent wrote already is not repeated; a local task gets none.
+        let (message, _) = commit_message(
+            "```commit\nfeat!: drop v1\n\nJIRA: ABC-1\n```",
+            Some("ABC-1"),
+        );
+        assert_eq!(message, "feat!: drop v1\n\nJIRA: ABC-1");
+        let (message, _) = commit_message("```commit\r\ndocs: add usage\r\n```", None);
+        assert_eq!(message, "docs: add usage");
+        // No block, or a first line that is not Conventional Commits: the fallback.
+        for answer in [
+            "Done.",
+            "```commit\nFixed the login\n```",
+            "```commit\nwip: try\n```",
+            "```commit\nfix(): x\n```",
+            "```commit\nfix:  x\n```",
+        ] {
+            let (message, ours) = commit_message(answer, Some("ABC-7"));
+            assert!(!ours, "{answer}");
+            assert_eq!(message, format!("{FALLBACK_COMMIT}\n\nJIRA: ABC-7"));
+        }
+    }
 
     fn local() -> Workspace {
         Workspace::Local(LocalWorkspace {
@@ -1277,12 +1378,15 @@ refs/remotes/origin
 
         fs::write(Path::new(&workspace.worktree).join("new.txt"), "work\n").unwrap();
         let sha = sessions
-            .commit_local_turn(&workspace, " Add a file ")
+            .commit_local_turn(&workspace, "feat: add a file\n\nJIRA: ABC-1")
             .unwrap()
             .unwrap();
         let log =
             text(&git(&repository, ["log", "-1", "--format=%h %s", "task/x"]).unwrap()).unwrap();
-        assert_eq!(log, format!("{sha} Add a file: agent changes"));
+        assert_eq!(log, format!("{sha} feat: add a file"));
+        let body =
+            text(&git(&repository, ["log", "-1", "--format=%b", "task/x"]).unwrap()).unwrap();
+        assert_eq!(body, "JIRA: ABC-1");
         assert_eq!(
             fs::read_to_string(repository.join("kept.txt")).unwrap(),
             "committed\n"

@@ -464,12 +464,20 @@ fn response(reader: &mut BufReader<ChildStdout>, id: u64) -> Result<Value, Strin
 }
 
 /// What every task agent is told: it works on its own in the background and never waits for
-/// the user, who reviews the result and corrects it with the next message.
+/// the user, who reviews the result and corrects it with the next message. It writes the
+/// turn's commit message, which Mozaik commits with (`task_agents::commit_message`).
 const AUTONOMY: &str = "You run inside Mozaik's task board, in the background, without a \
     terminal. Do not ask the user questions and do not wait for an answer or a confirmation: \
     where something is unclear, make the most reasonable choice and continue. Finish the task \
     in this turn, then list the assumptions you made, briefly, so the user can correct them \
-    when reviewing.";
+    when reviewing. Do not run git add, git commit, git push or change branches: when the turn \
+    ends, Mozaik commits your changes to the task branch with the message you write. End your \
+    final answer with that commit message in a fenced code block whose info string is \
+    `commit`. Write it in English, following Conventional Commits 1.0.0: a first line \
+    `<type>(<optional scope>): <summary>` with type feat, fix, docs, style, refactor, perf, \
+    test, build, ci, chore or revert, the summary in the imperative mood, lowercase, without \
+    a final period, the whole line at most 72 characters; then, if useful, a blank line and a \
+    short body saying what changed and why. Mozaik adds the issue key footer itself.";
 
 /// The answer a question gets when an agent asks one anyway: there is none.
 const NO_ANSWER: &str = "No answer: the user is not available. Make the most reasonable \
@@ -959,22 +967,43 @@ fn complete_turn(app: &tauri::AppHandle, task_id: &str, ok: bool, summary: Strin
         .as_ref()
         .map(|task| task.title.clone())
         .unwrap_or_else(|| format!("Task {}", &task_id[..8.min(task_id.len())]));
+    let jira = task.as_ref().and_then(|task| task.jira.as_ref());
+    // The agent writes the commit message (`AUTONOMY`); Mozaik runs the commit, as the
+    // agent's sandbox keeps `.git` read-only. A JIRA task's key goes in as a footer.
+    let (message, from_agent) =
+        crate::task_agents::commit_message(&summary, jira.map(|jira| jira.key.as_str()));
+    let fallback_note = (!from_agent).then(|| {
+        format!(
+            "The agent gave no Conventional Commits message; changes are committed as \"{}\".",
+            crate::task_agents::FALLBACK_COMMIT
+        )
+    });
+    let summary = crate::task_agents::without_commit_block(&summary);
     if let Workspace::Remote(mut workspace) = current.workspace.clone() {
-        let description = if let Some(jira) = task.as_ref().and_then(|task| task.jira.as_ref()) {
+        let description = if let Some(jira) = jira {
             format!("JIRA: [{}]({})\n\n{}", jira.key, jira.url, summary)
         } else {
             summary.clone()
         };
+        let pushed_before = workspace.pushed_sha.clone();
         let published = tauri::async_runtime::block_on(crate::task_gitlab::publish(
             &app.state::<GitLab>(),
             &mut workspace,
             &title,
+            &message,
             &description,
         ));
         let _ = update(app, task_id, |session| {
             session.end_turn_approvals()?;
             if !summary.trim().is_empty() {
                 session.result_summary = Some(summary.clone());
+            }
+            // A new commit was pushed in this turn.
+            if let Some(note) = &fallback_note
+                && published.is_ok()
+                && workspace.pushed_sha != pushed_before
+            {
+                session.add_message(MessageRole::System, note.clone())?;
             }
             session.workspace = Workspace::Remote(workspace);
             match published {
@@ -997,9 +1026,12 @@ fn complete_turn(app: &tauri::AppHandle, task_id: &str, ok: bool, summary: Strin
         // A failed commit keeps the changes in the worktree; Done then keeps it too.
         let note = match app
             .state::<Sessions>()
-            .commit_local_turn(&workspace, &title)
+            .commit_local_turn(&workspace, &message)
         {
-            Ok(Some(sha)) => format!("Committed {sha} to {}.", workspace.branch),
+            Ok(Some(sha)) => match &fallback_note {
+                Some(fallback) => format!("Committed {sha} to {}. {fallback}", workspace.branch),
+                None => format!("Committed {sha} to {}.", workspace.branch),
+            },
             Ok(None) => "The agent completed without uncommitted changes.".into(),
             Err(error) => format!("Commit failed: {error}. The changes are kept in the worktree."),
         };
@@ -2038,19 +2070,26 @@ pub async fn task_agent_retry_publish(
     let Workspace::Remote(mut workspace) = current.workspace else {
         return Err("Local work has nothing to publish".into());
     };
-    let title = app
+    let task = app
         .state::<Tasks>()
         .snapshot()?
         .tasks
         .into_iter()
         .find(|task| task.id == task_id)
-        .map(|task| task.title)
         .ok_or("That task no longer exists")?;
+    let summary = current.result_summary.as_deref().unwrap_or("");
+    // The turn's commit usually exists already (the push failed); if the commit itself
+    // failed, the agent's message is gone with its answer and the fallback is used.
+    let (message, _) = crate::task_agents::commit_message(
+        summary,
+        task.jira.as_ref().map(|jira| jira.key.as_str()),
+    );
     crate::task_gitlab::publish(
         &app.state::<GitLab>(),
         &mut workspace,
-        &title,
-        current.result_summary.as_deref().unwrap_or(""),
+        &task.title,
+        &message,
+        summary,
     )
     .await?;
     update(&app, &task_id, |session| {

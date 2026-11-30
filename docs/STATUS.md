@@ -2011,6 +2011,17 @@ Merged into `main` for v0.20.0.
   Vitest (210), the build, Prettier, `cargo fmt`, Clippy and the Rust tests (189, one ignored) passed. Not
   run in the desktop app or against a GitLab push rule.
 
+## Tasks agents: the agent writes the commit message (2026-11-30)
+
+- Agents end their answer with the turn's commit message in a fenced `commit` block, in
+  English and Conventional Commits; Mozaik commits with it (Codex's sandbox keeps `.git`
+  read-only, so the agent cannot commit itself) and adds `JIRA: <key>` to a JIRA task's
+  commits. Without a valid message the commit is `chore: apply agent changes` and the card
+  says so. The block is left out of the merge request description.
+- Checks: Rust tests for the message (agent's, footer, fallback) and the local commit,
+  `cargo fmt`, Clippy and the Rust tests (190, one ignored) passed. Not run: a real Claude,
+  Codex or OpenCode turn writing the block, a push to GitLab.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

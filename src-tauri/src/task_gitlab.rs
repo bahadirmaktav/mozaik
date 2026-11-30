@@ -660,14 +660,14 @@ pub async fn publish(
     state: &GitLab,
     workspace: &mut RemoteWorkspace,
     title: &str,
+    message: &str,
     description: &str,
 ) -> Result<bool, String> {
     let path = Path::new(&workspace.cache_path);
     let status = git(path, &["status", "--porcelain=v1", "--untracked-files=all"])?;
     if !status.stdout.is_empty() {
         git(path, &["add", "--all"])?;
-        let message = format!("{}: agent changes", title.trim());
-        git(path, &["commit", "-m", &message])?;
+        git(path, &["commit", "-m", message])?;
         git(
             path,
             &["push", "--set-upstream", "origin", &workspace.source_branch],

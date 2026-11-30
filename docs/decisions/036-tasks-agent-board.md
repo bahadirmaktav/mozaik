@@ -133,7 +133,7 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   branch is merged there: Git checks a branch out in one worktree only) and **Open Worktree**
   the worktree.
 - After each successful turn, Mozaik stages all tracked and non-ignored changes in the worktree
-  and commits them once to the task branch (`<title>: agent changes`, no empty commit), so the
+  and commits them once to the task branch (see **Commit messages**; no empty commit), so the
   user reviews commits and asks for more in the same session. The worktree shares the
   repository's `.git`, so the branch is visible in the main checkout at once; merging it is the
   user's. A failed commit (a hook, for example) keeps the changes and says so on the card.
@@ -164,6 +164,15 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   offers the chosen project's branches with its default as target, proposes a source branch (checked with `git check-ref-format`)
   and says that successful turns commit and push. Start is refused without Git
   `user.name`/`user.email`; Mozaik never changes Git config.
+- **Commit messages** are the agent's: every agent is told (with its autonomy instruction)
+  not to run `git add`/`commit`/`push` and to end its answer with the turn's commit message in
+  a fenced `commit` block, in English and Conventional Commits 1.0.0. Mozaik still runs the
+  commit, because Codex's `workspace-write` sandbox keeps `.git` read-only (tried with
+  `codex sandbox`: `git add` and `git commit` are refused in a worktree and in a clone, and a
+  writable root does not lift it). A first line that is not a Conventional Commits subject,
+  or no block, gives `chore: apply agent changes` and a note on the card. A JIRA task's
+  commits end with the footer `JIRA: <key>` (added unless the agent wrote it), which links
+  them to the issue; the block is left out of the merge request's description.
 - **Branch name rule:** Settings → Tasks → Agent work takes one regular expression (the
   team's convention, such as a GitLab push rule's branch name rule; preference
   `taskBranchRule`). A new task branch, local or a remote source branch, must match it: Start
