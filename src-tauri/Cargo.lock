@@ -2283,7 +2283,7 @@ dependencies = [
 
 [[package]]
 name = "mozaik"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "fs2",
  "ignore",

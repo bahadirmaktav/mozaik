@@ -1875,6 +1875,25 @@ Merged into `main` for v0.20.0.
   `opencode.exe` (1.19.6), `codex.exe` and `claude.exe` on the real `PATH` and each ran
   `--version`. Not run natively: a Tasks agent started with OpenCode from the app.
 
+## v0.20.1 release preparation
+
+- Version 0.20.1 in `package.json`, `src-tauri/Cargo.toml` and `tauri.conf.json` (and the lock
+  files), and the README. A patch release: the two fixes above, so GitLab can be connected
+  where Windows refuses the credential store and a Tasks OpenCode agent installed with npm
+  starts.
+- **Upgrading from v0.20.0:** SonarQube, GitLab and JIRA tokens kept in the credential store
+  are not migrated: Settings shows those connections without a token, and the user enters it
+  again ([037](decisions/037-tokens-in-app-config.md)).
+- **Security check.** `npm audit`: no vulnerability. `cargo audit` (1590 advisories, 521
+  crates): no vulnerability, six allowed warnings (nine in v0.20.0; `keyring` and its Secret
+  Service stack were removed). No dependency added; the CSP and the capability are unchanged.
+  Tokens are now plain text in the user's profile, as decision 037 records.
+- **Checks run for this release (2026-11-30, Windows):** Rust tests (180 passed, 1 ignored),
+  Clippy with `-D warnings`, `cargo fmt --check`; vitest (209), the full Playwright suite
+  (157), the production offline test, the build and the format check.
+  - Not done: the installer was not built here, and connecting GitLab or starting a Tasks
+    OpenCode agent was not run natively.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,
