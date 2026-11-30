@@ -2008,7 +2008,7 @@ Merged into `main` for v0.20.0.
   branch that does not match it, in the form and again in Rust (`regex`, RE2 syntax) before
   any Git command; an existing local branch is not checked.
 - Checks: the Tasks E2E scenarios (14) with the refusal, the workspace E2E scenarios (32),
-  Vitest (210), the build, Prettier, `cargo fmt`, Clippy and the Rust tests (190) passed. Not
+  Vitest (210), the build, Prettier, `cargo fmt`, Clippy and the Rust tests (189, one ignored) passed. Not
   run in the desktop app or against a GitLab push rule.
 
 ## Platform checks still required
