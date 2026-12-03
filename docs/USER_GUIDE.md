@@ -165,8 +165,7 @@ connection (its address and a personal access token in Workspace Settings → Ta
 them as you type (or type an issue key); **Enter** or a click adds the issue to that column
 (the palette's Add JIRA Task does the same). A JIRA task's title, priority, labels and
 description are JIRA's and shown read only, with its key and its JIRA status; its labels
-filter the board as local ones do. Its own text is the **Agent brief**, what the agent should
-do, given to the agent after the issue and its JIRA description. Its column is the board's:
+filter the board as local ones do. Its column is the board's:
 moving it changes nothing in JIRA. **Refresh** (and opening the panel) reads the JIRA tasks
 again; one JIRA no longer returns is marked not found. Removing a JIRA task takes only its card
 off the board. Starting the agent (or a follow-up) moves its card to In Progress, and the end

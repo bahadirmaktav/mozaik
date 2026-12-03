@@ -2113,7 +2113,9 @@ Merged into `main` for v0.20.0.
   searches the user's open assigned issues (`task_jira_search`) and adds the one picked
   (`task_jira_add`).
 - **JIRA tasks are read only:** their title, priority, labels and description are shown as text.
-  Their own text is the agent brief, given to the agent after the issue.
+- **The agent's prompt** is the last field of Start work, made from the task (a JIRA task's
+  key, summary and description) and editable; the user's text is saved with the task
+  (`agentPrompt`) and Reset makes it from the task again.
 - **Refresh** (`task_jira_refresh`) re-reads only the issues on the board and marks missing ones.
 - **Removed:** moves, edits, Log work, time tracking and the board ID.
 - **Agent work moves the card:** a start or follow-up moves it to In Progress, the turn's end

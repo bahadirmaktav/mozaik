@@ -28,13 +28,21 @@ JIRA's fields are only shown, and the agent's work moves the card.
 - **A JIRA task is JIRA's, read only:** title (its summary), priority (JIRA's name, with
   Mozaik's Low/Medium/High level from it for the card's icon), labels and description
   (converted from wiki markup to Markdown by `task_jira_markup.rs`). Rust refuses a title,
-  priority or label change of a JIRA task.
+  description, priority or label change of a JIRA task.
   - The details show these as text, with the issue key, its URL in the tooltip and JIRA's
     status as a badge.
-  - The task's own description is the **agent brief**: Mozaik's text, edited and saved as a
-    local description is (Markdown, saved 600 ms after typing pauses).
-  - The agent is given `Task: KEY summary`, JIRA's description and then `Instructions:` with
-    the brief.
+  - JIRA's description is the task's description; the task's own `descriptionMarkdown` stays
+    empty.
+- **The agent's prompt is the last field of Start work, under Agent** (the user asked on
+  2026-12-03, replacing a separate "agent brief" field in the task's details). It shows the
+  whole text the agent is given, so nothing is added out of sight:
+  - Made from the task until the user edits it: `Task: KEY summary` and JIRA's description for
+    a JIRA task, `Task: title` and the description for a local one.
+  - Edited, it is the task's `agentPrompt`, saved 600 ms after typing pauses and on Start; a
+    refresh or a description change leaves it. **Reset** forgets it (`agentPrompt: null`) and
+    the made prompt shows again, with the task's current text.
+  - Start needs a prompt that is not empty. How the agent works (on its own, without asking)
+    stays Rust's instruction to every agent.
 - **Status is the board's.** Moving a JIRA card (drag, the details' Status, the agent) changes
   nothing in JIRA. Writing the column back to JIRA through a transition may become a setting
   later; it is not part of this decision.
@@ -52,7 +60,7 @@ JIRA's fields are only shown, and the agent's work moves the card.
   JIRA refuses the batch because a key no longer exists, each issue is read on its own). It
   runs on the toolbar's Refresh, the palette's Refresh JIRA Tasks, and when the panel opens
   with JIRA tasks on the board. It updates the read-only fields and keeps the column, the order
-  and the brief. An issue JIRA no longer returns is marked "not found" and kept until the user
+  and the edited prompt. An issue JIRA no longer returns is marked "not found" and kept until the user
   removes it. Nothing polls.
 - **Removing** a JIRA task (Delete in the details, the Delete key, Clear Done) takes only its
   card off the board; the issue stays in JIRA. A task with agent work loses it first, as a
@@ -67,7 +75,8 @@ JIRA's fields are only shown, and the agent's work moves the card.
 - `Status` gains `in_review`.
 - A JIRA task's `jira` is `{origin, key, url, descriptionMarkdown, statusName, priorityName,
 updated, missing}`. The task's `title`, `labels` and `priority` mirror JIRA's, and its
-  `descriptionMarkdown` is the agent brief.
+  `descriptionMarkdown` is empty.
+- Every task may have `agentPrompt`, the prompt the user wrote in Start work (below).
 - `preferences` holds only `selection`. `jiraBoard`, `preferences.mode` and
   `preferences.jiraSelection` are gone.
 
@@ -77,7 +86,7 @@ beside `tasks.json`). Dropping those would leave their worktree or clone behind,
 folder with changes is never removed silently. They become cards:
 
 - at the end of their status column;
-- with JIRA's converted description kept read only and an empty brief.
+- with JIRA's converted description kept read only.
 
 On the first save the old file is kept as `tasks-v2.json`, as 038 kept `tasks-v1.json`. An
 older Mozaik refuses the new file without changing it.
