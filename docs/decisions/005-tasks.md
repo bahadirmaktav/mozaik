@@ -4,6 +4,8 @@ Specification: local `.plans/Tessera_v0.4_Tasks_Plan.md` (gitignored like earlie
 
 Since 2026-11-30 a task has labels instead of one list, and the Inbox is the No Label
 selection ([038](038-tasks-labels.md)); the sections below are updated where lists were.
+Since 2026-12-03 there are four statuses, To Do, In Progress, In Review and Done, on one board
+with JIRA issues the user adds ([040](040-tasks-one-board.md)).
 
 ## Integration map (phase 1)
 

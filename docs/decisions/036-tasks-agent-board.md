@@ -1,5 +1,10 @@
 # 036 — Tasks agent board: Kanban, coding agents, GitLab and JIRA
 
+> Since [040](040-tasks-one-board.md) (2026-12-03) the board has four columns (To Do, In
+> Progress, In Review, Done), JIRA issues are added one by one, and agent work moves its card
+> to In Progress and In Review (never into or out of Done). The rules below on columns, JIRA and
+> moves are updated by it.
+
 The user approved a plan (kept outside the repository) that turns Tasks into a board where a
 task can be handed to a coding agent and reviewed. It deliberately extends V0.4 (decision
 [005](005-tasks.md)), which kept Kanban and JIRA out of scope, and the offline and process

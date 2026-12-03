@@ -2105,6 +2105,28 @@ Merged into `main` for v0.20.0.
   - Not done: the installer was not built here, and nothing ran against a real JIRA (board,
     transitions, edits, Log work) or in WebView2/WebKitGTK for the new Tasks views.
 
+## Tasks: one board, JIRA issues added one by one ([040](decisions/040-tasks-one-board.md), 2026-12-03)
+
+- **One board, four columns:** To Do, In Progress, In Review and Done. The Local/JIRA toggle
+  and the mirrored JIRA board are gone.
+- **Adding JIRA issues:** a column's + offers Local or JIRA when JIRA is connected; JIRA
+  searches the user's open assigned issues (`task_jira_search`) and adds the one picked
+  (`task_jira_add`).
+- **JIRA tasks are read only:** their title, priority, labels and description are shown as text.
+  Their own text is the agent brief, given to the agent after the issue.
+- **Refresh** (`task_jira_refresh`) re-reads only the issues on the board and marks missing ones.
+- **Removed:** moves, edits, Log work, time tracking and the board ID.
+- **Agent work moves the card:** a start or follow-up moves it to In Progress, the turn's end
+  to In Review (Rust, `task_agent_processes.rs`). Done stays the user's.
+- **`tasks.json` is schema 3:** a schema 2 file drops its mirrored issues, except those with
+  agent work, and keeps `tasks-v2.json`.
+- **Tests:** `tasks.rs` (four columns, migration, read-only JIRA fields, refresh, agent moves),
+  `task_jira.rs` (search JQL, parsing), vitest (grouping, labels, agent prompt), and Playwright
+  `tasks.spec.ts` (four columns; adding a JIRA issue by search; read-only details; a move sends
+  nothing to JIRA; removal).
+- **Not run:** a real JIRA (search, add, refresh), a v0.21.0 `tasks.json` migrated in the
+  desktop app, an agent turn moving a card in WebView2/WebKitGTK.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

@@ -69,9 +69,9 @@ These invariants must remain true:
   is the Tasks agent board (`docs/decisions/036-tasks-agent-board.md`): Rust's GitLab and JIRA
   requests (tokens in `credentials.json`, same-origin redirects only) and remote
   tasks' `git clone`/`git push`, only on the user's connect, search, start, publish, retry or
-  Done, and the JIRA board's refresh (on Refresh or when the board is shown), moves, edits and the
-  user's Log work
-  (`docs/decisions/039-tasks-jira-board.md`); nothing polls.
+  Done, and the read-only JIRA requests of the user's search and add of an issue and the
+  refresh of the issues on the board (on Refresh or when the panel opens); nothing is written
+  to JIRA (`docs/decisions/040-tasks-one-board.md`); nothing polls.
 - Shell execution exists only as user-driven interactive PTY sessions in the Terminal plugin,
   the IDE bottom panel's Terminal view (the same sessions, started in the project folder
   the first time that view is shown) and the IDE's coding agent panels, where the user's press
@@ -168,17 +168,19 @@ These invariants must remain true:
   archives, remote
   file systems and OS drag-and-drop out of scope (see `docs/decisions/004-file-manager.md`).
 - Tasks is one application-wide panel over tasks with labels (shown all, without a label or
-  by one label; `docs/decisions/038-tasks-labels.md`), three statuses, manual order,
+  by one label; `docs/decisions/038-tasks-labels.md`), four statuses (To Do, In Progress, In
+  Review, Done), manual order,
   priorities and a Markdown description, stored in one local JSON file owned by
   Rust. Never delete a task without confirmation, never overwrite a damaged or newer
   `tasks.json`, and keep search, other filters, due dates, reminders, subtasks, task context
   menus, sync and SQLite out of scope (see `docs/decisions/005-tasks.md`). From 900 px it is a
   Kanban board whose tasks can be handed to one coding agent session each, in a local worktree
-  or a GitLab clone that publishes one merge request; only the user moves a task (agent work
-  moves none) and dirty or unpushed task folders are never removed
-  (`docs/decisions/036-tasks-agent-board.md`). A separate JIRA board mirrors the user's issues
-  on the configured JIRA board: its columns, transitions and edits go to JIRA, never
-  overwriting a newer JIRA change (`docs/decisions/039-tasks-jira-board.md`).
+  or a GitLab clone that publishes one merge request; agent work moves its card to In Progress
+  and In Review, only the user moves a task into or out of Done, and dirty or unpushed task
+  folders are never removed (`docs/decisions/036-tasks-agent-board.md`). A new task is local or
+  one of the user's assigned JIRA issues, picked by searching; a JIRA task's title,
+  description, priority and labels are JIRA's and read only, its own text is the agent brief,
+  and its column is Mozaik's alone (`docs/decisions/040-tasks-one-board.md`).
 - Excalidraw is the unmodified Excalidraw editor in a panel, pinned to an exact version. Its
   toolbar, canvas, menus and shortcuts stay as they are; only file actions that would write
   outside Mozaik's save path are replaced. Drawings are local `.excalidraw` files with one
@@ -347,8 +349,8 @@ These invariants must remain true:
   read-modify-write with atomic save. `src-tauri/src/panels.rs`: the per-process owner of
   single-panel plugins (Tasks, Notes). `task_agents.rs`: per-task agent sessions and local
   worktrees in app data; `task_agent_processes.rs`: the provider processes and their
-  protocols, publish and Done cleanup; `task_gitlab.rs` and `task_jira.rs`: the GitLab and JIRA
-  connections.
+  protocols, publish and Done cleanup; `task_gitlab.rs` and `task_jira.rs`: the GitLab connection and
+  the JIRA search, add and refresh of the issues on the board.
 - `src-tauri/src/notes.rs`: the notes folder (`notesFolder` preference): scan, path
   resolution inside it, revision-checked note saves, no-replace create/rename/move and Trash.
 - `src-tauri/src/cargo.rs`: Rust (`docs/decisions/033-rust.md`): rustup's tools,

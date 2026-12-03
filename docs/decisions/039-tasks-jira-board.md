@@ -1,5 +1,9 @@
 # 039 — Tasks: a local board and a JIRA board
 
+> **Superseded by [040](040-tasks-one-board.md) (2026-12-03):** one board with To Do, In Progress,
+> In Review and Done; JIRA issues are added one by one and shown read only; agent work moves
+> its card; nothing is written to JIRA. This record describes v0.21.0.
+
 Until now JIRA issues were imported as tasks among local ones ([036](036-tasks-agent-board.md)).
 A JIRA task was half JIRA's and half Mozaik's: its column could differ from JIRA's until the
 next import, so imports needed rules for who wins, and Start and Done offered transitions on

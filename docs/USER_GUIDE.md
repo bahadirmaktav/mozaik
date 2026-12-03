@@ -139,7 +139,7 @@ Every new File Manager starts in home: like other panels, it is not restored aft
 Add **Tasks** for a small personal task list. There is one Tasks panel per application; opening
 it again focuses the existing one. The list picker switches between All Lists, the permanent
 Inbox and your own lists, and offers New List and Manage Lists (rename, delete; a deleted
-list's tasks move to the Inbox). Tasks are grouped into Todo, In Progress and Done; use
+list's tasks move to the Inbox). Tasks are grouped into To Do, In Progress, In Review and Done; use
 **+ Add Task** and **Enter** to add one at the end of a section (**Escape** cancels). Drag the
 handle to reorder or change status, or use **Ctrl+Up/Down** on a focused task. A wide panel
 (900 px or more) shows the sections as a board of cards, as in JIRA. Click a task to open its
@@ -159,17 +159,18 @@ change is saved automatically to a local `tasks.json`; the selected list survive
 Priorities are colored (High red, Medium amber, Low green); under **All Lists** each task
 starts with its list as a colored label (Inbox gray, other lists a fixed color each).
 
-The toolbar's right side shows whether GitLab and JIRA are connected (a filled dot) and
-switches between the **Local** board and the **JIRA** board (with a JIRA connection in
-Workspace Settings → Tasks). The JIRA board shows the issues of your board assigned to you in
-the board's own columns; it is read when you show it or press Refresh. Moving a card to
-another column (by dragging it or with its Status) applies JIRA's transition, and a card's
-title, description (JIRA wiki markup), priority and labels are saved in JIRA. Under the
-description, **Time tracking** shows the issue's logged time, remaining estimate and original
-estimate as JIRA keeps them (read only). **Log work** there logs time on the issue whenever
-you like, independently of its column: the time spent as JIRA writes it (`30m`, `2h 30m`,
-`1d`), when the work started (now by default) and an optional comment. JIRA lowers the
-remaining estimate by it, as its own Log work does.
+The toolbar's right side shows whether GitLab and JIRA are connected (a filled dot). With a JIRA
+connection (its address and a personal access token in Workspace Settings → Tasks), a column's
+**+** offers **Local** or **JIRA**: JIRA lists your open issues assigned to you and searches
+them as you type (or type an issue key); **Enter** or a click adds the issue to that column
+(the palette's Add JIRA Task does the same). A JIRA task's title, priority, labels and
+description are JIRA's and shown read only, with its key and its JIRA status; its labels
+filter the board as local ones do. Its own text is the **Agent brief**, what the agent should
+do, given to the agent after the issue and its JIRA description. Its column is the board's:
+moving it changes nothing in JIRA. **Refresh** (and opening the panel) reads the JIRA tasks
+again; one JIRA no longer returns is marked not found. Removing a JIRA task takes only its card
+off the board. Starting the agent (or a follow-up) moves its card to In Progress, and the end
+of its turn to In Review; only you move a card to Done.
 
 ## Excalidraw
 

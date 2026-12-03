@@ -786,24 +786,21 @@ Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent s
    commits, pushes and opens one non-draft merge request; a follow-up adds a commit to it. Make
    the API fail after a push: Publish Failed, Retry opens or links the merge request once.
 6. Done with an unmerged merge request asks first; an unpushed or dirty clone is kept.
-7. JIRA Server/Data Center board: switch to JIRA; the board's columns and your issues (open
-   and resolved in the last 14 days) appear in JIRA's order; the label picker lists their JIRA
-   labels and filters them, and the local board keeps its own label. Drag a card to each column (a
-   transition with a required screen shows JIRA's reason and the card stays); change title,
-   description (wiki markup survives unchanged in JIRA), priority and labels and check them in
-   JIRA; change the issue in JIRA, then edit it in Mozaik without refreshing: refused and
-   re-read. Start work moves no card; Done with agent work runs the checks, then the
-   transition; the merge request links the issue. Unassign an issue with agent work: after
-   Refresh it is under Other, off board, and can be deleted.
-   Time tracking: an issue with an estimate and logged work shows the same times and bar as
-   JIRA; one without shows none. Log work (`2h 30m`, a start time yesterday, a comment) appears
-   in the issue's Work Log with that start; one with the default start shows now in your
-   time zone; and lowers its remaining estimate; an invalid
-   duration is refused in Mozaik, and a board without time tracking shows JIRA's reason.
+7. JIRA Server/Data Center ([040](decisions/040-tasks-one-board.md)): connect with the origin
+   and a token only. A column's + → JIRA lists your open assigned issues; typing searches
+   them (words, an issue key in any case); one already on the board cannot be added again;
+   the issue added shows JIRA's summary, priority, labels, status and description (wiki
+   markup converted) read only. Edit its agent brief; Start gives the agent the key, summary,
+   JIRA description and brief. Move it between columns: nothing changes in JIRA. Starting the
+   agent moves the card to In Progress, the turn's end to In Review; Done stays the user's
+   and runs the checks; the merge request links the issue. Change the issue in JIRA, then
+   Refresh: the new fields show and the column and brief stay; delete or unassign it in JIRA
+   so it is no longer visible: Refresh marks it not found.
 8. Open Tasks with a `tasks.json` from v0.20.1 that has lists: each task shows its list as a
    label, Inbox tasks none; `tasks-v1.json` appears after the first change. Add a label with
-   the suggestions list (WebView2, WebKitGTK). Tasks imported from JIRA before the JIRA
-   board are on it after the first Refresh, not on the local board.
+   the suggestions list (WebView2, WebKitGTK). Open Tasks with a v0.21.0 `tasks.json` that has
+   a mirrored JIRA board: its issues are gone except those with agent work, which are cards
+   with an empty brief; `tasks-v2.json` appears after the first change.
 9. Clear Done with a task whose worktree has uncommitted changes: that task stays, with the
    reason; the others and their clean worktrees go.
 10. With the window unfocused, an approval request shows an OS notification.
