@@ -1,12 +1,14 @@
-// A local stand-in for the JIRA REST endpoints the Tasks JIRA board uses
-// (src-tauri/src/task_jira.rs), to try the board without a JIRA server. Development only:
-// it keeps its issues in memory and listens on the loopback interface.
+// A local stand-in for the JIRA REST endpoints Tasks uses (src-tauri/src/task_jira.rs), to
+// try adding JIRA issues without a JIRA server. Development only: it keeps its issues in
+// memory and listens on the loopback interface.
 //
 //   node scripts/jira-mock.mjs [--port 8089] [--issues 18] [--delay 0]
 //
-// In Mozaik connect the JIRA board with origin http://127.0.0.1:8089, board ID 1 and any
-// token (the token "bad" is refused with 401). Commands typed here change the server's copy,
-// as another JIRA user would: `touch KEY`, `move KEY STATUS`, `add SUMMARY`, `remove KEY`,
+// In Mozaik (Settings → Tasks) connect JIRA with origin http://127.0.0.1:8089 and any token
+// (the token "bad" is refused with 401). Every issue is the user's; those not Done are open.
+// The search understands only the JQL Mozaik sends: its assigned-issues filter, `text ~`,
+// `issuekey = "KEY"` and `issuekey in (…)` (an unknown key fails the query, as JIRA does).
+// Commands typed here change the server's copy, as another JIRA user would: `touch KEY`, `move KEY STATUS`, `add SUMMARY`, `remove KEY`,
 // `fail on|off`, `list`.
 
 import { createServer } from "node:http";
@@ -251,6 +253,56 @@ const routes = [
   ],
   [
     "GET",
+    /^\/rest\/api\/2\/search$/,
+    (_, response, __, url) => {
+      const jql = url.searchParams.get("jql") ?? "";
+      const max = Math.min(
+        Number(url.searchParams.get("maxResults") ?? 50),
+        100,
+      );
+      let found = [...issues.values()];
+      const list = jql.match(/issuekey in \(([^)]*)\)/);
+      const one = jql.match(/issuekey = "([^"]+)"/);
+      const keys = list
+        ? list[1].split(",").map((key) => key.trim().replace(/"/g, ""))
+        : one
+          ? [one[1]]
+          : null;
+      if (keys) {
+        // JIRA fails the whole query on a key that does not exist.
+        const missing = keys.find((key) => !issues.has(key));
+        if (missing)
+          return send(response, 400, {
+            errorMessages: [
+              `An issue with key '${missing}' does not exist for field 'issuekey'.`,
+            ],
+            errors: {},
+          });
+        found = found.filter((issue) => keys.includes(issue.key));
+      }
+      if (jql.includes("resolution = Unresolved"))
+        found = found.filter((issue) => issue.statusId !== "10002");
+      const text = jql.match(/text ~ "((?:[^"\\]|\\.)*)"/);
+      if (text) {
+        const words = text[1].toLowerCase().split(/\s+/).filter(Boolean);
+        found = found.filter((issue) => {
+          const haystack =
+            `${issue.key} ${issue.summary} ${issue.description}`.toLowerCase();
+          return words.every((word) => haystack.includes(word));
+        });
+      }
+      if (jql.includes("ORDER BY updated DESC"))
+        found.sort((a, b) => b.updated.localeCompare(a.updated));
+      send(response, 200, {
+        startAt: 0,
+        maxResults: max,
+        total: found.length,
+        issues: found.slice(0, max).map(issueJson),
+      });
+    },
+  ],
+  [
+    "GET",
     /^\/rest\/api\/2\/issue\/([A-Z]+-\d+)$/,
     (_, response, [key]) => {
       const issue = issues.get(key);
@@ -347,7 +399,7 @@ const server = createServer(async (request, response) => {
 
 server.listen(PORT, "127.0.0.1", () => {
   console.log(
-    `Mock JIRA on ${ORIGIN} — board ID ${BOARD_ID}, ${issues.size} issues, any token but "bad".`,
+    `Mock JIRA on ${ORIGIN} — ${issues.size} issues, any token but "bad".`,
   );
   console.log(
     "Commands: touch KEY | move KEY STATUS_ID | add SUMMARY | remove KEY | fail on|off | list",
