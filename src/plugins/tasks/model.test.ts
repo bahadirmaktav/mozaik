@@ -11,6 +11,7 @@ import {
   projectKey,
   selection,
   step,
+  taskPrompt,
 } from "./model";
 import {
   parseMarkdown,
@@ -141,15 +142,15 @@ describe("JIRA tasks on the board", () => {
     expect(priorityLevel(" Lowest ")).toBe("lowest");
     expect(priorityLevel("Urgent")).toBe("medium");
   });
-  it("give the agent the issue, JIRA's description and the brief", () => {
+  it("give the agent the issue and JIRA's description, or the user's prompt", () => {
     const jira = issue("MOZ-1", 0);
     jira.title = "Fix it";
     expect(agentPrompt(jira)).toBe("Task: MOZ-1 Fix it");
-    jira.jira!.descriptionMarkdown = "Steps";
-    jira.descriptionMarkdown = " Keep it small ";
-    expect(agentPrompt(jira)).toBe(
-      "Task: MOZ-1 Fix it\n\nJIRA description:\nSteps\n\nInstructions:\nKeep it small",
-    );
+    jira.jira!.descriptionMarkdown = " Steps ";
+    expect(agentPrompt(jira)).toBe("Task: MOZ-1 Fix it\n\nSteps");
+    jira.agentPrompt = "Only the backend";
+    expect(agentPrompt(jira)).toBe("Only the backend");
+    expect(taskPrompt(jira)).toBe("Task: MOZ-1 Fix it\n\nSteps");
     const local = { ...task("a", [], 0), descriptionMarkdown: "Why" };
     expect(agentPrompt(local)).toBe("Task: a\n\nWhy");
   });

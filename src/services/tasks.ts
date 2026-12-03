@@ -38,7 +38,7 @@ export interface Task {
   /** Names in the order given, each once; a JIRA issue's are JIRA's. */
   labels: string[];
   title: string;
-  /** A local task's description; a JIRA task's agent brief. */
+  /** A local task's description; empty for a JIRA task, whose description is JIRA's. */
   descriptionMarkdown: string;
   status: Status;
   priority: Priority;
@@ -47,6 +47,8 @@ export interface Task {
   updatedAt: string;
   /** Set on a JIRA issue the user added; its title, labels and priority are JIRA's. */
   jira?: JiraIssue;
+  /** The prompt Start work gives the agent, once the user changed it. */
+  agentPrompt?: string;
 }
 export interface TasksDocument {
   schemaVersion: number;
@@ -56,7 +58,10 @@ export interface TasksDocument {
 }
 export type TaskPatch = Partial<
   Pick<Task, "title" | "descriptionMarkdown" | "status" | "priority" | "labels">
->;
+> & {
+  /** `null` goes back to the prompt made from the task. */
+  agentPrompt?: string | null;
+};
 
 /** Rust owns the tasks file; every mutation resolves with the saved document. Mutable so
  * browser tests can substitute it. */

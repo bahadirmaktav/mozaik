@@ -162,10 +162,21 @@ async function installFakeBackend(page: Page, seed: boolean | "jira" = false) {
     b.updateTask = (id: string, patch: Task) =>
       save("updateTask", () => {
         const t = find(id);
-        if (t.jira && (patch.title || patch.priority || patch.labels))
+        if (
+          t.jira &&
+          (patch.title ||
+            patch.priority ||
+            patch.labels ||
+            patch.descriptionMarkdown !== undefined)
+        )
           throw new Error(
-            "A JIRA task's title, priority and labels are JIRA's",
+            "A JIRA task's title, description, priority and labels are JIRA's",
           );
+        // `null` forgets the user's prompt, as Rust does.
+        if ((patch as any).agentPrompt === null) {
+          delete (t as any).agentPrompt;
+          delete (patch as any).agentPrompt;
+        }
         if (patch.labels) patch.labels = checkLabels(patch.labels);
         if (patch.title !== undefined && !patch.title.trim())
           throw new Error("A task needs a title");
@@ -1011,7 +1022,7 @@ test("Clear Done deletes the shown Done tasks after a confirmation", async ({
   await expect(clear).toHaveCount(0);
 });
 
-test("a JIRA issue is added by searching the user's issues and is read only but its brief", async ({
+test("a JIRA issue is added by searching the user's issues and is read only but its prompt", async ({
   page,
 }) => {
   await start(page, "jira");
@@ -1048,7 +1059,7 @@ test("a JIRA issue is added by searching the user's issues and is read only but 
   ).toContainEqual(["add", "MOZ-9", "in_review"]);
   await search.press("Escape");
 
-  // The details show JIRA's fields as text; Status and the agent brief are Mozaik's.
+  // The details show JIRA's fields as text; Status and the agent's prompt are Mozaik's.
   await issue.click();
   const details = page.getByRole("complementary", { name: "Task details" });
   await expect(details.locator(".task-detail-key")).toHaveText("JIRA · MOZ-7");
@@ -1066,15 +1077,32 @@ test("a JIRA issue is added by searching the user's issues and is read only but 
   await expect(details.locator(".task-jira-description")).toContainText(
     "Because JIRA says so",
   );
-  const brief = details.getByRole("textbox", {
-    name: "Agent brief (Markdown)",
-  });
-  await brief.fill("Only touch the backend");
+  await expect(
+    details.getByRole("textbox", { name: "Description (Markdown)" }),
+  ).toHaveCount(0);
+  // The prompt Start work gives the agent is made from the issue until the user edits it;
+  // the edit is saved with the task and Reset makes it from the issue again.
+  const prompt = details
+    .getByRole("region", { name: "Start work" })
+    .getByRole("textbox", { name: "Prompt" });
+  const made =
+    "Task: MOZ-7 Imported issue\n\n## Why\n\nBecause **JIRA** says so";
+  await expect(prompt).toHaveValue(made);
+  await prompt.fill("Only touch the backend");
   await expect
     .poll(async () =>
       (await fake(page)).tasks.find((t: any) => t.id === "Issue"),
     )
-    .toMatchObject({ descriptionMarkdown: "Only touch the backend" });
+    .toMatchObject({ agentPrompt: "Only touch the backend" });
+  await details.getByRole("button", { name: "Reset" }).click();
+  await expect(prompt).toHaveValue(made);
+  await expect
+    .poll(
+      async () =>
+        (await fake(page)).tasks.find((t: any) => t.id === "Issue").agentPrompt,
+    )
+    .toBeUndefined();
+  await expect(details.getByRole("button", { name: "Reset" })).toHaveCount(0);
 
   // Moving a JIRA card is the board's alone: nothing is sent to JIRA.
   const sent = (await page.evaluate(() => (window as any).__tasks.jira)).length;

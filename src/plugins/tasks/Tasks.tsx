@@ -1398,10 +1398,10 @@ function TaskDetail({
                   <LabelsField doc={doc} task={task} />
                 )}
               </div>
-              {task.jira && (
+              {task.jira ? (
                 <div className="task-description">
                   <span className="task-field-name" aria-hidden="true">
-                    JIRA description
+                    Description
                   </span>
                   <Markdown
                     source={task.jira.descriptionMarkdown}
@@ -1410,74 +1410,65 @@ function TaskDetail({
                     empty="No description in JIRA"
                   />
                 </div>
-              )}
-              <div className="task-description">
-                <span className="task-field-name" aria-hidden="true">
-                  {task.jira ? "Agent brief" : "Description"}
-                </span>
-                {/* Edit and Preview sit in the text's own box, at its bottom right. */}
-                <div className="task-description-box">
-                  <div
-                    className="task-modes"
-                    role="group"
-                    aria-label={task.jira ? "Agent brief" : "Description"}
-                  >
-                    <button
-                      aria-pressed={mode === "edit"}
-                      onClick={() => setMode("edit")}
+              ) : (
+                <div className="task-description">
+                  <span className="task-field-name" aria-hidden="true">
+                    Description
+                  </span>
+                  {/* Edit and Preview sit in the text's own box, at its bottom right. */}
+                  <div className="task-description-box">
+                    <div
+                      className="task-modes"
+                      role="group"
+                      aria-label="Description"
                     >
-                      Edit
-                    </button>
-                    <button
-                      aria-pressed={mode === "preview"}
-                      onClick={() => setMode("preview")}
-                    >
-                      Preview
-                    </button>
+                      <button
+                        aria-pressed={mode === "edit"}
+                        onClick={() => setMode("edit")}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        aria-pressed={mode === "preview"}
+                        onClick={() => setMode("preview")}
+                      >
+                        Preview
+                      </button>
+                    </div>
+                    {mode === "edit" ? (
+                      <textarea
+                        className="task-markdown"
+                        aria-label="Description (Markdown)"
+                        placeholder="Add a description in Markdown"
+                        spellCheck={false}
+                        value={description?.value ?? task.descriptionMarkdown}
+                        onChange={(event) =>
+                          setDraft(
+                            task.id,
+                            "descriptionMarkdown",
+                            event.target.value,
+                          )
+                        }
+                        onBlur={() =>
+                          void commit(task.id, "descriptionMarkdown")
+                        }
+                      />
+                    ) : (
+                      <Markdown
+                        source={description?.value ?? task.descriptionMarkdown}
+                        className="task-preview"
+                        label="Description preview"
+                        empty="No description"
+                      />
+                    )}
                   </div>
-                  {mode === "edit" ? (
-                    <textarea
-                      className="task-markdown"
-                      aria-label={
-                        task.jira
-                          ? "Agent brief (Markdown)"
-                          : "Description (Markdown)"
-                      }
-                      placeholder={
-                        task.jira
-                          ? "What the agent should do, in Markdown"
-                          : "Add a description in Markdown"
-                      }
-                      spellCheck={false}
-                      value={description?.value ?? task.descriptionMarkdown}
-                      onChange={(event) =>
-                        setDraft(
-                          task.id,
-                          "descriptionMarkdown",
-                          event.target.value,
-                        )
-                      }
-                      onBlur={() => void commit(task.id, "descriptionMarkdown")}
-                    />
-                  ) : (
-                    <Markdown
-                      source={description?.value ?? task.descriptionMarkdown}
-                      className="task-preview"
-                      label={
-                        task.jira
-                          ? "Agent brief preview"
-                          : "Description preview"
-                      }
-                      empty={task.jira ? "No agent brief" : "No description"}
-                    />
+                  {description?.error && (
+                    <p className="tasks-error" role="alert">
+                      {description.error}
+                    </p>
                   )}
                 </div>
-                {description?.error && (
-                  <p className="tasks-error" role="alert">
-                    {description.error}
-                  </p>
-                )}
-              </div>
+              )}
             </>
           )}
         </section>
@@ -1940,10 +1931,13 @@ function StartWorkForm({ task }: { task: Task }) {
   const [remoteBranches, setRemoteBranches] = useState<string[] | null>(null);
   const [targetBranch, setTargetBranch] = useState("");
   const [sourceBranch, setSourceBranch] = useState(defaultBranch);
-  /** The agent is given the task itself: its title and description, as saved; a JIRA task's
-   * issue (key, summary, JIRA's description) and then the user's agent brief. How it works
-   * (on its own, without asking) is Rust's instruction to every agent. */
-  const prompt = agentPrompt(task);
+  /** The agent is given the prompt at the form's end: made from the task (its title and
+   * description; a JIRA task's key, summary and JIRA's description) until the user changes
+   * it, then the user's text, saved with the task. How it works (on its own, without asking)
+   * is Rust's instruction to every agent. */
+  const promptDraft = draftOf(task.id, "agentPrompt");
+  const prompt = promptDraft?.value ?? agentPrompt(task);
+  const promptChanged = !!promptDraft || task.agentPrompt !== undefined;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // A new branch must follow the branch name rule (Rust checks it again on start).
@@ -2062,6 +2056,8 @@ function StartWorkForm({ task }: { task: Task }) {
     setBusy(true);
     setError(null);
     const picked = { model: model || null, effort: effort || null };
+    // The prompt the agent starts with stays the task's.
+    await commit(task.id, "agentPrompt");
     try {
       if (mode === "local")
         await taskAgentsBackend.startLocal({
@@ -2357,6 +2353,38 @@ function StartWorkForm({ task }: { task: Task }) {
           </label>
         </>
       )}
+      <div className="task-start-field">
+        <span className="task-start-prompt-name">
+          <span id={`task-start-prompt-${task.id}`}>Prompt</span>
+          {promptChanged && (
+            <button
+              type="button"
+              className="task-start-prompt-reset"
+              title="Make the prompt from the task again"
+              onClick={() => {
+                discardDraft(task.id, "agentPrompt");
+                void tasks.update(task.id, { agentPrompt: null });
+              }}
+            >
+              Reset
+            </button>
+          )}
+        </span>
+        <textarea
+          aria-labelledby={`task-start-prompt-${task.id}`}
+          spellCheck={false}
+          value={prompt}
+          onChange={(event) =>
+            setDraft(task.id, "agentPrompt", event.target.value)
+          }
+          onBlur={() => void commit(task.id, "agentPrompt")}
+        />
+        {promptDraft?.error && (
+          <p className="tasks-error" role="alert">
+            {promptDraft.error}
+          </p>
+        )}
+      </div>
       {ruleRefuses && (
         <p className="tasks-error" role="alert">
           The branch name does not follow the branch name rule of Settings →

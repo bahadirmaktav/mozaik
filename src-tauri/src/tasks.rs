@@ -22,6 +22,8 @@ const MAX_LABEL: usize = 80;
 const MAX_LABELS: usize = 50;
 const MAX_TITLE: usize = 500;
 const MAX_DESCRIPTION: usize = 100_000;
+/// Room for a JIRA description and the task's lines around it.
+const MAX_PROMPT: usize = 2 * MAX_DESCRIPTION;
 
 /// The board's columns, in order.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,7 +42,7 @@ pub enum Priority {
     High,
 }
 /// A JIRA issue the user added to the board, as Mozaik last read it. JIRA owns these fields
-/// and Mozaik only shows them (decision 040); the task's own description is the agent brief.
+/// and Mozaik only shows them (decision 040).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct JiraIssue {
@@ -75,7 +77,7 @@ pub struct Task {
     #[serde(default)]
     pub labels: Vec<String>,
     pub title: String,
-    /// A local task's description; a JIRA task's agent brief.
+    /// A local task's description; empty for a JIRA task, whose description is JIRA's.
     pub description_markdown: String,
     pub status: Status,
     pub priority: Priority,
@@ -85,6 +87,10 @@ pub struct Task {
     pub updated_at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jira: Option<JiraIssue>,
+    /// The prompt Start work gives the agent, once the user changed it; without it the form
+    /// offers one made from the task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_prompt: Option<String>,
 }
 /// The tasks a panel shows: all, those without a label, or those with one label.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
@@ -120,6 +126,15 @@ pub struct TaskPatch {
     status: Option<Status>,
     priority: Option<Priority>,
     labels: Option<Vec<String>>,
+    /// `null` forgets the user's prompt; absent leaves it.
+    #[serde(default, deserialize_with = "present")]
+    agent_prompt: Option<Option<String>>,
+}
+/// A field that was sent, even as `null`.
+fn present<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(deserializer).map(Some)
 }
 
 fn check_label(label: &str) -> Result<String, String> {
@@ -228,7 +243,7 @@ fn is_jira(task: &Value) -> bool {
 /// A version 2 document as version 3. The JIRA board's mirrored issues go, except those with
 /// agent work (`has_agent_work`): removing them would leave their worktree or clone behind, so
 /// they become cards at the end of their column, with JIRA's description kept read only and
-/// an empty agent brief. The board, the mode and the JIRA board's selection go.
+/// an empty description. The board, the mode and the JIRA board's selection go.
 fn migrate_v2(mut value: Value, has_agent_work: impl Fn(&str) -> bool) -> Result<Value, String> {
     let object = value.as_object_mut().ok_or("not an object")?;
     object.remove("jiraBoard");
@@ -372,6 +387,7 @@ impl Document {
             created_at: now.clone(),
             updated_at: now,
             jira: None,
+            agent_prompt: None,
         });
         Ok(id)
     }
@@ -410,6 +426,7 @@ impl Document {
             created_at: now.clone(),
             updated_at: now,
             jira: None,
+            agent_prompt: None,
         });
         put_issue(self.tasks.last_mut().expect("pushed"), issue);
         Ok(id)
@@ -424,7 +441,7 @@ impl Document {
             .collect()
     }
     /// A refresh of the issues `asked` from `origin`: those JIRA returned take its fields, the
-    /// others are marked missing. Columns, order and agent briefs stay Mozaik's.
+    /// others are marked missing. Columns, order and agent prompts stay Mozaik's.
     pub(crate) fn refresh_jira_issues(
         &mut self,
         origin: &str,
@@ -453,9 +470,12 @@ impl Document {
     }
     pub fn update_task(&mut self, id: &str, patch: TaskPatch) -> Result<(), String> {
         if self.task(id)?.jira.is_some()
-            && (patch.title.is_some() || patch.priority.is_some() || patch.labels.is_some())
+            && (patch.title.is_some()
+                || patch.description_markdown.is_some()
+                || patch.priority.is_some()
+                || patch.labels.is_some())
         {
-            return Err("A JIRA task's title, priority and labels are JIRA's".into());
+            return Err("A JIRA task's title, description, priority and labels are JIRA's".into());
         }
         let title = patch.title.as_deref().map(check_title).transpose()?;
         let labels = patch.labels.as_deref().map(check_labels).transpose()?;
@@ -466,6 +486,13 @@ impl Document {
                 "Descriptions can have at most {MAX_DESCRIPTION} characters"
             ));
         }
+        if let Some(Some(text)) = &patch.agent_prompt
+            && text.chars().count() > MAX_PROMPT
+        {
+            return Err(format!(
+                "An agent prompt can have at most {MAX_PROMPT} characters"
+            ));
+        }
         let key = patch.status.map(|s| self.next_key(s));
         let task = self.task(id)?;
         if let Some(title) = title {
@@ -473,6 +500,9 @@ impl Document {
         }
         if let Some(text) = patch.description_markdown {
             task.description_markdown = text;
+        }
+        if let Some(prompt) = patch.agent_prompt {
+            task.agent_prompt = prompt;
         }
         if let Some(priority) = patch.priority {
             task.priority = priority;
@@ -583,7 +613,7 @@ impl Document {
         Ok(())
     }
 }
-/// Writes what JIRA said about an issue into its task; the agent brief, status and order stay.
+/// Writes what JIRA said about an issue into its task; the agent prompt, status and order stay.
 fn put_issue(task: &mut Task, issue: ImportedIssue) {
     let mut jira = issue.jira;
     jira.description_markdown = fit_description(jira.description_markdown);
@@ -1225,7 +1255,10 @@ mod tests {
         assert_eq!(document.tasks.len(), 2, "the mirrored copy goes");
         assert_eq!(titles(&document, Status::InProgress), ["local", "Worked"]);
         let kept = document.tasks.iter().find(|t| t.id == worked).unwrap();
-        assert_eq!(kept.description_markdown, "", "an empty agent brief");
+        assert_eq!(
+            kept.description_markdown, "",
+            "JIRA's description is the issue's"
+        );
         assert_eq!(kept.labels, ["backend"]);
         let jira = kept.jira.as_ref().unwrap();
         assert_eq!(jira.description_markdown, "JIRA text");
@@ -1273,7 +1306,7 @@ mod tests {
     }
 
     #[test]
-    fn jira_issues_are_added_once_and_only_their_brief_and_column_change() {
+    fn jira_issues_are_added_once_and_only_their_prompt_and_column_change() {
         let (_dir, tasks) = store();
         tasks
             .update(|d| d.create_task(&[], Status::Todo, "local"))
@@ -1317,6 +1350,10 @@ mod tests {
                 labels: Some(Vec::new()),
                 ..Default::default()
             },
+            TaskPatch {
+                description_markdown: Some("Mine".into()),
+                ..Default::default()
+            },
         ] {
             let t = one.clone();
             let error = tasks.update(move |d| d.update_task(&t, patch)).unwrap_err();
@@ -1329,7 +1366,7 @@ mod tests {
                     &t,
                     TaskPatch {
                         status: Some(Status::InReview),
-                        description_markdown: Some("Fix it this way".into()),
+                        agent_prompt: Some(Some("Fix it this way".into())),
                         ..Default::default()
                     },
                 )
@@ -1337,9 +1374,23 @@ mod tests {
             .unwrap();
         let moved = task(&document, &one);
         assert_eq!(
-            (moved.status, moved.description_markdown.as_str()),
-            (Status::InReview, "Fix it this way")
+            (moved.status, moved.agent_prompt.as_deref()),
+            (Status::InReview, Some("Fix it this way"))
         );
+        // `null` forgets the user's prompt; a patch without it keeps it.
+        let patch = |json: &str| serde_json::from_str::<TaskPatch>(json).unwrap();
+        let t = one.clone();
+        let kept = tasks
+            .update(move |d| d.update_task(&t, patch(r#"{"status":"in_review"}"#)))
+            .unwrap()
+            .0;
+        assert!(task(&kept, &one).agent_prompt.is_some());
+        let t = one.clone();
+        let forgot = tasks
+            .update(move |d| d.update_task(&t, patch(r#"{"agentPrompt":null}"#)))
+            .unwrap()
+            .0;
+        assert_eq!(task(&forgot, &one).agent_prompt, None);
         let t = one.clone();
         let (document, _) = tasks
             .update(move |d| d.move_task(&t, Status::Done, None, None))
@@ -1378,7 +1429,7 @@ mod tests {
                 d.update_task(
                     &t,
                     TaskPatch {
-                        description_markdown: Some("brief".into()),
+                        agent_prompt: Some(Some("prompt".into())),
                         ..Default::default()
                     },
                 )
@@ -1411,7 +1462,11 @@ mod tests {
         assert_eq!(renamed.title, "One renamed");
         assert_eq!(renamed.labels, ["ui"]);
         assert_eq!(renamed.status, Status::InProgress, "the column is Mozaik's");
-        assert_eq!(renamed.description_markdown, "brief", "the brief stays");
+        assert_eq!(
+            renamed.agent_prompt.as_deref(),
+            Some("prompt"),
+            "the prompt stays"
+        );
         assert_eq!(renamed.jira.as_ref().unwrap().status_name, "In Review");
         let two = document.tasks.iter().find(|t| t.title == "Two").unwrap();
         assert!(two.jira.as_ref().unwrap().missing);

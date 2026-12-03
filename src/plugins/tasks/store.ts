@@ -18,7 +18,7 @@ export interface TasksView {
   screen: Screen;
   collapsed: Collapsed;
 }
-export type DraftField = "title" | "descriptionMarkdown";
+export type DraftField = "title" | "descriptionMarkdown" | "agentPrompt";
 /** Text typed in the details that is not yet saved. It is shown instead of the saved
  * value until a save of exactly this text succeeds. */
 export interface Draft {
@@ -184,9 +184,9 @@ export function setDraft(task: string, field: DraftField, value: string) {
   };
   draft.value = value;
   clearTimeout(draft.timer);
-  // Descriptions (and JIRA tasks' agent briefs) save shortly after typing pauses; titles
-  // save on Enter or blur.
-  if (field === "descriptionMarkdown")
+  // Descriptions and agent prompts save shortly after typing pauses; titles save on Enter
+  // or blur.
+  if (field !== "title")
     draft.timer = window.setTimeout(
       () => void commit(task, field),
       DESCRIPTION_DELAY,

@@ -110,15 +110,18 @@ export function priorityLevel(name: string): PriorityLevel {
   return "medium";
 }
 
-/** What Start gives the agent: a local task's title and description; a JIRA task's key and
- * summary, JIRA's description and the user's agent brief (decision 040). */
-export function agentPrompt(task: Task) {
-  const brief = task.descriptionMarkdown.trim();
-  if (!task.jira)
-    return brief ? `Task: ${task.title}\n\n${brief}` : `Task: ${task.title}`;
-  const parts = [`Task: ${task.jira.key} ${task.title}`];
-  const described = task.jira.descriptionMarkdown.trim();
-  if (described) parts.push(`JIRA description:\n${described}`);
-  if (brief) parts.push(`Instructions:\n${brief}`);
-  return parts.join("\n\n");
+/** The prompt made from the task: a local task's title and description; a JIRA task's key,
+ * summary and JIRA's description (decision 040). */
+export function taskPrompt(task: Task) {
+  const heading = task.jira
+    ? `Task: ${task.jira.key} ${task.title}`
+    : `Task: ${task.title}`;
+  const described = (
+    task.jira ? task.jira.descriptionMarkdown : task.descriptionMarkdown
+  ).trim();
+  return described ? `${heading}\n\n${described}` : heading;
 }
+
+/** What Start work gives the agent: the user's prompt once they changed it, otherwise the
+ * one made from the task. */
+export const agentPrompt = (task: Task) => task.agentPrompt ?? taskPrompt(task);
