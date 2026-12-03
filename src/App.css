@@ -1166,25 +1166,6 @@ button.danger:hover {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* Local or JIRA: two boards that never mix. */
-.tasks-modes {
-  display: inline-flex;
-  flex: none;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  overflow: hidden;
-}
-.tasks-modes button {
-  padding: 2px 10px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--muted);
-}
-.tasks-modes button[aria-pressed="true"] {
-  background: var(--selection, var(--surface));
-  color: var(--text);
-}
 .tasks-picker {
   display: flex;
   align-items: center;
@@ -1651,14 +1632,67 @@ button.danger:hover {
   min-width: 0;
   padding: 4px 6px;
 }
+/* Local or JIRA for a new task; JIRA lists the user's open issues found by the search. */
+.tasks-add-kind {
+  flex-basis: 100%;
+}
+.tasks-jira-results {
+  flex-basis: 100%;
+  max-height: 220px;
+  margin: 0;
+  padding: 2px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--canvas);
+  list-style: none;
+}
+.tasks-jira-results li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: baseline;
+  padding: 4px 6px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.tasks-jira-results li.active {
+  background: var(--selection, var(--surface));
+}
+.tasks-jira-results li[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: default;
+}
+.task-jira-result-key {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.task-jira-result-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-jira-result-status {
+  color: var(--muted);
+  font-size: calc(11px * var(--ide-zoom));
+  white-space: nowrap;
+}
+.tasks-jira-search-state {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: calc(11px * var(--ide-zoom));
+}
+.tasks-jira-search-state:empty {
+  display: none;
+}
 /* At board width the same status groups become Kanban columns of JIRA-like cards: the title
    on top, the list, issue key, agent state and priority below it. Keeping the existing rows,
    anchors and pointer model means resizing a panel never changes task data or drag semantics. */
 @container (min-width: 900px) {
   .tasks-sections {
     display: grid;
-    /* Three statuses, or the JIRA board's columns (scrolled sideways when many). */
-    grid-template-columns: repeat(var(--columns, 3), minmax(200px, 1fr));
+    /* The four columns: To Do, In Progress, In Review and Done. */
+    grid-template-columns: repeat(var(--columns, 4), minmax(200px, 1fr));
     gap: 12px;
     overflow: hidden;
     overflow-x: auto;
@@ -1829,6 +1863,38 @@ button.danger:hover {
 .task-title-input[aria-invalid="true"] {
   border-color: var(--warning);
 }
+/* A JIRA task's fields are JIRA's: shown as text, not fields. */
+.task-title-text {
+  margin: 0;
+  padding: 6px 0;
+  font-size: calc(15px * var(--ide-zoom));
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.task-readonly-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.task-readonly-value {
+  padding: 3px 0;
+  font-size: calc(12px * var(--ide-zoom));
+}
+.task-jira-status {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--muted);
+  font-size: calc(11px * var(--ide-zoom));
+  white-space: nowrap;
+}
+.task-jira-description {
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--canvas);
+}
 .task-fields {
   display: flex;
   flex-wrap: wrap;
@@ -1839,7 +1905,6 @@ button.danger:hover {
   margin-bottom: -6px;
 }
 .task-description > .task-field-name,
-.task-time > .task-field-name,
 .task-labels-field > .task-field-name {
   margin-bottom: 0;
 }
@@ -1960,63 +2025,6 @@ button.danger:hover {
   padding: 2px;
   border-radius: 4px;
   background: color-mix(in srgb, var(--canvas) 85%, transparent);
-}
-/* A JIRA issue's time tracking under its description: JIRA's bar and times, read only,
-   and the Log work form. */
-.task-time {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.task-time-box {
-  display: grid;
-  gap: 8px;
-  padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--canvas);
-}
-.task-time-bar {
-  height: 4px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: var(--border);
-}
-.task-time-bar > span {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-}
-.task-time-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 12px;
-}
-.task-time-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  font-size: calc(12px * var(--ide-zoom));
-}
-.task-time-form {
-  display: grid;
-  gap: 8px;
-}
-.task-time-form label {
-  display: grid;
-  gap: 4px;
-}
-.task-time-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 8px;
-}
-.task-time-form textarea {
-  min-height: 60px;
-  background: var(--surface);
-  resize: vertical;
 }
 .task-markdown {
   resize: none;

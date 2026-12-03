@@ -1,41 +1,35 @@
-//! JIRA Server/Data Center: the JIRA board's mirror (decision 039). Rust reads the board and
-//! the user's issues on Refresh and sends the user's moves and edits; nothing polls.
+//! JIRA Server/Data Center: issues the user adds to the Tasks board (decision 040). Rust
+//! searches the user's assigned issues, reads the one picked, and reads the added ones again
+//! on Refresh; nothing is written to JIRA and nothing polls.
 //! The PAT stays in Mozaik's token file (`secrets.rs`) and is never serialized for the renderer.
 use crate::{
     files::atomic_write,
-    task_agents::Sessions,
     task_jira_markup::wiki_to_markdown,
-    tasks::{
-        Document, ImportedIssue, JiraBoard, JiraColumn, JiraIssue, JiraPriority, Status, Tasks,
-        TimeTracking,
-    },
+    tasks::{Document, ImportedIssue, JiraIssue, Priority, Status, Tasks},
 };
 use reqwest::{StatusCode, Url};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-use std::{
-    collections::{HashMap, HashSet},
-    fs,
-    path::PathBuf,
-    time::Duration,
-};
+use serde_json::Value;
+use std::{fs, path::PathBuf, time::Duration};
 use tauri::{Emitter, Manager};
 
 const SERVICE: &str = "mozaik.tasks.jira";
 const MAX_BODY: usize = 8 * 1024 * 1024;
+const MAX_QUERY: usize = 200;
+const SEARCH_RESULTS: usize = 50;
+const REFRESH_BATCH: usize = 100;
 
+/// `tasks-jira.json`; the board ID an older Mozaik kept there is ignored.
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct Config {
     origin: String,
-    board_id: u64,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct JiraSettings {
     origin: Option<String>,
-    board_id: Option<u64>,
     has_token: bool,
 }
 
@@ -107,6 +101,21 @@ fn issue_key(value: &str) -> Result<&str, String> {
     }
 }
 
+/// A query that looks like an issue key (`MOZ-12`, any case), as JIRA writes it.
+fn key_query(query: &str) -> Option<String> {
+    let (project, number) = query.trim().rsplit_once('-')?;
+    let valid = !project.is_empty()
+        && project.len() <= 64
+        && project.chars().next()?.is_ascii_alphabetic()
+        && project
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && !number.is_empty()
+        && number.len() <= 12
+        && number.chars().all(|c| c.is_ascii_digit());
+    valid.then(|| format!("{}-{number}", project.to_ascii_uppercase()))
+}
+
 fn token(origin: &str) -> Result<String, String> {
     crate::secrets::get(SERVICE, origin)?.ok_or_else(|| "Enter a JIRA token".into())
 }
@@ -150,26 +159,19 @@ impl Api {
     fn new(config: &Config) -> Result<Self, String> {
         Self::with_token(&config.origin, token(&config.origin)?)
     }
-    async fn request(
-        &self,
-        method: reqwest::Method,
-        path: &str,
-        query: &[(&str, String)],
-        body: Option<Value>,
-    ) -> Result<Value, String> {
+    async fn get(&self, path: &str, query: &[(&str, String)]) -> Result<Value, String> {
         let mut url =
             Url::parse(&format!("{}{path}", self.origin)).map_err(|error| error.to_string())?;
         url.query_pairs_mut()
             .extend_pairs(query.iter().map(|(key, value)| (*key, value.as_str())));
-        let mut request = self
+        let mut response = self
             .client
-            .request(method, url)
+            .get(url)
             .bearer_auth(&self.token)
-            .header("Accept", "application/json");
-        if let Some(body) = body {
-            request = request.json(&body);
-        }
-        let mut response = request.send().await.map_err(|error| error.to_string())?;
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .map_err(|error| error.to_string())?;
         let status = response.status();
         if status.is_redirection() {
             return Err("JIRA redirected to another origin; enter that origin directly".into());
@@ -190,20 +192,27 @@ impl Api {
             serde_json::from_slice(&bytes).map_err(|_| "JIRA returned invalid JSON".into())
         }
     }
-    async fn get(&self, path: &str, query: &[(&str, String)]) -> Result<Value, String> {
-        self.request(reqwest::Method::GET, path, query, None).await
-    }
-    async fn post(&self, path: &str, body: Value) -> Result<Value, String> {
-        self.request(reqwest::Method::POST, path, &[], Some(body))
-            .await
-    }
-    async fn put(&self, path: &str, body: Value) -> Result<Value, String> {
-        self.request(reqwest::Method::PUT, path, &[], Some(body))
-            .await
+    /// One page of a JQL search: its issues as JIRA returned them.
+    async fn search(&self, jql: &str, fields: &str, max: usize) -> Result<Vec<Value>, String> {
+        let page = self
+            .get(
+                "/rest/api/2/search",
+                &[
+                    ("jql", jql.into()),
+                    ("fields", fields.into()),
+                    ("maxResults", max.to_string()),
+                ],
+            )
+            .await?;
+        Ok(page
+            .get("issues")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default())
     }
 }
 
-/// A failed request's message, with JIRA's own reasons (a required field, a refused value).
+/// A failed request's message, with JIRA's own reasons.
 fn jira_error(status: StatusCode, body: &[u8]) -> String {
     match status {
         StatusCode::UNAUTHORIZED => return "JIRA refused the token (401)".into(),
@@ -244,7 +253,6 @@ pub async fn task_jira_settings(app: tauri::AppHandle) -> Result<JiraSettings, S
         let config = app.state::<Jira>().load()?;
         Ok(JiraSettings {
             origin: config.as_ref().map(|config| config.origin.clone()),
-            board_id: config.as_ref().map(|config| config.board_id),
             has_token: config
                 .as_ref()
                 .is_some_and(|config| token(&config.origin).is_ok()),
@@ -257,13 +265,9 @@ pub async fn task_jira_settings(app: tauri::AppHandle) -> Result<JiraSettings, S
 pub async fn task_jira_connect(
     state: tauri::State<'_, Jira>,
     origin: String,
-    board_id: u64,
     token: String,
 ) -> Result<JiraSettings, String> {
     let origin = valid_origin(&origin)?;
-    if board_id == 0 {
-        return Err("Enter a JIRA Software board ID".into());
-    }
     // An empty token reconnects with the one kept for this server.
     let token = if token.trim().is_empty() {
         self::token(&origin).map_err(|_| "Enter a JIRA personal access token".to_owned())?
@@ -272,27 +276,14 @@ pub async fn task_jira_connect(
     };
     let api = Api::with_token(&origin, token.clone())?;
     api.get("/rest/api/2/myself", &[]).await?;
-    api.get(&format!("/rest/agile/1.0/board/{board_id}"), &[])
-        .await?;
     crate::secrets::set(SERVICE, &origin, &token)?;
     state.save(&Config {
         origin: origin.clone(),
-        board_id,
     })?;
     Ok(JiraSettings {
         origin: Some(origin),
-        board_id: Some(board_id),
         has_token: true,
     })
-}
-
-/// JIRA's status category as a Mozaik status (Done tasks are what agent cleanup follows).
-fn category(key: Option<&str>) -> Status {
-    match key {
-        Some("indeterminate") => Status::InProgress,
-        Some("done") => Status::Done,
-        _ => Status::Todo,
-    }
 }
 
 /// A string or number field as text; anything else is empty.
@@ -304,21 +295,24 @@ fn text(value: &Value, pointer: &str) -> String {
     }
 }
 
-/// JIRA's `timetracking` field; an empty object (or none, time tracking off) is empty.
-fn parse_time_tracking(value: Option<&Value>) -> TimeTracking {
-    let Some(value) = value else {
-        return TimeTracking::default();
-    };
-    let short = |pointer| text(value, pointer).chars().take(64).collect();
-    let seconds = |pointer| value.pointer(pointer).and_then(Value::as_u64);
-    TimeTracking {
-        original_estimate: short("/originalEstimate"),
-        remaining_estimate: short("/remainingEstimate"),
-        time_spent: short("/timeSpent"),
-        original_estimate_seconds: seconds("/originalEstimateSeconds"),
-        remaining_estimate_seconds: seconds("/remainingEstimateSeconds"),
-        time_spent_seconds: seconds("/timeSpentSeconds"),
+/// A JIRA priority's level by its name: JIRA's default scheme (Highest … Lowest) and the older
+/// one (Blocker … Trivial); other names are Medium (the name itself stays shown).
+fn priority(name: &str) -> Priority {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "highest" | "blocker" | "high" | "critical" => Priority::High,
+        "low" | "minor" | "lowest" | "trivial" => Priority::Low,
+        _ => Priority::Medium,
     }
+}
+
+fn labels(fields: &Value) -> Vec<String> {
+    fields
+        .get("labels")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|label| label.as_str().map(str::to_owned))
+        .collect()
 }
 
 fn parse_issue(origin: &str, value: &Value) -> Option<ImportedIssue> {
@@ -328,463 +322,224 @@ fn parse_issue(origin: &str, value: &Value) -> Option<ImportedIssue> {
     let wiki = fields
         .get("description")
         .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned();
+        .unwrap_or_default();
+    let priority_name = text(fields, "/priority/name");
     Some(ImportedIssue {
-        description: wiki_to_markdown(&wiki),
+        priority: priority(&priority_name),
         jira: JiraIssue {
             origin: origin.into(),
             url: format!("{origin}/browse/{key}"),
             key,
-            status_id: text(fields, "/status/id"),
+            description_markdown: wiki_to_markdown(wiki),
             status_name: text(fields, "/status/name"),
-            priority_id: text(fields, "/priority/id"),
-            priority_name: text(fields, "/priority/name"),
-            description_wiki: wiki,
+            priority_name,
             updated: text(fields, "/updated"),
-            on_board: true,
-            time_tracking: parse_time_tracking(fields.get("timetracking")),
+            missing: false,
         },
         summary,
-        status: category(
-            fields
-                .pointer("/status/statusCategory/key")
-                .and_then(Value::as_str),
-        ),
-        labels: fields
-            .get("labels")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|label| label.as_str().map(str::to_owned))
-            .collect(),
+        labels: labels(fields),
     })
 }
 
-/// The board's columns from its configuration; each takes the category of its first status
-/// (`categories`: status id → category). A column without statuses is left out.
-fn parse_columns(configuration: &Value, categories: &HashMap<String, Status>) -> Vec<JiraColumn> {
-    configuration
-        .pointer("/columnConfig/columns")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|column| {
-            let name = column.get("name")?.as_str()?.to_owned();
-            let status_ids: Vec<String> = column
-                .get("statuses")?
-                .as_array()?
-                .iter()
-                .map(|status| text(status, "/id"))
-                .filter(|id| !id.is_empty())
-                .collect();
-            let category = *categories.get(status_ids.first()?).unwrap_or(&Status::Todo);
-            Some(JiraColumn {
-                name,
-                status_ids,
-                category,
-            })
-        })
-        .collect()
+/// An issue in the add dialog's search results.
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct JiraSearchResult {
+    key: String,
+    summary: String,
+    status_name: String,
+    priority_name: String,
+    labels: Vec<String>,
 }
 
-fn parse_categories(statuses: &Value) -> HashMap<String, Status> {
-    statuses
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|status| {
-            (
-                text(status, "/id"),
-                category(
-                    status
-                        .pointer("/statusCategory/key")
-                        .and_then(Value::as_str),
-                ),
-            )
-        })
-        .collect()
+fn parse_result(value: &Value) -> Option<JiraSearchResult> {
+    let key = issue_key(value.get("key")?.as_str()?).ok()?.to_owned();
+    let fields = value.get("fields")?;
+    Some(JiraSearchResult {
+        key,
+        summary: fields.get("summary")?.as_str()?.to_owned(),
+        status_name: text(fields, "/status/name"),
+        priority_name: text(fields, "/priority/name"),
+        labels: labels(fields),
+    })
 }
 
-fn parse_priorities(priorities: &Value) -> Vec<JiraPriority> {
-    priorities
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|priority| {
-            Some(JiraPriority {
-                id: text(priority, "/id"),
-                name: priority.get("name")?.as_str()?.to_owned(),
-            })
-            .filter(|priority| !priority.id.is_empty())
+const FIELDS: &str = "summary,description,status,priority,labels,updated";
+const SEARCH_FIELDS: &str = "summary,status,priority,labels";
+/// The issues the user can add: assigned to them and still open.
+const ASSIGNED: &str = "assignee = currentUser() AND resolution = Unresolved";
+
+/// A JQL string literal. Text search's own special characters are spaces, so a typed `(` or
+/// `-` searches as a word break rather than failing the query.
+fn jql_text(query: &str) -> String {
+    let words: String = query
+        .chars()
+        .filter(|c| !c.is_control())
+        .map(|c| {
+            if "+-&|!(){}[]^~*?\\:\"'/".contains(c) {
+                ' '
+            } else {
+                c
+            }
         })
-        .collect()
+        .collect();
+    format!(
+        "\"{}\"",
+        words.split_whitespace().collect::<Vec<_>>().join(" ")
+    )
 }
 
-const FIELDS: &str = "summary,description,status,priority,labels,updated,timetracking";
-/// Assigned issues still open, and those resolved in the last 14 days (the Done column).
-const JQL: &str = "assignee = currentUser() AND (resolution = Unresolved OR resolved >= -14d)";
-
-async fn read_issue(api: &Api, origin: &str, key: &str) -> Result<ImportedIssue, String> {
-    let value = api
-        .get(
-            &format!("/rest/api/2/issue/{key}"),
-            &[("fields", FIELDS.into())],
+/// The JQL for a search of the user's open issues: everything for an empty query, otherwise
+/// a text search.
+fn search_jql(query: &str) -> String {
+    let query = query.trim();
+    if jql_text(query) == "\"\"" {
+        format!("{ASSIGNED} ORDER BY updated DESC")
+    } else {
+        format!(
+            "{ASSIGNED} AND text ~ {} ORDER BY updated DESC",
+            jql_text(query)
         )
+    }
+}
+
+/// Searches the user's open assigned issues for the add dialog; a query shaped like an issue
+/// key also finds that issue. Only on the user's typing; nothing is stored.
+#[tauri::command]
+pub async fn task_jira_search(
+    state: tauri::State<'_, Jira>,
+    query: String,
+) -> Result<Vec<JiraSearchResult>, String> {
+    if query.chars().count() > MAX_QUERY {
+        return Err(format!("Search for at most {MAX_QUERY} characters"));
+    }
+    let config = state.load()?.ok_or("JIRA is not connected")?;
+    let api = Api::new(&config)?;
+    let mut results = Vec::new();
+    // JIRA refuses a JQL key that does not exist, so the key is asked on its own and a
+    // refusal only means no such issue.
+    if let Some(key) = key_query(&query)
+        && let Ok(issues) = api
+            .search(
+                &format!("{ASSIGNED} AND issuekey = \"{key}\""),
+                SEARCH_FIELDS,
+                1,
+            )
+            .await
+    {
+        results.extend(issues.iter().filter_map(parse_result));
+    }
+    let issues = api
+        .search(&search_jql(&query), SEARCH_FIELDS, SEARCH_RESULTS)
         .await?;
-    parse_issue(origin, &value).ok_or_else(|| format!("JIRA's answer for {key} is incomplete"))
+    for result in issues.iter().filter_map(parse_result) {
+        if !results.iter().any(|known| known.key == result.key) {
+            results.push(result);
+        }
+    }
+    Ok(results)
 }
 
-/// Agent work keeps an issue's task when the board no longer returns it.
-fn with_agent_work(app: &tauri::AppHandle) -> Result<HashSet<String>, String> {
-    Ok(app
-        .state::<Sessions>()
-        .list()?
-        .into_iter()
-        .map(|session| session.task_id)
-        .collect())
-}
-
-fn save(
+fn save<T>(
     app: &tauri::AppHandle,
     tasks: &Tasks,
-    change: impl FnOnce(&mut Document) -> Result<(), String>,
+    change: impl FnOnce(&mut Document) -> Result<T, String>,
 ) -> Result<Document, String> {
     let (document, _) = tasks.update(change)?;
     let _ = app.emit("tasks-changed", &document);
     Ok(document)
 }
 
-/// The JIRA board's columns, priorities and the issues assigned to the user, in the board's
-/// order: on the user's Refresh, or when the panel shows the JIRA board.
+/// Adds the issue the user picked to the board, at the end of `status`.
+#[tauri::command]
+pub async fn task_jira_add(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Jira>,
+    tasks: tauri::State<'_, Tasks>,
+    key: String,
+    status: Status,
+) -> Result<Document, String> {
+    let key = issue_key(&key)?.to_owned();
+    let config = state.load()?.ok_or("JIRA is not connected")?;
+    let api = Api::new(&config)?;
+    let value = api
+        .get(
+            &format!("/rest/api/2/issue/{key}"),
+            &[("fields", FIELDS.into())],
+        )
+        .await?;
+    let issue = parse_issue(&config.origin, &value)
+        .ok_or_else(|| format!("JIRA's answer for {key} is incomplete"))?;
+    let tasks = tasks.inner().clone();
+    crate::directory::blocking(move || {
+        save(&app, &tasks, move |document| {
+            document.add_jira_issue(issue, status)
+        })
+    })
+    .await
+}
+
+/// Reads the issues on the board again: on the user's Refresh, or when the panel opens with
+/// JIRA tasks. An issue JIRA no longer returns is marked missing; nothing is removed.
 #[tauri::command]
 pub async fn task_jira_refresh(
     app: tauri::AppHandle,
     state: tauri::State<'_, Jira>,
     tasks: tauri::State<'_, Tasks>,
 ) -> Result<Document, String> {
-    let config = state.load()?.ok_or("JIRA is not configured")?;
-    let api = Api::new(&config)?;
-    let configuration = api
-        .get(
-            &format!("/rest/agile/1.0/board/{}/configuration", config.board_id),
-            &[],
-        )
-        .await?;
-    let categories = parse_categories(&api.get("/rest/api/2/status", &[]).await?);
-    let priorities = parse_priorities(&api.get("/rest/api/2/priority", &[]).await?);
-    let mut start = 0u64;
-    let mut issues = Vec::new();
-    loop {
-        let page = api
-            .get(
-                &format!("/rest/agile/1.0/board/{}/issue", config.board_id),
-                &[
-                    ("jql", JQL.into()),
-                    ("fields", FIELDS.into()),
-                    ("startAt", start.to_string()),
-                    ("maxResults", "100".into()),
-                ],
-            )
-            .await?;
-        let values = page
-            .get("issues")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let count = values.len() as u64;
-        issues.extend(
-            values
-                .iter()
-                .filter_map(|value| parse_issue(&config.origin, value)),
-        );
-        start += count;
-        let total = page.get("total").and_then(Value::as_u64).unwrap_or(start);
-        if count == 0 || start >= total || start >= 1000 {
-            break;
-        }
-    }
-    let board = JiraBoard {
-        origin: config.origin.clone(),
-        board_id: config.board_id,
-        columns: parse_columns(&configuration, &categories),
-        priorities,
-        refreshed_at: crate::tasks::now(),
-    };
-    let keep = with_agent_work(&app)?;
-    save(&app, &tasks, move |document| {
-        document.apply_jira_board(board, issues, &keep);
-        Ok(())
-    })
-}
-
-/// The board column `column` (its index and name, so a board changed meanwhile is noticed).
-fn column_of(document: &Document, column: usize, name: &str) -> Result<JiraColumn, String> {
-    document
-        .jira_board
-        .as_ref()
-        .and_then(|board| board.columns.get(column))
-        .filter(|found| found.name == name)
-        .cloned()
-        .ok_or_else(|| "The JIRA board changed; refresh it and try again".into())
-}
-
-/// Moves an issue to a board column: the transition that leads to one of its statuses.
-#[tauri::command]
-pub async fn task_jira_move(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, Jira>,
-    tasks: tauri::State<'_, Tasks>,
-    task_id: String,
-    column: usize,
-    column_name: String,
-) -> Result<Document, String> {
-    let document = tasks.snapshot()?;
-    let issue = document.jira_of(&task_id)?;
-    let target = column_of(&document, column, &column_name)?;
-    if target.status_ids.contains(&issue.status_id) {
-        return Ok(document);
-    }
-    let config = state.load()?.ok_or("JIRA is not configured")?;
-    let api = Api::new(&config)?;
-    let key = issue_key(&issue.key)?;
-    let transitions = api
-        .get(&format!("/rest/api/2/issue/{key}/transitions"), &[])
-        .await?;
-    let transition = transitions
-        .get("transitions")
-        .and_then(Value::as_array)
+    let config = state.load()?.ok_or("JIRA is not connected")?;
+    let keys: Vec<String> = tasks
+        .snapshot()?
+        .jira_keys(&config.origin)
         .into_iter()
-        .flatten()
-        .find(|transition| target.status_ids.contains(&text(transition, "/to/id")))
-        .map(|transition| text(transition, "/id"))
-        .filter(|id| !id.is_empty())
-        .ok_or_else(|| {
-            format!(
-                "JIRA has no transition for {key} from {} to {}",
-                issue.status_name, target.name
-            )
-        })?;
-    api.post(
-        &format!("/rest/api/2/issue/{key}/transitions"),
-        json!({"transition":{"id":transition}}),
-    )
-    .await?;
-    let read = read_issue(&api, &config.origin, key).await?;
-    save(&app, &tasks, move |document| {
-        document.apply_jira_issue(read);
-        Ok(())
-    })
-}
-
-/// What the user changed in an issue's details; only the fields given are sent.
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct JiraEdit {
-    summary: Option<String>,
-    /// Wiki markup, as JIRA keeps it.
-    description: Option<String>,
-    priority_id: Option<String>,
-    labels: Option<Vec<String>>,
-}
-
-fn edit_fields(edit: JiraEdit) -> Result<Value, String> {
-    let mut fields = serde_json::Map::new();
-    if let Some(summary) = edit.summary {
-        let summary = summary.trim();
-        if summary.is_empty() {
-            return Err("A task needs a title".into());
-        }
-        if summary.chars().count() > 255 || summary.chars().any(char::is_control) {
-            return Err("A JIRA summary has at most 255 characters on one line".into());
-        }
-        fields.insert("summary".into(), json!(summary));
-    }
-    if let Some(description) = edit.description {
-        fields.insert("description".into(), json!(description));
-    }
-    if let Some(id) = edit.priority_id {
-        if id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) {
-            return Err("Invalid JIRA priority".into());
-        }
-        fields.insert("priority".into(), json!({ "id": id }));
-    }
-    if let Some(labels) = edit.labels {
-        let mut checked: Vec<String> = Vec::new();
-        for label in labels {
-            let label = label.trim();
-            if label.is_empty() || label.chars().count() > 255 {
-                return Err("A label needs a name of at most 255 characters".into());
-            }
-            if label.chars().any(char::is_whitespace) {
-                return Err("JIRA labels cannot contain spaces".into());
-            }
-            if !checked.iter().any(|known| known == label) {
-                checked.push(label.into());
-            }
-        }
-        fields.insert("labels".into(), json!(checked));
-    }
-    if fields.is_empty() {
-        return Err("Nothing to change".into());
-    }
-    Ok(json!({ "fields": fields }))
-}
-
-/// Sends the user's change of an issue to JIRA, unless JIRA's copy changed since Mozaik read
-/// it: then the issue is read again and the change refused, so nobody's edit is overwritten.
-#[tauri::command]
-pub async fn task_jira_edit(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, Jira>,
-    tasks: tauri::State<'_, Tasks>,
-    task_id: String,
-    edit: JiraEdit,
-) -> Result<Document, String> {
-    let body = edit_fields(edit)?;
-    let issue = tasks.snapshot()?.jira_of(&task_id)?;
-    let config = state.load()?.ok_or("JIRA is not configured")?;
-    if issue.origin != config.origin {
-        return Err("This issue is from another JIRA than the one connected".into());
+        .filter(|key| issue_key(key).is_ok())
+        .collect();
+    if keys.is_empty() {
+        return tasks.snapshot();
     }
     let api = Api::new(&config)?;
-    let key = issue_key(&issue.key)?;
-    let current = read_issue(&api, &config.origin, key).await?;
-    if current.jira.updated != issue.updated {
+    let mut issues = Vec::new();
+    for batch in keys.chunks(REFRESH_BATCH) {
+        let list: Vec<String> = batch.iter().map(|key| format!("\"{key}\"")).collect();
+        // A key JIRA no longer knows fails the whole query; then each is read on its own.
+        let jql = format!("issuekey in ({})", list.join(","));
+        match api.search(&jql, FIELDS, batch.len()).await {
+            Ok(values) => issues.extend(
+                values
+                    .iter()
+                    .filter_map(|value| parse_issue(&config.origin, value)),
+            ),
+            Err(_) => {
+                for key in batch {
+                    if let Ok(value) = api
+                        .get(
+                            &format!("/rest/api/2/issue/{key}"),
+                            &[("fields", FIELDS.into())],
+                        )
+                        .await
+                        && let Some(issue) = parse_issue(&config.origin, &value)
+                    {
+                        issues.push(issue);
+                    }
+                }
+            }
+        }
+    }
+    let tasks = tasks.inner().clone();
+    let origin = config.origin;
+    crate::directory::blocking(move || {
         save(&app, &tasks, move |document| {
-            document.apply_jira_issue(current);
+            document.refresh_jira_issues(&origin, &keys, issues);
             Ok(())
-        })?;
-        return Err(format!(
-            "{key} changed in JIRA since Mozaik read it. It was read again; check it and change it again."
-        ));
-    }
-    api.put(&format!("/rest/api/2/issue/{key}"), body).await?;
-    let read = read_issue(&api, &config.origin, key).await?;
-    save(&app, &tasks, move |document| {
-        document.apply_jira_issue(read);
-        Ok(())
+        })
     })
-}
-
-/// Work the user logs on an issue: JIRA's duration ("1d 4h", "30m"), when it started and
-/// an optional comment in wiki markup.
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct JiraWork {
-    time_spent: String,
-    /// `YYYY-MM-DDTHH:MM:SS.mmm±HHMM`, the user's local time; JIRA's own format.
-    started: String,
-    #[serde(default)]
-    comment: String,
-}
-
-/// JIRA's duration: numbers with a unit each (w, d, h, m), at least one above zero.
-fn time_spent(value: &str) -> Result<String, String> {
-    let invalid = || "Enter the time spent as JIRA writes it, for example 2h 30m or 1d".to_owned();
-    let value = value.trim().to_ascii_lowercase();
-    let parts: Vec<&str> = value.split_whitespace().collect();
-    if parts.is_empty() || parts.len() > 4 || value.len() > 40 || !value.is_ascii() {
-        return Err(invalid());
-    }
-    let mut any = false;
-    for part in &parts {
-        let (number, unit) = part.split_at(part.len() - 1);
-        let mut pieces = number.split('.');
-        let whole = pieces.next().unwrap_or_default();
-        let fraction = pieces.next();
-        if !matches!(unit, "w" | "d" | "h" | "m")
-            || whole.is_empty()
-            || pieces.next().is_some()
-            || !whole.chars().all(|c| c.is_ascii_digit())
-            || fraction.is_some_and(|f| f.is_empty() || !f.chars().all(|c| c.is_ascii_digit()))
-        {
-            return Err(invalid());
-        }
-        any |= number.chars().any(|c| matches!(c, '1'..='9'));
-    }
-    if !any {
-        return Err("The time spent must be more than zero".into());
-    }
-    Ok(parts.join(" "))
-}
-
-/// `YYYY-MM-DDTHH:MM:SS.mmm±HHMM`, as JIRA's worklog `started` takes it.
-fn started(value: &str) -> Result<&str, String> {
-    let bytes = value.as_bytes();
-    let shape = b"0000-00-00T00:00:00.000+0000";
-    let valid = bytes.len() == shape.len()
-        && bytes
-            .iter()
-            .zip(shape)
-            .all(|(byte, pattern)| match pattern {
-                b'0' => byte.is_ascii_digit(),
-                b'+' => matches!(byte, b'+' | b'-'),
-                other => byte == other,
-            });
-    if valid {
-        Ok(value)
-    } else {
-        Err("Invalid start time".into())
-    }
-}
-
-fn worklog_body(work: JiraWork) -> Result<Value, String> {
-    let mut body = json!({
-        "timeSpent": time_spent(&work.time_spent)?,
-        "started": started(work.started.trim())?,
-    });
-    let comment = work.comment.trim();
-    if comment.chars().count() > 32_000 {
-        return Err("A worklog comment has at most 32000 characters".into());
-    }
-    if !comment.is_empty() {
-        body["comment"] = json!(comment);
-    }
-    Ok(body)
-}
-
-/// Logs the user's work on an issue; JIRA lowers the remaining estimate by it
-/// (`adjustEstimate=auto`, as its Log work dialog does). The issue is read again after.
-#[tauri::command]
-pub async fn task_jira_log_work(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, Jira>,
-    tasks: tauri::State<'_, Tasks>,
-    task_id: String,
-    work: JiraWork,
-) -> Result<Document, String> {
-    let body = worklog_body(work)?;
-    let issue = tasks.snapshot()?.jira_of(&task_id)?;
-    let config = state.load()?.ok_or("JIRA is not configured")?;
-    if issue.origin != config.origin {
-        return Err("This issue is from another JIRA than the one connected".into());
-    }
-    let api = Api::new(&config)?;
-    let key = issue_key(&issue.key)?;
-    api.request(
-        reqwest::Method::POST,
-        &format!("/rest/api/2/issue/{key}/worklog"),
-        &[("adjustEstimate", "auto".into())],
-        Some(body),
-    )
-    .await?;
-    let read = read_issue(&api, &config.origin, key).await?;
-    save(&app, &tasks, move |document| {
-        document.apply_jira_issue(read);
-        Ok(())
-    })
-}
-
-/// The Markdown preview of a description typed in wiki markup; nothing is sent anywhere.
-#[tauri::command]
-pub fn task_jira_preview(wiki: String) -> String {
-    wiki_to_markdown(&wiki)
+    .await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn jira_origins_and_issue_keys_reject_credentials_and_path_tricks() {
@@ -795,10 +550,14 @@ mod tests {
         assert!(valid_origin("https://user:token@jira.example.com").is_err());
         assert_eq!(issue_key("MOZ-123").unwrap(), "MOZ-123");
         assert!(issue_key("../MOZ-1").is_err());
+        assert_eq!(key_query(" moz-12 ").as_deref(), Some("MOZ-12"));
+        for not_a_key in ["MOZ", "12-3", "MOZ-", "MOZ-1a", "fix the-bug", "A\"-1"] {
+            assert_eq!(key_query(not_a_key), None, "{not_a_key}");
+        }
     }
 
     #[test]
-    fn issues_keep_jira_status_priority_wiki_and_labels() {
+    fn issues_keep_jira_fields_with_markdown_and_a_priority_level() {
         let issue = parse_issue(
             "https://jira.example.com",
             &json!({"key":"MOZ-7","fields":{"summary":"Fix it","description":"h2. Why\n*now*",
@@ -809,23 +568,10 @@ mod tests {
         .unwrap();
         assert_eq!(issue.jira.url, "https://jira.example.com/browse/MOZ-7");
         assert_eq!(issue.summary, "Fix it");
-        assert_eq!(issue.description, "## Why\n**now**");
-        assert_eq!(issue.jira.description_wiki, "h2. Why\n*now*");
-        assert_eq!(issue.status, Status::InProgress);
-        assert_eq!(
-            (
-                issue.jira.status_id.as_str(),
-                issue.jira.status_name.as_str()
-            ),
-            ("10001", "In Review")
-        );
-        assert_eq!(
-            (
-                issue.jira.priority_id.as_str(),
-                issue.jira.priority_name.as_str()
-            ),
-            ("2", "Critical")
-        );
+        assert_eq!(issue.jira.description_markdown, "## Why\n**now**");
+        assert_eq!(issue.jira.status_name, "In Review");
+        assert_eq!(issue.jira.priority_name, "Critical");
+        assert_eq!(issue.priority, Priority::High);
         assert_eq!(issue.jira.updated, "2026-11-30T10:00:00.000+0000");
         assert_eq!(issue.labels, ["backend", "ui"]);
         let bare = parse_issue(
@@ -833,141 +579,42 @@ mod tests {
             &json!({"key":"A-1","fields":{"summary":"x","description":null}}),
         )
         .unwrap();
-        assert_eq!((bare.description.as_str(), bare.status), ("", Status::Todo));
-        assert_eq!(bare.jira.priority_id, "");
+        assert_eq!(bare.jira.description_markdown, "");
+        assert_eq!(bare.priority, Priority::Medium);
         assert!(
             parse_issue("https://j", &json!({"key":"../A","fields":{"summary":"x"}})).is_none()
         );
+        assert_eq!(priority(" Trivial "), Priority::Low);
+        assert_eq!(priority("Major"), Priority::Medium);
     }
 
     #[test]
-    fn board_columns_take_their_first_status_category() {
-        let categories = parse_categories(&json!([
-            {"id":"1","statusCategory":{"key":"new"}},
-            {"id":"3","statusCategory":{"key":"indeterminate"}},
-            {"id":"10001","statusCategory":{"key":"indeterminate"}},
-            {"id":"6","statusCategory":{"key":"done"}}
-        ]));
-        let columns = parse_columns(
-            &json!({"columnConfig":{"columns":[
-                {"name":"To Do","statuses":[{"id":"1"}]},
-                {"name":"In Progress","statuses":[{"id":"3"}]},
-                {"name":"In Review","statuses":[{"id":"10001"}]},
-                {"name":"Empty","statuses":[]},
-                {"name":"Done","statuses":[{"id":"6"},{"id":"5"}]}
-            ]}}),
-            &categories,
-        );
-        let names: Vec<_> = columns.iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, ["To Do", "In Progress", "In Review", "Done"]);
-        assert_eq!(columns[2].category, Status::InProgress);
-        assert_eq!(columns[3].category, Status::Done);
-        assert_eq!(columns[3].status_ids, ["6", "5"]);
-        let priorities = parse_priorities(&json!([{"id":"1","name":"Blocker"},{"name":"x"}]));
+    fn searches_quote_the_users_text_and_keep_to_their_open_issues() {
         assert_eq!(
-            priorities,
-            [JiraPriority {
-                id: "1".into(),
-                name: "Blocker".into()
-            }]
+            search_jql("  "),
+            "assignee = currentUser() AND resolution = Unresolved ORDER BY updated DESC"
         );
-    }
-
-    #[test]
-    fn edits_send_only_valid_given_fields() {
-        let body = edit_fields(JiraEdit {
-            summary: Some(" New ".into()),
-            labels: Some(vec!["a".into(), "a".into(), " b ".into()]),
-            ..Default::default()
-        })
-        .unwrap();
-        assert_eq!(body, json!({"fields":{"summary":"New","labels":["a","b"]}}));
-        let body = edit_fields(JiraEdit {
-            description: Some("h1. x".into()),
-            priority_id: Some("3".into()),
-            ..Default::default()
-        })
+        assert_eq!(
+            search_jql("login \"bug\" (crash) OR x = y"),
+            "assignee = currentUser() AND resolution = Unresolved AND text ~ \"login bug crash OR x = y\" ORDER BY updated DESC"
+        );
+        assert_eq!(
+            search_jql("\\\"\""),
+            "assignee = currentUser() AND resolution = Unresolved ORDER BY updated DESC"
+        );
+        let result = parse_result(&json!({"key":"MOZ-1","fields":{"summary":"One",
+            "status":{"name":"Open"},"priority":{"name":"High"},"labels":["a"]}}))
         .unwrap();
         assert_eq!(
-            body,
-            json!({"fields":{"description":"h1. x","priority":{"id":"3"}}})
+            result,
+            JiraSearchResult {
+                key: "MOZ-1".into(),
+                summary: "One".into(),
+                status_name: "Open".into(),
+                priority_name: "High".into(),
+                labels: vec!["a".into()],
+            }
         );
-        for bad in [
-            JiraEdit::default(),
-            JiraEdit {
-                summary: Some(" ".into()),
-                ..Default::default()
-            },
-            JiraEdit {
-                labels: Some(vec!["two words".into()]),
-                ..Default::default()
-            },
-            JiraEdit {
-                priority_id: Some("../1".into()),
-                ..Default::default()
-            },
-        ] {
-            assert!(edit_fields(bad).is_err());
-        }
-    }
-
-    #[test]
-    fn time_tracking_is_read_and_worklogs_send_only_valid_values() {
-        let tracking = parse_time_tracking(Some(&json!({
-            "originalEstimate":"2d","remainingEstimate":"1d 3h","timeSpent":"5h",
-            "originalEstimateSeconds":57600,"remainingEstimateSeconds":39600,
-            "timeSpentSeconds":18000
-        })));
-        assert_eq!(tracking.remaining_estimate, "1d 3h");
-        assert_eq!(tracking.time_spent_seconds, Some(18000));
-        assert_eq!(
-            parse_time_tracking(Some(&json!({}))),
-            TimeTracking::default()
-        );
-        assert_eq!(parse_time_tracking(None), TimeTracking::default());
-
-        assert_eq!(time_spent(" 1D  4h ").unwrap(), "1d 4h");
-        assert_eq!(time_spent("1.5h").unwrap(), "1.5h");
-        for bad in [
-            "",
-            "2",
-            "h",
-            "2x",
-            "1.h",
-            "1..5h",
-            "0m",
-            "2ğ",
-            "1h 2h 3h 4h 5m",
-            "-1h",
-        ] {
-            assert!(time_spent(bad).is_err(), "{bad}");
-        }
-        assert!(started("2026-11-30T09:15:00.000+0300").is_ok());
-        assert!(started("2026-11-30T09:15:00.000-0500").is_ok());
-        for bad in [
-            "2026-11-30",
-            "2026-11-30T09:15:00+03:00",
-            "2026-11-30T09:15:00.000Z",
-        ] {
-            assert!(started(bad).is_err(), "{bad}");
-        }
-        let body = worklog_body(JiraWork {
-            time_spent: "2h".into(),
-            started: "2026-11-30T09:15:00.000+0300".into(),
-            comment: "  ".into(),
-        })
-        .unwrap();
-        assert_eq!(
-            body,
-            json!({"timeSpent":"2h","started":"2026-11-30T09:15:00.000+0300"})
-        );
-        let body = worklog_body(JiraWork {
-            time_spent: "30m".into(),
-            started: "2026-11-30T09:15:00.000+0300".into(),
-            comment: " Review ".into(),
-        })
-        .unwrap();
-        assert_eq!(body["comment"], "Review");
     }
 
     #[test]

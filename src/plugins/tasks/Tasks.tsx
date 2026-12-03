@@ -1,6 +1,7 @@
 import {
   Fragment,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -20,7 +21,6 @@ import {
   priorityLabel,
   statuses,
   statusLabel,
-  type Mode,
   type Status,
   type Selection,
   type Task,
@@ -31,11 +31,8 @@ import {
   anchors,
   groups,
   isCollapsed,
-  jiraColumns,
-  jiraStarted,
   labelColor,
-  localDateTime,
-  loggedShare,
+  agentPrompt,
   priorityLevel,
   projectColors,
   projectKey,
@@ -71,7 +68,10 @@ import {
   jiraConnected,
   useIntegrations,
 } from "./integrations";
-import { taskJiraBackend } from "../../services/taskJira";
+import {
+  taskJiraBackend,
+  type JiraSearchResult,
+} from "../../services/taskJira";
 /** A label's color for its chip. */
 const tint = (color: string) => ({ "--label-color": color }) as CSSProperties;
 import {
@@ -91,8 +91,10 @@ type Prompt =
   | { kind: "delete-task"; task: Task }
   | { kind: "clear-done"; tasks: Task[]; scope: string }
   | null;
-/** A section key: a status on the local board, `jira:<column>` on the JIRA board. */
+/** A section key: its status. */
 type DropTarget = { section: string; index: number };
+/** What a new task is: one typed here, or a JIRA issue the user picks. */
+type AddKind = "local" | "jira";
 interface Drag {
   id: string;
   from: string;
@@ -111,7 +113,7 @@ interface Drag {
   stop: () => void;
 }
 
-/** Where a task comes from: the JIRA board or Mozaik. */
+/** Where a task comes from: JIRA or Mozaik. */
 const sourceLabel = (task: Task) =>
   task.jira ? `JIRA ${task.jira.key}` : "Local";
 const priorityText = (task: Task) =>
@@ -151,40 +153,20 @@ function PriorityIcon({ level, name }: { level: PriorityLevel; name: string }) {
   );
 }
 
-/** A board's section: a status of the local board or a column of the JIRA board. */
+/** A column of the board: one status. */
 interface Section {
   key: string;
   name: string;
-  /** The status, or the JIRA column's status category. */
   status: Status;
   tasks: Task[];
-  /** The JIRA column's index; null for local sections and JIRA's Other column. */
-  column: number | null;
-  local: boolean;
 }
-function sectionsOf(
-  doc: TasksDocument,
-  grouped: Record<Status, Task[]>,
-  selected: Selection,
-) {
-  if (doc.preferences.mode !== "jira")
-    return statuses.map((status): Section => ({
-      key: status,
-      name: statusLabel[status],
-      status,
-      tasks: grouped[status],
-      column: null,
-      local: true,
-    }));
-  return jiraColumns(doc, selected).map((column): Section => ({
-    key: `jira:${column.index ?? "other"}`,
-    name: column.name,
-    status: column.category,
-    tasks: column.tasks,
-    column: column.index,
-    local: false,
+const sectionsOf = (grouped: Record<Status, Task[]>) =>
+  statuses.map((status): Section => ({
+    key: status,
+    name: statusLabel[status],
+    status,
+    tasks: grouped[status],
   }));
-}
 
 export default function TasksPanel({ instanceId, focused }: ViewProps) {
   const {
@@ -198,7 +180,7 @@ export default function TasksPanel({ instanceId, focused }: ViewProps) {
   const [prompt, setPrompt] = useState<Prompt>(null);
   const opener = useRef<Element | null>(null);
   // New Task from the palette: the list screen opens its quick add once it is shown.
-  const pendingAdd = useRef(false);
+  const pendingAdd = useRef<AddKind | null>(null);
   const [addRequest, setAddRequest] = useState(0);
   // Pressing the open card again closes its panel (TaskDetail slides it out).
   const [closeRequest, setCloseRequest] = useState(0);
@@ -234,35 +216,28 @@ export default function TasksPanel({ instanceId, focused }: ViewProps) {
     });
   }
 
-  const local = doc?.preferences.mode !== "jira";
+  const { jira } = useIntegrations();
+  const jiraOn = jiraConnected(jira);
+  const addTask = (kind: AddKind) => {
+    pendingAdd.current = kind;
+    navigate(instanceId, { kind: "list" });
+    setAddRequest((n) => n + 1);
+  };
   commands.current = !doc
     ? []
-    : local
-      ? [
-          {
-            label: "New Task",
-            action: () => {
-              pendingAdd.current = true;
-              navigate(instanceId, { kind: "list" });
-              setAddRequest((n) => n + 1);
-            },
-          },
-          { label: "Clear Done Tasks…", action: () => askClearDone(doc, ask) },
-          { label: "Show JIRA Board", action: () => void showMode("jira") },
-        ]
-      : [
-          {
-            label: "Refresh JIRA Board",
-            action: () => void tasks.jiraRefresh(),
-          },
-          { label: "Show Local Tasks", action: () => void showMode("local") },
-        ];
-  /** Switching boards closes the shown card once its edits are saved. */
-  async function showMode(mode: Mode) {
-    if (task && !(await saveDrafts(task.id))) return;
-    navigate(instanceId, { kind: "list" });
-    void tasks.setMode(mode);
-  }
+    : [
+        { label: "New Task", action: () => addTask("local") },
+        ...(jiraOn
+          ? [
+              { label: "Add JIRA Task", action: () => addTask("jira") },
+              {
+                label: "Refresh JIRA Tasks",
+                action: () => void tasks.jiraRefresh(),
+              },
+            ]
+          : []),
+        { label: "Clear Done Tasks…", action: () => askClearDone(doc, ask) },
+      ];
   const focusRow = (id: string) =>
     requestAnimationFrame(() =>
       root.current
@@ -319,7 +294,6 @@ export default function TasksPanel({ instanceId, focused }: ViewProps) {
           else navigate(instanceId, { kind: "task", id });
         }}
         ask={ask}
-        showMode={(mode) => void showMode(mode)}
         pendingAdd={pendingAdd}
         addRequest={addRequest}
       />
@@ -348,7 +322,7 @@ export default function TasksPanel({ instanceId, focused }: ViewProps) {
         <Dialog title="Delete task" onCancel={closePrompt}>
           {prompt.task.jira ? (
             <p>
-              Mozaik's copy of {prompt.task.jira.key} goes; the issue stays in
+              {prompt.task.jira.key} goes from the board; the issue stays in
               JIRA.
             </p>
           ) : (
@@ -453,7 +427,6 @@ function ListScreen({
   openId,
   open,
   ask,
-  showMode,
   pendingAdd,
   addRequest,
 }: {
@@ -464,8 +437,7 @@ function ListScreen({
   openId: string | null;
   open: (id: string) => void;
   ask: (prompt: Prompt) => void;
-  showMode: (mode: Mode) => void;
-  pendingAdd: RefObject<boolean>;
+  pendingAdd: RefObject<AddKind | null>;
   addRequest: number;
 }) {
   const attention = useAgentAttention();
@@ -474,11 +446,7 @@ function ListScreen({
   const shownKey = JSON.stringify(shown);
   const grouped = useMemo(() => groups(doc, shown), [doc, shownKey]);
   const projects = useMemo(() => projectColors(doc), [doc]);
-  const mode: Mode = doc.preferences.mode === "jira" ? "jira" : "local";
-  const sections = useMemo(
-    () => sectionsOf(doc, grouped, shown),
-    [doc, grouped, shownKey],
-  );
+  const sections = useMemo(() => sectionsOf(grouped), [grouped]);
   const sectionOf = (key: string) => sections.find((s) => s.key === key);
   const { jira } = useIntegrations();
   const jiraOn = jiraConnected(jira);
@@ -488,12 +456,16 @@ function ListScreen({
     await tasks.jiraRefresh();
     setRefreshing(false);
   }
-  // The JIRA board is read when it is shown (the panel opens on it, or the user switches).
+  const hasJira = doc.tasks.some((t) => t.jira);
+  // The JIRA tasks are read again when the panel opens (and on Refresh); nothing polls.
   useEffect(() => {
-    if (mode === "jira" && jiraOn) void refreshBoard();
-  }, [mode, jiraOn]);
+    if (jiraOn && hasJira) void refreshBoard();
+  }, [jiraOn]);
   const [picker, setPicker] = useState<{ x: number; y: number } | null>(null);
-  const [adding, setAdding] = useState<Status | null>(null);
+  const [adding, setAdding] = useState<{
+    status: Status;
+    kind: AddKind;
+  } | null>(null);
   const drag = useRef<Drag | null>(null);
   const [dragView, setDragView] = useState<{
     id: string;
@@ -509,9 +481,10 @@ function ListScreen({
   // Adding moves with the selection: another label starts without an open quick add.
   useEffect(() => setAdding(null), [shownKey]);
   useEffect(() => {
-    if (!pendingAdd.current) return;
-    pendingAdd.current = false;
-    if (mode === "local") setAdding("todo");
+    const kind = pendingAdd.current;
+    if (!kind) return;
+    pendingAdd.current = null;
+    setAdding({ status: "todo", kind });
   }, [addRequest]);
 
   function cancelDrag() {
@@ -542,11 +515,6 @@ function ListScreen({
     const key = section.dataset.section!;
     const target = sectionOf(key);
     if (!target) return null;
-    // A JIRA issue moves to another column (JIRA keeps the order); Other takes none.
-    if (!target.local)
-      return target.column === null || key === drag.current?.from
-        ? null
-        : { section: key, index: Infinity };
     // A collapsed section accepts drops at its end.
     if (isCollapsed(view.collapsed, key, target.status))
       return { section: key, index: Infinity };
@@ -622,23 +590,13 @@ function ListScreen({
       group.findIndex((t) => t.id === d.id) === index
     )
       return;
-    // A JIRA issue's column changes in JIRA, through its transition.
-    const column = target.column;
-    const jiraMove =
-      column !== null
-        ? () => tasks.jiraMove(d.id, column, target.name)
-        : undefined;
     // Dropping agent work on Done goes through the same checks and cleanup as its menu.
     const session =
       target.status === "done" &&
       from?.status !== "done" &&
       agentSessionFor(d.id);
     if (session) {
-      void completeAgentTask(task, jiraMove);
-      return;
-    }
-    if (jiraMove) {
-      void jiraMove();
+      void completeAgentTask(task);
       return;
     }
     const { before, after } = anchors(rest, index);
@@ -647,11 +605,10 @@ function ListScreen({
   function rowKey(event: KeyboardEvent<HTMLButtonElement>, task: Task) {
     const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
     const up = matches(event, "items.up");
-    // An issue on the JIRA board is never deleted in Mozaik.
-    if (matches(event, "items.delete") && !task.jira?.onBoard) {
+    if (matches(event, "items.delete")) {
       event.preventDefault();
       ask({ kind: "delete-task", task });
-    } else if (!task.jira && (up || matches(event, "items.down"))) {
+    } else if (up || matches(event, "items.down")) {
       event.preventDefault();
       const target = step(grouped[task.status], task.id, up ? -1 : 1);
       if (target)
@@ -721,23 +678,23 @@ function ListScreen({
         </span>
       )}
       <span className="task-card-foot">
-        {/* A local board shows only local tasks: only JIRA issues name their source. */}
+        {/* Only JIRA tasks name their source: the issue key in its project's color. */}
         {task.jira && (
           <span
-            className={`task-source task-jira${task.jira.onBoard ? "" : " off-board"}`}
+            className={`task-source task-jira${task.jira.missing ? " off-board" : ""}`}
             style={tint(
               projects.get(projectKey(task.jira.key)) ?? "var(--muted)",
             )}
             title={
-              task.jira.onBoard
-                ? `${task.jira.statusName} in JIRA`
-                : "No longer on your JIRA board; kept for its agent work"
+              task.jira.missing
+                ? "JIRA did not return this issue on the last refresh"
+                : `${task.jira.statusName} in JIRA`
             }
           >
             <span className="task-project" aria-hidden="true" />
             {task.jira.key}
-            {!task.jira.onBoard && (
-              <span className="task-off-board">off board</span>
+            {task.jira.missing && (
+              <span className="task-off-board">not found</span>
             )}
           </span>
         )}
@@ -753,48 +710,35 @@ function ListScreen({
       </span>
     </>
   );
-  const quickAdd = (status: Status) => (
+  const quickAdd = (status: Status, kind: AddKind) => (
     <QuickAdd
+      key={kind}
       status={status}
+      kind={jiraOn ? kind : "local"}
+      jira={jiraOn}
+      onBoard={doc.tasks.flatMap((t) => (t.jira ? [t.jira.key] : []))}
       labels={shown.kind === "label" ? [shown.name] : []}
+      setKind={(next) => setAdding({ status, kind: next })}
       onClose={() => setAdding(null)}
     />
   );
   return (
     <div className={`tasks-list${dragView ? " dragging" : ""}`}>
       <div className="tasks-toolbar">
-        <div className="tasks-modes" role="group" aria-label="Board">
-          {(["local", "jira"] as const).map((m) => (
-            <button
-              key={m}
-              aria-pressed={mode === m}
-              data-autofocus={mode === m || undefined}
-              title={
-                m === "local"
-                  ? "Your tasks in Mozaik"
-                  : "Your issues on the JIRA board, as JIRA has them"
-              }
-              onClick={() => mode !== m && showMode(m)}
-            >
-              {m === "local" ? "Local" : "JIRA"}
-            </button>
-          ))}
-        </div>
-        {(mode === "local" || sections.length > 0) && (
-          <button
-            className="tasks-picker"
-            aria-haspopup="menu"
-            aria-expanded={!!picker}
-            aria-label={`Label: ${label}`}
-            onClick={(event) => {
-              const box = event.currentTarget.getBoundingClientRect();
-              setPicker({ x: box.left, y: box.bottom + 2 });
-            }}
-          >
-            <span>{label}</span>
-            <ChevronIcon />
-          </button>
-        )}
+        <button
+          className="tasks-picker"
+          data-autofocus
+          aria-haspopup="menu"
+          aria-expanded={!!picker}
+          aria-label={`Label: ${label}`}
+          onClick={(event) => {
+            const box = event.currentTarget.getBoundingClientRect();
+            setPicker({ x: box.left, y: box.bottom + 2 });
+          }}
+        >
+          <span>{label}</span>
+          <ChevronIcon />
+        </button>
         {attention.length > 0 && (
           <span
             className="task-attention"
@@ -811,7 +755,7 @@ function ListScreen({
           </span>
         )}
         <Connections
-          board={mode === "jira"}
+          board={hasJira}
           refreshing={refreshing}
           refresh={() => void refreshBoard()}
         />
@@ -825,20 +769,7 @@ function ListScreen({
           onClose={() => setPicker(null)}
         />
       )}
-      {mode === "jira" && sections.length === 0 ? (
-        <div className="tasks-state">
-          <p className="muted">
-            {!jiraOn
-              ? "Connect JIRA in Settings → Tasks to see your issues on its board."
-              : refreshing
-                ? "Reading the JIRA board…"
-                : "The JIRA board has not been read yet."}
-          </p>
-          {jiraOn && !refreshing && (
-            <button onClick={() => void refreshBoard()}>Refresh</button>
-          )}
-        </div>
-      ) : (
+      {
         <div
           className="tasks-sections"
           style={{ "--columns": sections.length } as CSSProperties}
@@ -846,7 +777,7 @@ function ListScreen({
           {sections.map((section) => {
             const { key, status } = section;
             const collapsed = isCollapsed(view.collapsed, key, status);
-            const heading = `tasks-${key.replace(":", "-")}`;
+            const heading = `tasks-${key}`;
             const dropEnd =
               dragView?.target?.section === key &&
               dragView.target.index >= rest(key).length;
@@ -868,30 +799,26 @@ function ListScreen({
                     <span>{section.name}</span>
                     <span className="tasks-count">{section.tasks.length}</span>
                   </button>
-                  {section.local && (
+                  <button
+                    className="tasks-add-icon"
+                    aria-label={`Add task to ${section.name}`}
+                    title="Add task"
+                    onClick={() => {
+                      if (collapsed) toggleSection(instanceId, key, status);
+                      setAdding({ status, kind: "local" });
+                    }}
+                  >
+                    +
+                  </button>
+                  {status === "done" && grouped.done.length > 0 && (
                     <button
-                      className="tasks-add-icon"
-                      aria-label={`Add task to ${section.name}`}
-                      title="Add task"
-                      onClick={() => {
-                        if (collapsed) toggleSection(instanceId, key, status);
-                        setAdding(status);
-                      }}
+                      className="tasks-clear"
+                      title="Delete the Done tasks shown here"
+                      onClick={() => askClearDone(doc, ask)}
                     >
-                      +
+                      Clear
                     </button>
                   )}
-                  {section.local &&
-                    status === "done" &&
-                    grouped.done.length > 0 && (
-                      <button
-                        className="tasks-clear"
-                        title="Delete the Done tasks shown here"
-                        onClick={() => askClearDone(doc, ask)}
-                      >
-                        Clear
-                      </button>
-                    )}
                 </header>
                 {!collapsed && (
                   <>
@@ -908,11 +835,7 @@ function ListScreen({
                             <span
                               className="task-handle"
                               aria-hidden="true"
-                              title={
-                                task.jira
-                                  ? "Drag to another column to move it in JIRA"
-                                  : "Drag to reorder or change status"
-                              }
+                              title="Drag to reorder or change status"
                               onPointerDown={(e) => handleDown(e, task)}
                             >
                               <GripIcon />
@@ -935,14 +858,14 @@ function ListScreen({
                       ))}
                       {dropEnd && slot}
                     </ul>
-                    {section.local && adding === status && quickAdd(status)}
+                    {adding?.status === status && quickAdd(status, adding.kind)}
                   </>
                 )}
               </section>
             );
           })}
         </div>
-      )}
+      }
       {dragged && dragView && drag.current && (
         // The grabbed card follows the pointer, as on a Kanban board.
         <div
@@ -970,10 +893,9 @@ function ListScreen({
 }
 
 /** Done for a task with an agent session: Rust checks the session stopped, removes a clean
- * worktree or pushed clone (keeps dirty or unpushed data as Cleanup Required) and moves a
- * local task; an unmerged merge request needs the user's explicit choice. A JIRA issue then
- * moves to the Done column the user chose (`then`). */
-async function completeAgentTask(task: Task, then?: () => Promise<unknown>) {
+ * worktree or pushed clone (keeps dirty or unpushed data as Cleanup Required) and moves the
+ * task; an unmerged merge request needs the user's explicit choice. */
+async function completeAgentTask(task: Task) {
   try {
     let result = await taskAgentsBackend.complete(task.id);
     if (!result.completed && result.warning) {
@@ -982,7 +904,6 @@ async function completeAgentTask(task: Task, then?: () => Promise<unknown>) {
       result = await taskAgentsBackend.complete(task.id, true);
     }
     if (result.warning) window.alert(result.warning);
-    if (result.completed && then) await then();
   } catch (failure) {
     window.alert(String(failure).replace(/^Error: /, ""));
   }
@@ -999,21 +920,74 @@ async function saveDrafts(id: string) {
   return saved.every(Boolean);
 }
 
+/**
+ * A new task at the end of a column: a title typed here, or, with JIRA connected, one of the
+ * user's open assigned JIRA issues found by searching (decision 040). The search runs as the
+ * user types (after a pause) and once when the JIRA form opens; nothing is kept.
+ */
 function QuickAdd({
   status,
+  kind,
+  jira,
+  onBoard,
   labels,
+  setKind,
   onClose,
 }: {
   status: Status;
+  kind: AddKind;
+  /** JIRA is connected: the form offers JIRA issues. */
+  jira: boolean;
+  /** Issue keys already on the board, which cannot be added again. */
+  onBoard: string[];
   /** A task added while a label is shown gets that label. */
   labels: string[];
+  setKind: (kind: AddKind) => void;
   onClose: () => void;
 }) {
   const [title, setTitle] = useState(""),
     [error, setError] = useState<string | null>(null),
     [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<JiraSearchResult[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [active, setActive] = useState(0);
   const form = useRef<HTMLFormElement>(null);
+  const list = useId();
+  useEffect(() => {
+    if (kind !== "jira") return;
+    let live = true;
+    const timer = window.setTimeout(
+      async () => {
+        setSearching(true);
+        try {
+          const found = await taskJiraBackend.search(query);
+          if (!live) return;
+          setResults(found);
+          setActive(0);
+          setError(null);
+        } catch (failure) {
+          if (live) setError(failureText(failure));
+        } finally {
+          if (live) setSearching(false);
+        }
+      },
+      query.trim() ? 400 : 0,
+    );
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [kind, query]);
+  async function add(issue: JiraSearchResult | undefined) {
+    if (!issue || busy || onBoard.includes(issue.key)) return;
+    setBusy(true);
+    const failure = await tasks.jiraAdd(issue.key, status);
+    setBusy(false);
+    setError(failure);
+  }
   async function submit() {
+    if (kind === "jira") return add(results?.[active]);
     if (!title.trim() || busy) return;
     setBusy(true);
     const failure = await tasks.createTask(labels, status, title);
@@ -1021,6 +995,7 @@ function QuickAdd({
     setError(failure);
     if (!failure) setTitle("");
   }
+  const typed = kind === "jira" ? query : title;
   return (
     <form
       ref={form}
@@ -1030,7 +1005,7 @@ function QuickAdd({
         void submit();
       }}
       onBlur={(event) => {
-        if (!title.trim() && !form.current?.contains(event.relatedTarget))
+        if (!typed.trim() && !form.current?.contains(event.relatedTarget))
           onClose();
       }}
       onKeyDown={(event) => {
@@ -1040,17 +1015,104 @@ function QuickAdd({
         } else if (event.key === "Escape") {
           event.preventDefault();
           onClose();
+        } else if (
+          kind === "jira" &&
+          results?.length &&
+          (event.key === "ArrowDown" || event.key === "ArrowUp")
+        ) {
+          event.preventDefault();
+          const step = event.key === "ArrowDown" ? 1 : -1;
+          setActive((index) =>
+            Math.min(results.length - 1, Math.max(0, index + step)),
+          );
         }
       }}
     >
-      <input
-        autoFocus
-        aria-label={`New task in ${statusLabel[status]}`}
-        placeholder="Task title"
-        value={title}
-        maxLength={500}
-        onChange={(event) => setTitle(event.target.value)}
-      />
+      {jira && (
+        <div
+          className="task-modes tasks-add-kind"
+          role="group"
+          aria-label="New task from"
+        >
+          {(["local", "jira"] as const).map((option) => (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={kind === option}
+              onClick={() => {
+                setError(null);
+                setKind(option);
+              }}
+            >
+              {option === "local" ? "Local" : "JIRA"}
+            </button>
+          ))}
+        </div>
+      )}
+      {kind === "local" ? (
+        <input
+          autoFocus
+          aria-label={`New task in ${statusLabel[status]}`}
+          placeholder="Task title"
+          value={title}
+          maxLength={500}
+          onChange={(event) => setTitle(event.target.value)}
+        />
+      ) : (
+        <>
+          <input
+            autoFocus
+            role="combobox"
+            aria-label={`Add a JIRA issue to ${statusLabel[status]}`}
+            aria-expanded={!!results?.length}
+            aria-controls={list}
+            aria-autocomplete="list"
+            aria-activedescendant={
+              results?.length ? `${list}-${active}` : undefined
+            }
+            placeholder="Search your open JIRA issues"
+            value={query}
+            maxLength={200}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          {!!results?.length && (
+            <ul id={list} role="listbox" className="tasks-jira-results">
+              {results.map((issue, index) => {
+                const added = onBoard.includes(issue.key);
+                return (
+                  <li
+                    key={issue.key}
+                    id={`${list}-${index}`}
+                    role="option"
+                    aria-selected={index === active}
+                    aria-disabled={added || undefined}
+                    className={index === active ? "active" : undefined}
+                    // The search field keeps the focus, so the form stays open.
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => setActive(index)}
+                    onClick={() => void add(issue)}
+                  >
+                    <span className="task-jira-result-key">{issue.key}</span>
+                    <span className="task-jira-result-summary">
+                      {issue.summary}
+                    </span>
+                    <span className="task-jira-result-status">
+                      {added ? "On the board" : issue.statusName}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <p className="muted tasks-jira-search-state" role="status">
+            {searching
+              ? "Searching JIRA…"
+              : results?.length === 0
+                ? "No open issue assigned to you matches."
+                : ""}
+          </p>
+        </>
+      )}
       {error && (
         <p className="tasks-error" role="alert">
           {error}
@@ -1080,6 +1142,7 @@ function TaskDetail({
     task.descriptionMarkdown ? "preview" : "edit",
   );
   const titleField = useRef<HTMLInputElement>(null);
+  const statusField = useRef<HTMLSelectElement>(null);
   // Task and Agent fold as Workspace Settings' sections do; both start open.
   const [closedGroups, setClosedGroups] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -1092,7 +1155,13 @@ function TaskDetail({
     });
   // No scroll: the panel starts outside the right edge, and scrolling it into view would
   // shift the board while the panel slides in.
-  useEffect(() => titleField.current?.focus({ preventScroll: true }), []);
+  useEffect(
+    () =>
+      (titleField.current ?? statusField.current)?.focus({
+        preventScroll: true,
+      }),
+    [],
+  );
   const [closing, setClosing] = useState(false);
   async function leave() {
     if (closing || !(await saveDrafts(task.id))) return;
@@ -1108,47 +1177,12 @@ function TaskDetail({
     void leave();
   });
   async function changeStatus(status: Status) {
-    if (status !== "done" || !agentSession) {
+    if (status !== "done" || task.status === "done" || !agentSession) {
       await tasks.update(task.id, { status });
       return;
     }
     await completeAgentTask(task);
   }
-  /** A JIRA issue's column: JIRA's transition, after the agent's Done checks. */
-  async function changeColumn(index: number) {
-    const column = doc.jiraBoard?.columns[index];
-    if (!column) return;
-    const move = () => tasks.jiraMove(task.id, index, column.name);
-    if (column.category === "done" && task.status !== "done" && agentSession)
-      await completeAgentTask(task, move);
-    else await move();
-  }
-  const jiraColumn = task.jira
-    ? (doc.jiraBoard?.columns.findIndex((c) =>
-        c.statusIds.includes(task.jira!.statusId),
-      ) ?? -1)
-    : -1;
-  // A description draft in wiki markup is previewed through Rust's converter.
-  const [wikiPreview, setWikiPreview] = useState<string | null>(null);
-  const wikiDraft = task.jira ? description?.value : undefined;
-  useEffect(() => {
-    if (wikiDraft === undefined || mode !== "preview") return;
-    let live = true;
-    void taskJiraBackend
-      .preview(wikiDraft)
-      .then((markdown) => live && setWikiPreview(markdown))
-      .catch(() => live && setWikiPreview(null));
-    return () => {
-      live = false;
-    };
-  }, [wikiDraft, mode]);
-  const previewSource =
-    task.jira && wikiDraft !== undefined
-      ? (wikiPreview ?? "")
-      : (description?.value ?? task.descriptionMarkdown);
-  const savedDescription = task.jira
-    ? task.jira.descriptionWiki
-    : task.descriptionMarkdown;
   const saving = !!(title?.saving || description?.saving);
   const state = saving
     ? "Saving…"
@@ -1199,12 +1233,19 @@ function TaskDetail({
           className="task-detail-key"
           title={
             task.jira
-              ? "Changes here are saved in JIRA; JIRA's newer changes are never overwritten"
+              ? `${task.jira.url}\nRead only: JIRA's title, priority, labels and description`
               : undefined
           }
         >
           {task.jira ? `JIRA · ${task.jira.key}` : "Local"}
         </span>
+        {task.jira && (
+          <span className="task-jira-status" title="The issue's status in JIRA">
+            {task.jira.missing
+              ? "Not found in JIRA"
+              : task.jira.statusName || "No status"}
+          </span>
+        )}
         <span className="task-save-state" role="status">
           {state}
         </span>
@@ -1213,11 +1254,17 @@ function TaskDetail({
             Retry
           </button>
         )}
-        {(!task.jira || !task.jira.onBoard) && (
-          <button className="danger" onClick={remove}>
-            Delete
-          </button>
-        )}
+        <button
+          className="danger"
+          title={
+            task.jira
+              ? "Remove from the board; the issue stays in JIRA"
+              : undefined
+          }
+          onClick={remove}
+        >
+          {task.jira ? "Remove" : "Delete"}
+        </button>
         <button
           className="task-close"
           aria-label="Close task details"
@@ -1250,99 +1297,130 @@ function TaskDetail({
               <span className="task-field-name" aria-hidden="true">
                 Title
               </span>
-              <input
-                ref={titleField}
-                className="task-title-input"
-                aria-label="Task title"
-                aria-invalid={!!title?.error}
-                maxLength={task.jira ? 255 : 500}
-                value={title?.value ?? task.title}
-                onChange={(event) =>
-                  setDraft(task.id, "title", event.target.value)
-                }
-                onBlur={() => void commit(task.id, "title")}
-                onKeyDown={(event) => {
-                  if (event.nativeEvent.isComposing) return;
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    void commit(task.id, "title");
-                  } else if (event.key === "Escape") {
-                    event.preventDefault();
-                    discardDraft(task.id, "title");
-                  }
-                }}
-              />
-              {title?.error && (
-                <p className="tasks-error" role="alert">
-                  {title.error}
+              {task.jira ? (
+                // A JIRA task's title, priority, labels and description are JIRA's, read only.
+                <p className="task-title-text" aria-label="Task title">
+                  {task.title}
                 </p>
+              ) : (
+                <>
+                  <input
+                    ref={titleField}
+                    className="task-title-input"
+                    aria-label="Task title"
+                    aria-invalid={!!title?.error}
+                    maxLength={500}
+                    value={title?.value ?? task.title}
+                    onChange={(event) =>
+                      setDraft(task.id, "title", event.target.value)
+                    }
+                    onBlur={() => void commit(task.id, "title")}
+                    onKeyDown={(event) => {
+                      if (event.nativeEvent.isComposing) return;
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        void commit(task.id, "title");
+                      } else if (event.key === "Escape") {
+                        event.preventDefault();
+                        discardDraft(task.id, "title");
+                      }
+                    }}
+                  />
+                  {title?.error && (
+                    <p className="tasks-error" role="alert">
+                      {title.error}
+                    </p>
+                  )}
+                </>
               )}
               <div className="task-fields">
-                {task.jira
-                  ? select(
-                      "Status",
-                      jiraColumn < 0 ? "" : String(jiraColumn),
-                      [
-                        ...(jiraColumn < 0
-                          ? [["", task.jira.statusName] as [string, string]]
-                          : []),
-                        ...(doc.jiraBoard?.columns ?? []).map(
-                          (c, i): [string, string] => [String(i), c.name],
-                        ),
-                      ],
-                      (index) => index && void changeColumn(Number(index)),
-                    )
-                  : select(
-                      "Status",
-                      task.status,
-                      statuses.map((s) => [s, statusLabel[s]]),
-                      (status) => void changeStatus(status as Status),
-                    )}
-                {task.jira
-                  ? select(
-                      "Priority",
-                      task.jira.priorityId,
-                      [
-                        ...(doc.jiraBoard?.priorities.some(
-                          (p) => p.id === task.jira!.priorityId,
-                        )
-                          ? []
-                          : [
-                              [
-                                task.jira.priorityId,
-                                task.jira.priorityName || "None",
-                              ] as [string, string],
-                            ]),
-                        ...(doc.jiraBoard?.priorities ?? []).map(
-                          (p): [string, string] => [p.id, p.name],
-                        ),
-                      ],
-                      (priorityId) =>
-                        priorityId &&
-                        void tasks.jiraEdit(task.id, { priorityId }),
-                    )
-                  : select(
-                      "Priority",
-                      task.priority,
-                      priorities.map((p) => [p, priorityLabel[p]]),
-                      (priority) =>
-                        void tasks.update(task.id, {
-                          priority: priority as Task["priority"],
-                        }),
-                    )}
+                {/* The board's column; for a JIRA task too, JIRA's status is not changed. */}
+                <label>
+                  <span>Status</span>
+                  <select
+                    ref={statusField}
+                    value={task.status}
+                    onChange={(event) =>
+                      void changeStatus(event.target.value as Status)
+                    }
+                  >
+                    {statuses.map((s) => (
+                      <option key={s} value={s}>
+                        {statusLabel[s]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {task.jira ? (
+                  <div className="task-readonly-field">
+                    <span>Priority</span>
+                    <span className="task-readonly-value">
+                      {task.jira.priorityName || "None"}
+                    </span>
+                  </div>
+                ) : (
+                  select(
+                    "Priority",
+                    task.priority,
+                    priorities.map((p) => [p, priorityLabel[p]]),
+                    (priority) =>
+                      void tasks.update(task.id, {
+                        priority: priority as Task["priority"],
+                      }),
+                  )
+                )}
                 {/* Beside Priority; it wraps under them when the panel is narrow. */}
-                <LabelsField doc={doc} task={task} />
+                {task.jira ? (
+                  <div
+                    className="task-labels-field"
+                    role="group"
+                    aria-label="Labels"
+                  >
+                    <span className="task-field-name" aria-hidden="true">
+                      Labels
+                    </span>
+                    <div className="task-label-chips">
+                      {task.labels.length === 0 && (
+                        <span className="muted">None</span>
+                      )}
+                      {task.labels.map((name) => (
+                        <span
+                          key={name}
+                          className="task-label-name"
+                          style={tint(labelColor(name))}
+                        >
+                          {name}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <LabelsField doc={doc} task={task} />
+                )}
               </div>
+              {task.jira && (
+                <div className="task-description">
+                  <span className="task-field-name" aria-hidden="true">
+                    JIRA description
+                  </span>
+                  <Markdown
+                    source={task.jira.descriptionMarkdown}
+                    className="task-preview task-jira-description"
+                    label="JIRA description"
+                    empty="No description in JIRA"
+                  />
+                </div>
+              )}
               <div className="task-description">
                 <span className="task-field-name" aria-hidden="true">
-                  Description
+                  {task.jira ? "Agent brief" : "Description"}
                 </span>
                 {/* Edit and Preview sit in the text's own box, at its bottom right. */}
                 <div className="task-description-box">
                   <div
                     className="task-modes"
                     role="group"
-                    aria-label="Description"
+                    aria-label={task.jira ? "Agent brief" : "Description"}
                   >
                     <button
                       aria-pressed={mode === "edit"}
@@ -1362,16 +1440,16 @@ function TaskDetail({
                       className="task-markdown"
                       aria-label={
                         task.jira
-                          ? "Description (JIRA wiki markup)"
+                          ? "Agent brief (Markdown)"
                           : "Description (Markdown)"
                       }
                       placeholder={
                         task.jira
-                          ? "Add a description in JIRA wiki markup"
+                          ? "What the agent should do, in Markdown"
                           : "Add a description in Markdown"
                       }
                       spellCheck={false}
-                      value={description?.value ?? savedDescription}
+                      value={description?.value ?? task.descriptionMarkdown}
                       onChange={(event) =>
                         setDraft(
                           task.id,
@@ -1383,10 +1461,14 @@ function TaskDetail({
                     />
                   ) : (
                     <Markdown
-                      source={previewSource}
+                      source={description?.value ?? task.descriptionMarkdown}
                       className="task-preview"
-                      label="Description preview"
-                      empty="No description"
+                      label={
+                        task.jira
+                          ? "Agent brief preview"
+                          : "Description preview"
+                      }
+                      empty={task.jira ? "No agent brief" : "No description"}
                     />
                   )}
                 </div>
@@ -1396,7 +1478,6 @@ function TaskDetail({
                   </p>
                 )}
               </div>
-              {task.jira && <TimeTrackingField key={task.id} task={task} />}
             </>
           )}
         </section>
@@ -1759,11 +1840,7 @@ function Connections({
       </span>
       <span
         className={`task-connection${jiraOn ? " connected" : ""}`}
-        title={
-          jiraOn
-            ? `${jira!.origin} · board ${jira!.boardId}`
-            : "Not connected · Settings → Tasks"
-        }
+        title={jiraOn ? jira!.origin! : "Not connected · Settings → Tasks"}
       >
         <span className="task-connection-dot" aria-hidden="true" />
         JIRA
@@ -1777,7 +1854,7 @@ function Connections({
           disabled={!jiraOn || refreshing}
           title={
             jiraOn
-              ? "Read the board and your issues from JIRA again"
+              ? "Read the JIRA tasks on the board from JIRA again"
               : "Connect JIRA in Settings → Tasks first"
           }
           onClick={refresh}
@@ -1863,11 +1940,10 @@ function StartWorkForm({ task }: { task: Task }) {
   const [remoteBranches, setRemoteBranches] = useState<string[] | null>(null);
   const [targetBranch, setTargetBranch] = useState("");
   const [sourceBranch, setSourceBranch] = useState(defaultBranch);
-  /** The agent is given the task itself: its title and description, as saved. How it works
+  /** The agent is given the task itself: its title and description, as saved; a JIRA task's
+   * issue (key, summary, JIRA's description) and then the user's agent brief. How it works
    * (on its own, without asking) is Rust's instruction to every agent. */
-  const prompt = task.descriptionMarkdown.trim()
-    ? `Task: ${task.title}\n\n${task.descriptionMarkdown.trim()}`
-    : `Task: ${task.title}`;
+  const prompt = agentPrompt(task);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // A new branch must follow the branch name rule (Rust checks it again on start).
@@ -2327,184 +2403,13 @@ function AgentBadge({ taskId }: { taskId: string }) {
   );
 }
 
-/**
- * A JIRA issue's time tracking, read only as JIRA keeps it, and Log work: the time spent,
- * when it started (now by default) and a comment, sent to JIRA only on the user's Log
- * (decision 039).
- */
-function TimeTrackingField({ task }: { task: Task }) {
-  const tracking = task.jira?.timeTracking;
-  const [form, setForm] = useState<{
-    spent: string;
-    started: string;
-    comment: string;
-  } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [logging, setLogging] = useState(false);
-  const spentField = useRef<HTMLInputElement>(null);
-  const formOpen = form !== null;
-  useEffect(() => {
-    if (formOpen) spentField.current?.focus();
-  }, [formOpen]);
-  const share = tracking ? loggedShare(tracking) : null;
-  const facts = tracking
-    ? [
-        ["Logged", tracking.timeSpent],
-        ["Remaining", tracking.remainingEstimate],
-        ["Estimate", tracking.originalEstimate],
-      ].filter(([, value]) => value)
-    : [];
-  function open() {
-    setError(null);
-    setForm({ spent: "", started: localDateTime(new Date()), comment: "" });
-  }
-  async function log() {
-    if (!form || logging) return;
-    if (!form.spent.trim()) {
-      setError("Enter the time spent, for example 2h 30m or 1d");
-      return;
-    }
-    const started = jiraStarted(form.started);
-    if (!started) {
-      setError("Enter when the work started");
-      return;
-    }
-    setLogging(true);
-    const failure = await tasks.jiraLogWork(task.id, {
-      timeSpent: form.spent,
-      started,
-      comment: form.comment,
-    });
-    setLogging(false);
-    setError(failure);
-    if (!failure) setForm(null);
-  }
-  return (
-    <div className="task-time" role="group" aria-label="Time tracking">
-      <span className="task-field-name" aria-hidden="true">
-        Time tracking
-      </span>
-      <div className="task-time-box">
-        {share !== null && (
-          <div
-            className="task-time-bar"
-            role="meter"
-            aria-label="Time logged"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(share * 100)}
-          >
-            <span style={{ width: `${share * 100}%` }} />
-          </div>
-        )}
-        <div className="task-time-row">
-          <span className="task-time-facts">
-            {facts.length === 0
-              ? "No estimate or logged time"
-              : facts.map(([name, value]) => (
-                  <span key={name}>
-                    <span className="muted">{name}</span> {value}
-                  </span>
-                ))}
-          </span>
-          {!form && (
-            <button type="button" onClick={open}>
-              Log work
-            </button>
-          )}
-        </div>
-        {form && (
-          <form
-            className="task-time-form"
-            aria-label="Log work"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void log();
-            }}
-            onKeyDown={(event) => {
-              // Escape cancels the form, not the details panel.
-              if (event.key !== "Escape" || event.nativeEvent.isComposing)
-                return;
-              event.preventDefault();
-              setForm(null);
-              setError(null);
-            }}
-          >
-            <div className="task-time-fields">
-              <label>
-                <span>Time spent</span>
-                <input
-                  ref={spentField}
-                  placeholder="e.g. 2h 30m"
-                  maxLength={40}
-                  value={form.spent}
-                  aria-invalid={!!error}
-                  onChange={(event) => {
-                    setForm({ ...form, spent: event.target.value });
-                    setError(null);
-                  }}
-                />
-              </label>
-              <label>
-                <span>Started</span>
-                <input
-                  type="datetime-local"
-                  value={form.started}
-                  onChange={(event) => {
-                    setForm({ ...form, started: event.target.value });
-                    setError(null);
-                  }}
-                />
-              </label>
-            </div>
-            <label>
-              <span>Comment</span>
-              <textarea
-                className="task-markdown"
-                placeholder="Optional, in JIRA wiki markup"
-                spellCheck={false}
-                value={form.comment}
-                onChange={(event) =>
-                  setForm({ ...form, comment: event.target.value })
-                }
-              />
-            </label>
-            {error && (
-              <p className="tasks-error" role="alert">
-                {error}
-              </p>
-            )}
-            <div className="task-start-actions">
-              <button
-                type="button"
-                onClick={() => {
-                  setForm(null);
-                  setError(null);
-                }}
-              >
-                Cancel
-              </button>
-              <button type="submit" className="primary" disabled={logging}>
-                {logging ? "Logging…" : "Log work"}
-              </button>
-            </div>
-          </form>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** A task's labels: chips to remove and a field to add one (the labels in use on the same
- * board suggested). A JIRA issue's are saved in JIRA. */
+/** A local task's labels: chips to remove and a field to add one (the labels in use
+ * suggested). */
 function LabelsField({ doc, task }: { doc: TasksDocument; task: Task }) {
   const [text, setText] = useState("");
   const suggestions = `task-labels-${task.id}`;
-  const save = (labels: string[]) =>
-    void (task.jira
-      ? tasks.jiraEdit(task.id, { labels })
-      : tasks.update(task.id, { labels }));
-  const known = allLabels(doc, task.jira ? "jira" : "local");
+  const save = (labels: string[]) => void tasks.update(task.id, { labels });
+  const known = allLabels(doc);
   function add() {
     const name = text.trim();
     setText("");
@@ -2539,7 +2444,7 @@ function LabelsField({ doc, task }: { doc: TasksDocument; task: Task }) {
               aria-label="Add label"
               placeholder="Add label"
               list={suggestions}
-              maxLength={task.jira ? 255 : 80}
+              maxLength={80}
               value={text}
               onChange={(event) => setText(event.target.value)}
               onBlur={add}

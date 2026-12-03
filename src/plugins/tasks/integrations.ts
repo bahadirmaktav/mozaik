@@ -46,7 +46,7 @@ export const gitlabConnected = (gitlab: GitLabSettings | null) =>
   !!gitlab?.origin && gitlab.hasToken;
 
 export const jiraConnected = (jira: JiraSettings | null) =>
-  !!jira?.origin && jira.hasToken && !!jira.boardId;
+  !!jira?.origin && jira.hasToken;
 
 export function useIntegrations(): Integrations {
   useEffect(() => {

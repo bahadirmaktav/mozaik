@@ -21,7 +21,6 @@ export function TaskIntegrationSettings() {
   const [protocol, setProtocol] = useState<CloneProtocol>("ssh");
   const [gitlabGroup, setGitlabGroup] = useState("");
   const [jiraOrigin, setJiraOrigin] = useState("");
-  const [jiraBoard, setJiraBoard] = useState("");
   const [jiraToken, setJiraToken] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -40,7 +39,6 @@ export function TaskIntegrationSettings() {
       .settings()
       .then((jira) => {
         if (jira.origin) setJiraOrigin(jira.origin);
-        if (jira.boardId) setJiraBoard(String(jira.boardId));
       })
       .catch(() => {});
   }, []);
@@ -145,13 +143,6 @@ export function TaskIntegrationSettings() {
           onChange={(event) => setJiraOrigin(event.target.value)}
         />
         <input
-          aria-label="JIRA board ID"
-          inputMode="numeric"
-          placeholder="Board ID"
-          value={jiraBoard}
-          onChange={(event) => setJiraBoard(event.target.value)}
-        />
-        <input
           aria-label="JIRA personal access token"
           type="password"
           placeholder={jiraKept ? KEPT : "Personal access token"}
@@ -160,15 +151,10 @@ export function TaskIntegrationSettings() {
         />
         <button
           type="button"
-          disabled={busy || (!jiraToken && !jiraKept) || !Number(jiraBoard)}
+          disabled={busy || (!jiraToken && !jiraKept) || !jiraOrigin.trim()}
           onClick={() =>
             void run(
-              () =>
-                taskJiraBackend.connect(
-                  jiraOrigin,
-                  Number(jiraBoard),
-                  jiraToken,
-                ),
+              () => taskJiraBackend.connect(jiraOrigin, jiraToken),
               "JIRA connected",
               setJiraSettings,
             )
@@ -178,10 +164,7 @@ export function TaskIntegrationSettings() {
         </button>
         <ConnectionState
           connected={jiraConnected(saved.jira)}
-          origin={
-            saved.jira?.origin &&
-            `${saved.jira.origin}, board ${saved.jira.boardId}`
-          }
+          origin={saved.jira?.origin}
         />
       </fieldset>
       {status && <p role="status">{status}</p>}

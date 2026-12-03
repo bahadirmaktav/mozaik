@@ -3,7 +3,6 @@ import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
   tasksBackend,
-  type Mode,
   type Selection,
   type Status,
   type TaskPatch,
@@ -12,11 +11,7 @@ import {
 import { defaultCollapsed, isCollapsed, type Collapsed } from "./model";
 import { agentSessionFor } from "./agentSessions";
 import { taskAgentsBackend } from "../../services/taskAgents";
-import {
-  taskJiraBackend,
-  type JiraEdit,
-  type JiraWork,
-} from "../../services/taskJira";
+import { taskJiraBackend } from "../../services/taskJira";
 
 export type Screen = { kind: "list" } | { kind: "task"; id: string };
 export interface TasksView {
@@ -127,16 +122,11 @@ async function run(request: () => Promise<TasksDocument>) {
 }
 export const tasks = {
   select: (selection: Selection) => run(() => tasksBackend.select(selection)),
-  setMode: (mode: Mode) => run(() => tasksBackend.setMode(mode)),
-  /** The JIRA board: read on Refresh and when the panel shows it. */
+  /** Reads the JIRA issues on the board again: on Refresh and when the panel opens. */
   jiraRefresh: () => run(() => taskJiraBackend.refresh()),
-  jiraMove: (id: string, column: number, name: string) =>
-    run(() => taskJiraBackend.move(id, column, name)),
-  jiraEdit: (id: string, edit: JiraEdit) =>
-    run(() => taskJiraBackend.edit(id, edit)),
-  /** Resolves with JIRA's reason, or null once logged; the form shows the reason. */
-  jiraLogWork: (id: string, work: JiraWork) =>
-    attempt(() => taskJiraBackend.logWork(id, work)),
+  /** Resolves with the reason, or null once added; the add form shows the reason. */
+  jiraAdd: (key: string, status: Status) =>
+    attempt(() => taskJiraBackend.add(key, status)),
   createTask: (labels: string[], status: Status, title: string) =>
     attempt(() => tasksBackend.createTask(labels, status, title)),
   update: (id: string, patch: TaskPatch) =>
@@ -182,8 +172,6 @@ export const tasks = {
 };
 
 const key = (task: string, field: DraftField) => `${task}:${field}`;
-const jiraIssue = (id: string) =>
-  !!store.document?.tasks.find((t) => t.id === id)?.jira;
 export const draftOf = (task: string, field: DraftField) =>
   drafts.get(key(task, field));
 export function setDraft(task: string, field: DraftField, value: string) {
@@ -196,9 +184,9 @@ export function setDraft(task: string, field: DraftField, value: string) {
   };
   draft.value = value;
   clearTimeout(draft.timer);
-  // Descriptions save shortly after typing pauses; titles save on Enter or blur. A JIRA
-  // issue's description waits for the blur too: each save is a change in JIRA's history.
-  if (field === "descriptionMarkdown" && !jiraIssue(task))
+  // Descriptions (and JIRA tasks' agent briefs) save shortly after typing pauses; titles
+  // save on Enter or blur.
+  if (field === "descriptionMarkdown")
     draft.timer = window.setTimeout(
       () => void commit(task, field),
       DESCRIPTION_DELAY,
@@ -228,14 +216,8 @@ export function commit(task: string, field: DraftField): Promise<boolean> {
   }
   draft.error = null;
   draft.saving = (async () => {
-    // A JIRA issue's title and description (wiki markup) are saved in JIRA.
     const error = await attempt(() =>
-      jiraIssue(task)
-        ? taskJiraBackend.edit(
-            task,
-            field === "title" ? { summary: value } : { description: value },
-          )
-        : tasksBackend.updateTask(task, { [field]: value }),
+      tasksBackend.updateTask(task, { [field]: value }),
     );
     draft.saving = null;
     if (drafts.get(id) === draft) {
@@ -293,7 +275,7 @@ export function navigate(id: string, screen: Screen) {
   current.screen = screen;
   emit();
 }
-/** Folds or opens a section; `status` decides a JIRA column's default (Done folded). */
+/** Folds or opens a section; Done is folded by default. */
 export function toggleSection(id: string, section: string, status: Status) {
   const current = view(id);
   if (!current) return;

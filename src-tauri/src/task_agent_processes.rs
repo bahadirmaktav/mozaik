@@ -836,12 +836,35 @@ fn update(
 ) -> Result<Session, String> {
     // Windows get the session's view, and only when it changed: Codex reports every item's
     // start and end, often with the same activity.
-    let (session, changed) = app.state::<Sessions>().update(task_id, change)?;
+    let mut before = None;
+    let (session, changed) = app.state::<Sessions>().update(task_id, |session| {
+        before = Some(session.state);
+        change(session)
+    })?;
     let view = session.into_view();
     if changed {
         let _ = app.emit("task-agent-changed", &view);
+        if before != Some(view.state) {
+            move_card(app, task_id, view.state);
+        }
     }
     Ok(view)
+}
+
+/// Agent work moves its card (decision 040): running to In Progress, a turn's end (Review)
+/// to In Review. A card that cannot move, or a failed save, leaves the agent work as it is.
+fn move_card(app: &tauri::AppHandle, task_id: &str, state: AgentState) {
+    let to = match state {
+        AgentState::Running => crate::tasks::Status::InProgress,
+        AgentState::Review => crate::tasks::Status::InReview,
+        _ => return,
+    };
+    let moved = app
+        .state::<Tasks>()
+        .update(|document| Ok(document.agent_moved(task_id, to)));
+    if let Ok((document, true)) = moved {
+        let _ = app.emit("tasks-changed", document);
+    }
 }
 
 /// Removes a task's process from the list if it is still this one (a follow-up may have
@@ -1512,6 +1535,7 @@ pub async fn task_agent_start_local(
         session.provider_session_id = Some(thread.clone());
         session.transition(AgentState::Running)?;
         let session = app.state::<Sessions>().create(session)?.into_view();
+        move_card(&app, &request.task_id, session.state);
         let (running, lines, opencode_reader) = match started {
             Started::Lines {
                 mut child,
@@ -1627,6 +1651,7 @@ pub async fn task_agent_start_remote(
     session.provider_session_id = Some(provider_id.clone());
     session.transition(AgentState::Running)?;
     let session = app.state::<Sessions>().create(session)?.into_view();
+    move_card(&app, &request.task_id, session.state);
     let (running, lines, opencode_reader) = match started {
         Started::Lines {
             mut child,

@@ -1,14 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { Selection, Task, TasksDocument } from "../../services/tasks";
 import {
+  agentPrompt,
   allLabels,
   anchors,
   groups,
-  jiraColumns,
-  jiraStarted,
   labelColor,
-  localDateTime,
-  loggedShare,
   priorityLevel,
   projectColors,
   projectKey,
@@ -41,10 +38,10 @@ const document = (
   tasks: Task[],
   selected: Selection = { kind: "all" },
 ): TasksDocument => ({
-  schemaVersion: 2,
+  schemaVersion: 3,
   revision: 1,
   tasks,
-  preferences: { selection: selected, mode: "local" },
+  preferences: { selection: selected },
 });
 const work: Selection = { kind: "label", name: "Work" };
 
@@ -98,77 +95,45 @@ describe("task grouping and ordering", () => {
   });
 });
 
-describe("the JIRA board", () => {
-  const issue = (
-    id: string,
-    statusId: string,
-    orderKey: number,
-    onBoard = true,
-  ) =>
+describe("JIRA tasks on the board", () => {
+  const issue = (id: string, orderKey: number, status = "todo") =>
     ({
-      ...task(id, [], orderKey),
+      ...task(id, [], orderKey, status),
       jira: {
         origin: "o",
         key: id,
         url: "",
-        statusId,
+        descriptionMarkdown: "",
         statusName: "",
-        priorityId: "",
         priorityName: "",
-        descriptionWiki: "",
         updated: "",
-        onBoard,
+        missing: false,
       },
     }) as Task;
-  it("shows only issues, by board column in JIRA's order, the rest under Other", () => {
-    const doc: TasksDocument = {
-      ...document([
-        task("local", ["Work"], 0),
-        issue("B", "1", 1),
-        issue("A", "1", 0),
-        issue("C", "3", 2),
-        issue("D", "9", 3),
-        issue("E", "1", 4, false),
-      ]),
-      jiraBoard: {
-        origin: "o",
-        boardId: 1,
-        refreshedAt: "",
-        priorities: [],
-        columns: [
-          { name: "To Do", statusIds: ["1"], category: "todo" },
-          { name: "Review", statusIds: ["3", "4"], category: "in_progress" },
-        ],
-      },
-    };
-    const columns = jiraColumns(doc);
-    expect(columns.map((c) => [c.index, c.name, ids(c.tasks)])).toEqual([
-      [0, "To Do", ["A", "B"]],
-      [1, "Review", ["C"]],
-      [null, "Other", ["D", "E"]],
+  it("share the four columns, the order and the label filter with local tasks", () => {
+    const doc = document([
+      task("local", ["Work"], 0),
+      { ...issue("MOZ-1", 1), labels: ["ui"] },
+      issue("MOZ-2", 0, "in_review"),
+      task("review", [], 1, "in_review"),
     ]);
-    // Labels and groups belong to each board.
-    expect(allLabels(doc)).toEqual(["Work"]);
-    const labelled: TasksDocument = {
-      ...doc,
-      tasks: doc.tasks.map((t) =>
-        t.id === "A" || t.id === "D" ? { ...t, labels: ["ui"] } : t,
-      ),
-      preferences: {
-        selection: work,
-        jiraSelection: { kind: "label", name: "ui" },
-        mode: "jira",
-      },
-    };
-    expect(allLabels(labelled)).toEqual(["ui"]);
-    expect(selection(labelled)).toEqual({ kind: "label", name: "ui" });
+    const all = groups(doc, { kind: "all" });
+    expect(Object.keys(all)).toEqual([
+      "todo",
+      "in_progress",
+      "in_review",
+      "done",
+    ]);
+    expect(ids(all.todo)).toEqual(["local", "MOZ-1"]);
+    expect(ids(all.in_review)).toEqual(["MOZ-2", "review"]);
+    // JIRA's labels filter like local ones.
+    expect(allLabels(doc)).toEqual(["ui", "Work"]);
+    expect(ids(groups(doc, { kind: "label", name: "ui" }).todo)).toEqual([
+      "MOZ-1",
+    ]);
     expect(
-      jiraColumns(labelled, selection(labelled)).map((c) => ids(c.tasks)),
-    ).toEqual([["A"], [], ["D"]]);
-    expect(
-      jiraColumns(labelled, { kind: "unlabeled" }).map((c) => ids(c.tasks)),
-    ).toEqual([["B"], ["C"], ["E"]]);
-    expect(ids(groups(doc, { kind: "all" }).todo)).toEqual(["local"]);
+      selection(document(doc.tasks, { kind: "label", name: "ui" })),
+    ).toEqual({ kind: "label", name: "ui" });
     expect(priorityLevel("Blocker")).toBe("highest");
     expect(priorityLevel("critical")).toBe("high");
     expect(priorityLevel("Major")).toBe("medium");
@@ -176,12 +141,24 @@ describe("the JIRA board", () => {
     expect(priorityLevel(" Lowest ")).toBe("lowest");
     expect(priorityLevel("Urgent")).toBe("medium");
   });
-  it("gives each project of the board its own color", () => {
+  it("give the agent the issue, JIRA's description and the brief", () => {
+    const jira = issue("MOZ-1", 0);
+    jira.title = "Fix it";
+    expect(agentPrompt(jira)).toBe("Task: MOZ-1 Fix it");
+    jira.jira!.descriptionMarkdown = "Steps";
+    jira.descriptionMarkdown = " Keep it small ";
+    expect(agentPrompt(jira)).toBe(
+      "Task: MOZ-1 Fix it\n\nJIRA description:\nSteps\n\nInstructions:\nKeep it small",
+    );
+    const local = { ...task("a", [], 0), descriptionMarkdown: "Why" };
+    expect(agentPrompt(local)).toBe("Task: a\n\nWhy");
+  });
+  it("gives each JIRA project its own color", () => {
     const doc = document([
-      issue("WEB-3", "1", 0),
-      issue("MOZ-7", "1", 1),
-      issue("MOZ-9", "1", 2),
-      issue("OPS-1", "1", 3),
+      issue("WEB-3", 0),
+      issue("MOZ-7", 1),
+      issue("MOZ-9", 2),
+      issue("OPS-1", 3),
       task("LOCAL-1", [], 4),
     ]);
     const colors = projectColors(doc);
@@ -241,40 +218,5 @@ describe("markdown preview", () => {
       href: "javascript:alert(1)",
       children: ["link"],
     });
-  });
-});
-
-describe("JIRA time tracking", () => {
-  it("writes a local start time in JIRA's worklog format with its offset", () => {
-    const local = localDateTime(new Date(2026, 10, 30, 9, 5));
-    expect(local).toBe("2026-11-30T09:05");
-    const started = jiraStarted(local)!;
-    expect(started).toMatch(/^2026-11-30T09:05:00\.000[+-]\d{4}$/);
-    // `|| 0`: in UTC the negated offset is -0, which toBe tells apart from 0.
-    const offset = -new Date(2026, 10, 30, 9, 5).getTimezoneOffset() || 0;
-    const sign = started.slice(-5, -4) === "-" ? -1 : 1;
-    const minutes =
-      sign * (Number(started.slice(-4, -2)) * 60 + Number(started.slice(-2)));
-    expect(minutes).toBe(offset);
-    expect(jiraStarted("")).toBeNull();
-    expect(jiraStarted("2026-11-30")).toBeNull();
-  });
-
-  it("shares logged time against logged plus remaining", () => {
-    const share = (
-      spent: number | null,
-      remaining: number | null,
-      original: number | null,
-    ) =>
-      loggedShare({
-        timeSpentSeconds: spent,
-        remainingEstimateSeconds: remaining,
-        originalEstimateSeconds: original,
-      });
-    expect(share(3600, 3600, 7200)).toBe(0.5);
-    expect(share(7200, 0, 3600)).toBe(1);
-    expect(share(null, null, 7200)).toBe(0);
-    expect(share(null, null, null)).toBeNull();
-    expect(share(1800, null, null)).toBe(1);
   });
 });
