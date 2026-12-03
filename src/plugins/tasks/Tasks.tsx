@@ -1795,15 +1795,15 @@ function AgentWork({
   );
 }
 
-/** The time of a refresh: the time today, otherwise with its date. */
+/** The date and time of a refresh, in the user's locale. */
 function refreshTime(at: Date) {
-  const time = at.toLocaleTimeString([], {
+  return at.toLocaleString([], {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
   });
-  return at.toDateString() === new Date().toDateString()
-    ? time
-    : `${at.toLocaleDateString([], { day: "numeric", month: "short" })} ${time}`;
 }
 
 /** The toolbar's right side: the connections Settings → Tasks saved and, with JIRA tasks on
@@ -1844,31 +1844,30 @@ function Connections({ board }: { board: boolean }) {
           <button
             type="button"
             className={`tasks-refresh-button${refreshing ? " refreshing" : ""}`}
-            disabled={!jiraOn || refreshing}
+            // While it turns, presses do nothing and it keeps its look (no disabled flash).
+            disabled={!jiraOn}
+            aria-disabled={refreshing || undefined}
             aria-label="Refresh JIRA tasks"
             title={
               jiraOn
                 ? "Read the JIRA tasks on the board from JIRA again"
                 : "Connect JIRA in Settings → Tasks first"
             }
-            onClick={() => void tasks.jiraRefresh()}
+            onClick={() => {
+              if (!refreshing) void tasks.jiraRefresh();
+            }}
           >
             <RefreshIcon />
           </button>
           <span
             className="tasks-refresh-time"
             role="status"
-            title={
-              refreshedAt
-                ? `Last refreshed ${refreshedAt.toLocaleString()}`
-                : undefined
-            }
+            title="Last refresh"
           >
-            {refreshing
-              ? "Refreshing…"
-              : refreshedAt
-                ? refreshTime(refreshedAt)
-                : "Not refreshed"}
+            {refreshedAt ? refreshTime(refreshedAt) : "Not refreshed"}
+            {refreshing && (
+              <span className="visually-hidden"> · refreshing</span>
+            )}
           </span>
         </span>
       )}

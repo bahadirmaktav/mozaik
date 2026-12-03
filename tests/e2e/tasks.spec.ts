@@ -1038,15 +1038,23 @@ test("a JIRA issue is added by searching the user's issues and is read only but 
     .toContainEqual(["refresh"]);
   // Refresh is an icon with the time of the last refresh beside it.
   const refreshTime = page.locator(".tasks-refresh-time");
-  await expect(refreshTime).toHaveText(/^\d{2}:\d{2}/);
-  await page.getByRole("button", { name: "Refresh JIRA tasks" }).click();
-  await expect
-    .poll(async () =>
-      (await page.evaluate(() => (window as any).__tasks.jira)).filter(
-        (call: unknown[]) => call[0] === "refresh",
-      ),
-    )
-    .toHaveLength(2);
+  // Date and time, in the user's locale.
+  await expect(refreshTime).toHaveText(/2\d{3}.*\d{2}:\d{2}/);
+  // The icon turns at least once; pressing again meanwhile does nothing.
+  const refreshButton = page.getByRole("button", {
+    name: "Refresh JIRA tasks",
+  });
+  await expect(refreshButton).not.toHaveAttribute("aria-disabled");
+  await refreshButton.click();
+  await expect(refreshButton).toHaveAttribute("aria-disabled", "true");
+  // A press while it turns (forced: Playwright waits out aria-disabled).
+  await refreshButton.click({ force: true });
+  await expect(refreshButton).not.toHaveAttribute("aria-disabled");
+  const refreshes = async () =>
+    (await page.evaluate(() => (window as any).__tasks.jira)).filter(
+      (call: unknown[]) => call[0] === "refresh",
+    );
+  expect(await refreshes()).toHaveLength(2);
   const issue = section(page, "To Do").getByRole("button", {
     name: "Imported issue, JIRA MOZ-7, Medium, backend",
   });

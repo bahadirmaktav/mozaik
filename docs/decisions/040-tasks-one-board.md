@@ -59,8 +59,9 @@ JIRA's fields are only shown, and the agent's work moves the card.
     column. A failed save leaves the agent work as it was.
 - **Refresh** reads the JIRA tasks on the board again (`issuekey in (…)`, 100 at a time; if
   JIRA refuses the batch because a key no longer exists, each issue is read on its own). It
-  runs on the toolbar's refresh button (an icon, with the time of the last successful refresh
-  of this session beside it), the palette's Refresh JIRA Tasks, and when the panel opens
+  runs on the toolbar's refresh button (an icon, with the date and time of the last successful
+  refresh of this session beside it; it turns at least once, and a press while it turns does
+  nothing), the palette's Refresh JIRA Tasks, and when the panel opens
   with JIRA tasks on the board. It updates the read-only fields and keeps the column, the order
   and the edited prompt. An issue JIRA no longer returns is marked "not found" and kept until the user
   removes it. Nothing polls.
