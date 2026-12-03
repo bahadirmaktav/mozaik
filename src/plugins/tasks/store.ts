@@ -35,6 +35,9 @@ interface Store {
   /** The last change that failed to save. */
   error: string | null;
   views: Map<string, TasksView>;
+  /** A JIRA refresh is running, and when the last one succeeded (this session). */
+  jiraRefreshing: boolean;
+  jiraRefreshedAt: Date | null;
   drafts: Map<string, Draft>;
   listeners: Set<() => void>;
   version: number;
@@ -47,6 +50,8 @@ const store: Store = import.meta.hot?.data.tasksStore ?? {
   loadError: null,
   error: null,
   views: new Map(),
+  jiraRefreshing: false,
+  jiraRefreshedAt: null,
   drafts: new Map(),
   listeners: new Set(),
   version: 0,
@@ -123,7 +128,16 @@ async function run(request: () => Promise<TasksDocument>) {
 export const tasks = {
   select: (selection: Selection) => run(() => tasksBackend.select(selection)),
   /** Reads the JIRA issues on the board again: on Refresh and when the panel opens. */
-  jiraRefresh: () => run(() => taskJiraBackend.refresh()),
+  async jiraRefresh() {
+    if (store.jiraRefreshing) return false;
+    store.jiraRefreshing = true;
+    emit();
+    const done = await run(() => taskJiraBackend.refresh());
+    store.jiraRefreshing = false;
+    if (done) store.jiraRefreshedAt = new Date();
+    emit();
+    return done;
+  },
   /** Resolves with the reason, or null once added; the add form shows the reason. */
   jiraAdd: (key: string, status: Status) =>
     attempt(() => taskJiraBackend.add(key, status)),
@@ -284,6 +298,14 @@ export function toggleSection(id: string, section: string, status: Status) {
     [section]: !isCollapsed(current.collapsed, section, status),
   };
   emit();
+}
+/** Whether a JIRA refresh runs, and when the last one succeeded. */
+export function useJiraRefresh() {
+  useSyncExternalStore(subscribe, () => store.version);
+  return {
+    refreshing: store.jiraRefreshing,
+    refreshedAt: store.jiraRefreshedAt,
+  };
 }
 export function useTasks(id: string) {
   useSyncExternalStore(subscribe, () => store.version);

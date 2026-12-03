@@ -1129,6 +1129,36 @@ button.danger:hover {
 .tasks-connections > button {
   padding: 3px 8px;
 }
+/* JIRA's Refresh: an icon button and the time of the last refresh beside it. */
+.tasks-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.tasks-refresh-button {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+}
+.tasks-refresh-button .icon {
+  width: 12px;
+  height: 12px;
+}
+.tasks-refresh-button.refreshing .icon {
+  animation: testing-spin 1s linear infinite;
+}
+.tasks-refresh-time {
+  color: var(--muted);
+  font-size: calc(11px * var(--ide-zoom));
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tasks-refresh-button.refreshing .icon {
+    animation: none;
+  }
+}
 /* The toolbar's right side: the saved GitLab and JIRA connections and the JIRA import. */
 .tasks-connections {
   display: flex;

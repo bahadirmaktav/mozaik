@@ -166,8 +166,8 @@ them as you type (or type an issue key); **Enter** or a click adds the issue to 
 (the palette's Add JIRA Task does the same). A JIRA task's title, priority, labels and
 description are JIRA's and shown read only, with its key and its JIRA status; its labels
 filter the board as local ones do. Its column is the board's:
-moving it changes nothing in JIRA. **Refresh** (and opening the panel) reads the JIRA tasks
-again; one JIRA no longer returns is marked not found. Removing a JIRA task takes only its card
+moving it changes nothing in JIRA. The toolbar's refresh button (and opening the panel) reads the JIRA tasks
+again, and the time of the last refresh shows beside it; one JIRA no longer returns is marked not found. Removing a JIRA task takes only its card
 off the board. Starting the agent (or a follow-up) moves its card to In Progress, and the end
 of its turn to In Review; only you move a card to Done.
 

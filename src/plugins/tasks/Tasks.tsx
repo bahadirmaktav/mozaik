@@ -15,7 +15,12 @@ import { matches } from "../../workspace/keybindings";
 import { useCommands } from "../../workspace/commands";
 import { Dialog } from "../../components/Dialog";
 import { Menu, type MenuItem } from "../../components/Menu";
-import { ChevronIcon, CloseIcon, GripIcon } from "../../components/Icons";
+import {
+  ChevronIcon,
+  CloseIcon,
+  GripIcon,
+  RefreshIcon,
+} from "../../components/Icons";
 import {
   priorities,
   priorityLabel,
@@ -83,6 +88,7 @@ import {
   setDraft,
   tasks,
   toggleSection,
+  useJiraRefresh,
   useTasks,
   type TasksView,
 } from "./store";
@@ -450,16 +456,10 @@ function ListScreen({
   const sectionOf = (key: string) => sections.find((s) => s.key === key);
   const { jira } = useIntegrations();
   const jiraOn = jiraConnected(jira);
-  const [refreshing, setRefreshing] = useState(false);
-  async function refreshBoard() {
-    setRefreshing(true);
-    await tasks.jiraRefresh();
-    setRefreshing(false);
-  }
   const hasJira = doc.tasks.some((t) => t.jira);
   // The JIRA tasks are read again when the panel opens (and on Refresh); nothing polls.
   useEffect(() => {
-    if (jiraOn && hasJira) void refreshBoard();
+    if (jiraOn && hasJira) void tasks.jiraRefresh();
   }, [jiraOn]);
   const [picker, setPicker] = useState<{ x: number; y: number } | null>(null);
   const [adding, setAdding] = useState<{
@@ -754,11 +754,7 @@ function ListScreen({
             attention
           </span>
         )}
-        <Connections
-          board={hasJira}
-          refreshing={refreshing}
-          refresh={() => void refreshBoard()}
-        />
+        <Connections board={hasJira} />
       </div>
       {picker && (
         <Menu
@@ -1799,18 +1795,22 @@ function AgentWork({
   );
 }
 
-/** The toolbar's right side: the connections Settings → Tasks saved, and on the JIRA board
- * its Refresh. */
-function Connections({
-  board,
-  refreshing,
-  refresh,
-}: {
-  board: boolean;
-  refreshing: boolean;
-  refresh: () => void;
-}) {
+/** The time of a refresh: the time today, otherwise with its date. */
+function refreshTime(at: Date) {
+  const time = at.toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return at.toDateString() === new Date().toDateString()
+    ? time
+    : `${at.toLocaleDateString([], { day: "numeric", month: "short" })} ${time}`;
+}
+
+/** The toolbar's right side: the connections Settings → Tasks saved and, with JIRA tasks on
+ * the board, their Refresh with the time of the last one. */
+function Connections({ board }: { board: boolean }) {
   const { gitlab, jira } = useIntegrations();
+  const { refreshing, refreshedAt } = useJiraRefresh();
   const gitlabOn = gitlabConnected(gitlab);
   const jiraOn = jiraConnected(jira);
   return (
@@ -1840,18 +1840,37 @@ function Connections({
         </span>
       </span>
       {board && (
-        <button
-          type="button"
-          disabled={!jiraOn || refreshing}
-          title={
-            jiraOn
-              ? "Read the JIRA tasks on the board from JIRA again"
-              : "Connect JIRA in Settings → Tasks first"
-          }
-          onClick={refresh}
-        >
-          {refreshing ? "Refreshing…" : "Refresh"}
-        </button>
+        <span className="tasks-refresh">
+          <button
+            type="button"
+            className={`tasks-refresh-button${refreshing ? " refreshing" : ""}`}
+            disabled={!jiraOn || refreshing}
+            aria-label="Refresh JIRA tasks"
+            title={
+              jiraOn
+                ? "Read the JIRA tasks on the board from JIRA again"
+                : "Connect JIRA in Settings → Tasks first"
+            }
+            onClick={() => void tasks.jiraRefresh()}
+          >
+            <RefreshIcon />
+          </button>
+          <span
+            className="tasks-refresh-time"
+            role="status"
+            title={
+              refreshedAt
+                ? `Last refreshed ${refreshedAt.toLocaleString()}`
+                : undefined
+            }
+          >
+            {refreshing
+              ? "Refreshing…"
+              : refreshedAt
+                ? refreshTime(refreshedAt)
+                : "Not refreshed"}
+          </span>
+        </span>
       )}
     </div>
   );

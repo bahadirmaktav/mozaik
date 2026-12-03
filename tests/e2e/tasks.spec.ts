@@ -893,7 +893,7 @@ test("the toolbar shows the connections and Start work picks model, effort and a
     0,
   );
   await expect(
-    connections.getByRole("button", { name: "Refresh" }),
+    connections.getByRole("button", { name: "Refresh JIRA tasks" }),
   ).toHaveCount(0);
   await page.keyboard.press("Escape");
 
@@ -1036,6 +1036,17 @@ test("a JIRA issue is added by searching the user's issues and is read only but 
   await expect
     .poll(async () => page.evaluate(() => (window as any).__tasks.jira))
     .toContainEqual(["refresh"]);
+  // Refresh is an icon with the time of the last refresh beside it.
+  const refreshTime = page.locator(".tasks-refresh-time");
+  await expect(refreshTime).toHaveText(/^\d{2}:\d{2}/);
+  await page.getByRole("button", { name: "Refresh JIRA tasks" }).click();
+  await expect
+    .poll(async () =>
+      (await page.evaluate(() => (window as any).__tasks.jira)).filter(
+        (call: unknown[]) => call[0] === "refresh",
+      ),
+    )
+    .toHaveLength(2);
   const issue = section(page, "To Do").getByRole("button", {
     name: "Imported issue, JIRA MOZ-7, Medium, backend",
   });
