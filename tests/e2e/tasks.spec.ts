@@ -380,6 +380,10 @@ test("task details edit fields, render Markdown safely and confirm deletion", as
   await title.press("Enter");
   await expect(page.getByRole("status")).toHaveText("Saved");
   await page.getByRole("combobox", { name: "Priority" }).selectOption("high");
+  // The select shows the chosen level's icon, as the card does.
+  await expect(
+    page.locator(".task-priority-select .task-priority.priority-high"),
+  ).toBeVisible();
   await page.getByRole("combobox", { name: "Status" }).selectOption("done");
   await page.getByRole("combobox", { name: "Add label" }).fill("Work");
   await page.keyboard.press("Enter");
@@ -1096,6 +1100,24 @@ test("a JIRA issue is added by searching the user's issues and is read only but 
   await expect(details.getByRole("combobox", { name: "Priority" })).toHaveCount(
     0,
   );
+  // JIRA's priority, with the card's icon, in the middle of the Status select's height.
+  const priority = details.locator(".task-readonly-value");
+  await expect(priority).toHaveText("Medium");
+  await expect(
+    priority.locator(".task-priority.priority-medium"),
+  ).toBeVisible();
+  const middle = async (box: Promise<{ y: number; height: number } | null>) => {
+    const b = (await box)!;
+    return b.y + b.height / 2;
+  };
+  expect(
+    Math.abs(
+      (await middle(priority.boundingBox())) -
+        (await middle(
+          details.getByRole("combobox", { name: "Status" }).boundingBox(),
+        )),
+    ),
+  ).toBeLessThan(1.5);
   await expect(details.getByRole("textbox", { name: "Add label" })).toHaveCount(
     0,
   );

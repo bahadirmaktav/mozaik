@@ -135,14 +135,25 @@ const priorityPaths: Record<PriorityLevel, string> = {
   lowest: "M2 2L6 5.5l4-3.5M2 5.5L6 9l4-3.5",
 };
 
-/** A card's priority: an icon in its color, named for screen readers and on hover. */
-function PriorityIcon({ level, name }: { level: PriorityLevel; name: string }) {
+/** A card's priority: an icon in its color, named for screen readers and on hover. Without a
+ * name it only decorates a field that already says the priority (the details). */
+function PriorityIcon({
+  level,
+  name,
+}: {
+  level: PriorityLevel;
+  name?: string;
+}) {
   return (
     <span
       className={`task-priority priority-${level}`}
-      role="img"
-      aria-label={`Priority: ${name}`}
-      title={`Priority: ${name}`}
+      {...(name
+        ? {
+            role: "img",
+            "aria-label": `Priority: ${name}`,
+            title: `Priority: ${name}`,
+          }
+        : { "aria-hidden": true })}
     >
       <svg
         viewBox="0 0 12 12"
@@ -1187,23 +1198,6 @@ function TaskDetail({
       : title || description
         ? "Unsaved changes"
         : "Saved";
-  const select = (
-    label: string,
-    value: string,
-    options: [string, string][],
-    change: (value: string) => void,
-  ) => (
-    <label>
-      <span>{label}</span>
-      <select value={value} onChange={(event) => change(event.target.value)}>
-        {options.map(([id, name]) => (
-          <option key={id} value={id}>
-            {name}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
   return (
     <aside
       className={`task-detail${closing ? " closing" : ""}`}
@@ -1351,19 +1345,36 @@ function TaskDetail({
                   <div className="task-readonly-field">
                     <span>Priority</span>
                     <span className="task-readonly-value">
+                      {task.jira.priorityName && (
+                        <PriorityIcon
+                          level={priorityLevel(task.jira.priorityName)}
+                        />
+                      )}
                       {task.jira.priorityName || "None"}
                     </span>
                   </div>
                 ) : (
-                  select(
-                    "Priority",
-                    task.priority,
-                    priorities.map((p) => [p, priorityLabel[p]]),
-                    (priority) =>
-                      void tasks.update(task.id, {
-                        priority: priority as Task["priority"],
-                      }),
-                  )
+                  // The card's icon inside the select, before the chosen level.
+                  <label>
+                    <span>Priority</span>
+                    <span className="task-priority-select">
+                      <PriorityIcon level={task.priority} />
+                      <select
+                        value={task.priority}
+                        onChange={(event) =>
+                          void tasks.update(task.id, {
+                            priority: event.target.value as Task["priority"],
+                          })
+                        }
+                      >
+                        {priorities.map((p) => (
+                          <option key={p} value={p}>
+                            {priorityLabel[p]}
+                          </option>
+                        ))}
+                      </select>
+                    </span>
+                  </label>
                 )}
                 {/* Beside Priority; it wraps under them when the panel is narrow. */}
                 {task.jira ? (

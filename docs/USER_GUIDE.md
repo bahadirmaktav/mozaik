@@ -144,7 +144,7 @@ list's tasks move to the Inbox). Tasks are grouped into To Do, In Progress, In R
 handle to reorder or change status, or use **Ctrl+Up/Down** on a focused task. A wide panel
 (900 px or more) shows the sections as a board of cards, as in JIRA. Click a task to open its
 details in a panel that slides in from the right beside the board (close it with its ×,
-**Escape** or by clicking the card again; another card replaces it): its title, list, status, priority (Medium by default)
+**Escape** or by clicking the card again; another card replaces it): its title, list, status, priority (Medium by default, with the card's icon)
 and Markdown description, with explicit Edit and Preview at the bottom right of its box. The details have two folding groups, as Workspace Settings has sections: **Task** (title, list, status, priority, description) and **Agent**, which starts work in the same
 panel to hand the task to a coding agent (it is given the task's title and description): pick the agent and, beside it, its model and effort
 (Default keeps the agent's own). Pressing the **Repository** field picks a local repository in the palette, as Add to Workspace: IDE picks a project: **Browse…** types or browses to a folder from the new terminals' start folder, then come the repositories of earlier tasks and the IDE's recent folders (never a task's own worktree). The repository offers its branches as the base ref; a

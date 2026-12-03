@@ -1915,9 +1915,30 @@ button.danger:hover {
   flex-direction: column;
   gap: 4px;
 }
+/* As tall as the Status select beside it, the text in its middle. */
 .task-readonly-value {
-  padding: 3px 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
   font-size: calc(12px * var(--ide-zoom));
+}
+/* The priority's icon inside its select, at the left. */
+.task-priority-select {
+  position: relative;
+  display: flex;
+}
+.task-priority-select .task-priority {
+  position: absolute;
+  top: 50%;
+  left: 6px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.task-fields .task-priority-select select {
+  flex: 1;
+  padding-left: calc(10px + 16px * var(--ide-zoom));
 }
 .task-jira-status {
   flex: none;
