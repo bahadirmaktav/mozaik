@@ -2128,6 +2128,56 @@ Merged into `main` for v0.20.0.
   nothing to JIRA; removal).
 - **Not run:** a real JIRA (search, add, refresh), a v0.21.0 `tasks.json` migrated in the
   desktop app, an agent turn moving a card in WebView2/WebKitGTK.
+- Since then: Refresh is an icon with the date and time of the last refresh, and it turns at
+  least once while presses wait. The details show the priority's icon, and a JIRA task's
+  priority sits in the middle of its row.
+
+## v0.22.0 release preparation
+
+- Version 0.22.0 in `package.json`, `src-tauri/Cargo.toml` and `tauri.conf.json` (and the lock
+  files), and in the README's Status. The README's Tasks row and network paragraph already
+  describe the one board.
+- **What it brings:** a minor release for Tasks
+  ([040](decisions/040-tasks-one-board.md)):
+  - one board with To Do, In Progress, In Review and Done;
+  - JIRA issues added one by one by searching the user's open assigned issues, read only,
+    and nothing written to JIRA;
+  - agent work moving its card to In Progress and In Review;
+  - the agent's whole prompt shown and editable in Start work;
+  - Refresh as an icon with the time of the last refresh.
+  - Removed: the mirrored JIRA board, JIRA moves, edits, time tracking, Log work and the board
+    ID.
+- **Upgrading from v0.21.0:** `tasks.json` becomes schema 3 on the first change, and the old
+  file is kept as `tasks-v2.json`.
+  - The JIRA board's mirrored issues are dropped, except those with agent work, which become
+    cards. Other issues are added again from a column's +.
+  - v0.21.0 refuses the new file without changing it; going back means restoring
+    `tasks-v2.json`.
+  - An old `tasks-jira.json` with a board ID still reads; the ID is ignored.
+- **Security check.**
+  - **`npm audit`:** one new critical advisory, `cross-spawn` 7.0.6 (GHSA-ghv9-86vm-4v8m,
+    command injection when spawning batch files on Windows). It is reached only through
+    `cross-env`, a command-line tool that `@excalidraw/excalidraw` depends on, so nothing in
+    the app bundle uses it. `npm audit fix` moved the lock file to 7.1.2; now no
+    vulnerability.
+  - **`cargo audit`** (1596 advisories, 521 crates): no vulnerability.
+    - Its new warning, `pin-project-lite` 0.2.17 yanked (through `zbus`), is gone after
+      `cargo update -p pin-project-lite` (0.2.19).
+    - The six allowed warnings are those of v0.21.0.
+  - No dependency added. The CSP and the capability are unchanged.
+  - **The network** has fewer requests than v0.21.0: connect, the user's search, add, and the
+    refresh of the issues on the board (decision 040). No JIRA write is left.
+  - **Review of the diff since v0.21.0.** It was read for how typed text reaches JIRA. A
+    search query reaches JQL only as one quoted `text ~` literal, with quotes, backslashes
+    and JQL's special characters turned into spaces (tested). Keys reach JQL only after the
+    issue key check. Nothing found.
+- **Checks run for this release (2026-12-03, Windows):**
+  - Rust: tests (190 passed, 1 ignored), Clippy with `-D warnings`, `cargo fmt --check`;
+  - vitest (212), the production offline test, the format check, `npm audit`;
+  - the full Playwright suite: 160 passed.
+  - Not done: the installer was not built here. Nothing ran against a real JIRA, nor in
+    WebView2/WebKitGTK for the new board, the migration of a real v0.21.0 `tasks.json`, or an
+    agent turn moving a card.
 
 ## Platform checks still required
 
