@@ -35,7 +35,8 @@ JIRA's fields are only shown, and the agent's work moves the card.
     empty.
 - **The agent's prompt is the last field of Start work, under Agent** (the user asked on
   2026-12-03, replacing a separate "agent brief" field in the task's details). It shows the
-  whole text the agent is given, so nothing is added out of sight:
+  whole text the agent is given, so nothing is added out of sight. It is Markdown in the
+  description's box: shown as a preview, with Edit and Preview at its bottom right.
   - Made from the task until the user edits it: `Task: KEY summary` and JIRA's description for
     a JIRA task, `Task: title` and the description for a local one.
   - Edited, it is the task's `agentPrompt`, saved 600 ms after typing pauses and on Start; a

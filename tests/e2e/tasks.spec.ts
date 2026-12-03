@@ -397,7 +397,10 @@ test("task details edit fields, render Markdown safely and confirm deletion", as
   await editor.fill(
     "Some **bold** <script>window.__hacked = 1</script> [x](javascript:alert(1))",
   );
-  await page.getByRole("button", { name: "Preview" }).click();
+  await page
+    .getByRole("group", { name: "Description" })
+    .getByRole("button", { name: "Preview" })
+    .click();
   const preview = page.getByLabel("Description preview");
   await expect(preview.locator("strong")).toHaveText("bold");
   await expect(preview).toContainText("<script>window.__hacked = 1</script>");
@@ -562,7 +565,10 @@ test("reopening resets the view, keeps the label, and unsaved edits block a sile
   await page.evaluate(
     () => ((window as any).__tasks.fail = "Tasks were not saved: disk full"),
   );
-  await page.getByRole("button", { name: "Edit" }).click();
+  await page
+    .getByRole("group", { name: "Description" })
+    .getByRole("button", { name: "Edit" })
+    .click();
   await page
     .getByRole("textbox", { name: "Description (Markdown)" })
     .fill("notes");
@@ -1082,9 +1088,16 @@ test("a JIRA issue is added by searching the user's issues and is read only but 
   ).toHaveCount(0);
   // The prompt Start work gives the agent is made from the issue until the user edits it;
   // the edit is saved with the task and Reset makes it from the issue again.
-  const prompt = details
-    .getByRole("region", { name: "Start work" })
-    .getByRole("textbox", { name: "Prompt" });
+  // It shows as Markdown first, with Edit and Preview as the description has.
+  const startForm = details.getByRole("region", { name: "Start work" });
+  const preview = startForm.getByLabel("Prompt preview");
+  await expect(preview.getByRole("heading", { name: "Why" })).toBeVisible();
+  await expect(preview).toContainText("Task: MOZ-7 Imported issue");
+  await startForm
+    .getByRole("group", { name: "Prompt" })
+    .getByRole("button", { name: "Edit" })
+    .click();
+  const prompt = startForm.getByRole("textbox", { name: "Prompt (Markdown)" });
   const made =
     "Task: MOZ-7 Imported issue\n\n## Why\n\nBecause **JIRA** says so";
   await expect(prompt).toHaveValue(made);

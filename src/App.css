@@ -1454,14 +1454,9 @@ button.danger:hover {
 .task-start-row select {
   min-width: 0;
 }
-/* The prompt, at the form's end: as the description's text. */
-.task-start-form textarea {
+/* The prompt, at the form's end, in the description's Edit/Preview box. */
+.task-start-form .task-description-box {
   min-height: 160px;
-  padding: 8px;
-  background: var(--canvas);
-  color: inherit;
-  font: 12px var(--font-tasks, ui-monospace, "Cascadia Mono", monospace);
-  resize: vertical;
 }
 /* The prompt's name, with Reset at its right once the user changed it. */
 .task-start-prompt-name {

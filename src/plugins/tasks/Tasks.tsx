@@ -1938,6 +1938,10 @@ function StartWorkForm({ task }: { task: Task }) {
   const promptDraft = draftOf(task.id, "agentPrompt");
   const prompt = promptDraft?.value ?? agentPrompt(task);
   const promptChanged = !!promptDraft || task.agentPrompt !== undefined;
+  // As the description: shown as Markdown when there is text, Edit to change it.
+  const [promptMode, setPromptMode] = useState<"edit" | "preview">(
+    prompt.trim() ? "preview" : "edit",
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // A new branch must follow the branch name rule (Rust checks it again on start).
@@ -2355,7 +2359,7 @@ function StartWorkForm({ task }: { task: Task }) {
       )}
       <div className="task-start-field">
         <span className="task-start-prompt-name">
-          <span id={`task-start-prompt-${task.id}`}>Prompt</span>
+          <span>Prompt</span>
           {promptChanged && (
             <button
               type="button"
@@ -2370,15 +2374,44 @@ function StartWorkForm({ task }: { task: Task }) {
             </button>
           )}
         </span>
-        <textarea
-          aria-labelledby={`task-start-prompt-${task.id}`}
-          spellCheck={false}
-          value={prompt}
-          onChange={(event) =>
-            setDraft(task.id, "agentPrompt", event.target.value)
-          }
-          onBlur={() => void commit(task.id, "agentPrompt")}
-        />
+        {/* Markdown, with Edit and Preview in its box as the description has. */}
+        <div className="task-description-box">
+          <div className="task-modes" role="group" aria-label="Prompt">
+            <button
+              type="button"
+              aria-pressed={promptMode === "edit"}
+              onClick={() => setPromptMode("edit")}
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              aria-pressed={promptMode === "preview"}
+              onClick={() => setPromptMode("preview")}
+            >
+              Preview
+            </button>
+          </div>
+          {promptMode === "edit" ? (
+            <textarea
+              className="task-markdown"
+              aria-label="Prompt (Markdown)"
+              spellCheck={false}
+              value={prompt}
+              onChange={(event) =>
+                setDraft(task.id, "agentPrompt", event.target.value)
+              }
+              onBlur={() => void commit(task.id, "agentPrompt")}
+            />
+          ) : (
+            <Markdown
+              source={prompt}
+              className="task-preview"
+              label="Prompt preview"
+              empty="No prompt"
+            />
+          )}
+        </div>
         {promptDraft?.error && (
           <p className="tasks-error" role="alert">
             {promptDraft.error}
