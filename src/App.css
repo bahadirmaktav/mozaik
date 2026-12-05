@@ -2787,6 +2787,12 @@ p.task-start-hint {
   /* The mark and the clock sit a little in from the window's edges. */
   padding: 2px 16px 2px 12px;
 }
+/* Centered in the visible strip, as the command control is: the bar and the gap under it. */
+.status-left,
+.status-right {
+  position: relative;
+  top: 2px;
+}
 .status-left {
   display: flex;
   align-items: center;
