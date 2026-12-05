@@ -2178,14 +2178,20 @@ p.task-start-hint {
   flex-direction: column;
   gap: 4px;
 }
-/* As tall as the Status select beside it, the text in its middle. */
+/* As tall as the Status select beside it, the text in its middle: the select's padding,
+   border and line, whatever height the platform's font gives them. */
 .task-readonly-value {
   box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 4px;
-  min-height: 32px;
+  padding: 6px 0;
+  border-block: 1px solid transparent;
   font-size: calc(12px * var(--ide-zoom));
+}
+/* The icon is taller than the line: it takes no height, as the select's icon. */
+.task-readonly-value .task-priority {
+  margin-block: calc(-8px * var(--ide-zoom));
 }
 /* The priority's icon inside its select, at the left. */
 .task-priority-select {
