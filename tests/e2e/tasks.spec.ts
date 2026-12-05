@@ -1182,7 +1182,7 @@ test("a JIRA issue is added by searching the user's issues and is read only but 
   // Refresh is an icon with the time of the last refresh beside it.
   const refreshTime = page.locator(".tasks-refresh-time");
   // Date and time, in the user's locale.
-  await expect(refreshTime).toHaveText(/2\d{3}.*\d{2}:\d{2}/);
+  await expect(refreshTime).toHaveText(/^\d{2}\/\d{2}\/2\d{3}-\d{2}:\d{2}$/);
   // The icon turns at least once; pressing again meanwhile does nothing.
   const refreshButton = page.getByRole("button", {
     name: "Refresh JIRA tasks",

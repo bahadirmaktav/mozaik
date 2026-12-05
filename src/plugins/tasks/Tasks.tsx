@@ -1847,15 +1847,10 @@ function AgentWork({
   );
 }
 
-/** The date and time of a refresh, in the user's locale. */
+/** The local date and time of a refresh, always as `05/12/2026-08:53`. */
 function refreshTime(at: Date) {
-  return at.toLocaleString([], {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const two = (value: number) => String(value).padStart(2, "0");
+  return `${two(at.getDate())}/${two(at.getMonth() + 1)}/${at.getFullYear()}-${two(at.getHours())}:${two(at.getMinutes())}`;
 }
 
 /** The toolbar's right side: the connections Settings → Tasks saved and, with JIRA tasks on
