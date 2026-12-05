@@ -73,7 +73,7 @@ export interface TransferRequest {
   resolutions: Record<string, Resolution>;
 }
 
-/** What a Windows shortcut (`.lnk`) points at; a program is never run. */
+/** What a Windows shortcut (`.lnk`) points at; its command line is never run. */
 export type ShortcutTarget =
   | { kind: "folder"; path: string }
   | { kind: "file"; path: string }
@@ -110,6 +110,11 @@ export const fileSystem = {
   rename: (path: string, name: string) =>
     native<FileEntry>("rename_entry", { path, name }),
   open: (path: string) => native<void>("open_entry", { path }),
+  /**
+   * Starts a program the File Manager opened (an application or installer, an executable on
+   * Linux) and answers true; any other file answers false and is left for `open`.
+   */
+  launch: (path: string) => native<boolean>("launch_entry", { path }),
   shortcutTarget: (path: string) =>
     native<ShortcutTarget>("shortcut_target", { path }),
   getClipboard: () => native<FileClipboard | null>("file_clipboard_get"),

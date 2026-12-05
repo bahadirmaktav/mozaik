@@ -846,3 +846,15 @@ Run on Windows and on Linux Wayland:
    freezing the window.
 5. A GitLab task still clones and pushes over SSH and over HTTPS (Git runs with
    `GIT_ALLOW_PROTOCOL=https:http:ssh`).
+
+## File Manager programs ([045](decisions/045-file-manager-programs.md))
+
+1. Windows: double-click an `.exe` (a GUI program and a console one): it starts with its own
+   folder as current folder; a console program gets its own console window. An installer
+   that needs administrator rights shows UAC; Cancel there shows no error.
+2. A program downloaded from the internet shows Windows' SmartScreen or open-file warning.
+3. An `.msi` and an `.msc` (`services.msc` copied to a folder) open; a `.ps1`, `.bat` and
+   `.py` open as Text Editor tabs; a `.lnk` to an `.exe` starts it, a `.lnk` to a `.bat`
+   shows the script notice.
+4. Linux: an executable ELF and an AppImage start and keep running after Mozaik closes; an
+   executable shell script opens as text.

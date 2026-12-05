@@ -266,6 +266,7 @@ pub fn run() {
             directory::create_entry,
             directory::rename_entry,
             directory::open_entry,
+            directory::launch_entry,
             directory::file_manager_settings,
             directory::set_show_hidden,
             drives::list_drives,

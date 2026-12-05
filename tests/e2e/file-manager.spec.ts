@@ -88,6 +88,12 @@ async function installFakeBackend(page: Page) {
     };
     fs.fileSystem.watch = async () => {};
     fs.fileSystem.open = async (path: string) => record("open", path);
+    // As in Rust: programs start, every other file is left to open.
+    fs.fileSystem.launch = async (path: string) => {
+      const program = /\.(exe|msi)$/i.test(path);
+      if (program) record("launch", path);
+      return program;
+    };
     // Text files open in a Text Editor; a file that is not text is refused as in Rust.
     const files = (await import(loaded("/src/services/native.ts"))).fileBackend;
     files.open = async (path: string | null) => {
@@ -918,6 +924,8 @@ test("Escape calls off a cut and Windows shortcuts open what they point at", asy
     add("/home/user/docs.lnk");
     add("/home/user/note.lnk");
     add("/home/user/app.lnk");
+    add("/home/user/run.lnk");
+    add("/home/user/setup.exe");
     const fs = await import(
       (window as any).__loaded("/src/services/filesystem.ts")
     );
@@ -926,14 +934,21 @@ test("Escape calls off a cut and Windows shortcuts open what they point at", asy
         ? { kind: "folder", path: "/home/user/Documents" }
         : path.endsWith("note.lnk")
           ? { kind: "file", path: "/home/user/notes.txt" }
-          : { kind: "program", path: "C:\app.exe" };
+          : path.endsWith("run.lnk")
+            ? { kind: "program", path: "C:\\run.cmd" }
+            : { kind: "program", path: "C:\\app.exe" };
   });
   await page.keyboard.press("F5");
   await expect(row(page, "app.lnk")).toBeVisible();
-  // A program stays unstarted; the panel says so.
+  // A program starts, without the shortcut's arguments.
   await row(page, "app.lnk").dblclick();
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__fm.calls.launch))
+    .toEqual(["C:\\app.exe"]);
+  // A script stays unstarted; the panel says so.
+  await row(page, "run.lnk").dblclick();
   await expect(page.locator(".fm-notice")).toContainText(
-    "Mozaik does not run programs",
+    "Mozaik runs scripts only in a Terminal",
   );
   expect(
     await page.evaluate(() => (window as any).__fm.calls.open ?? []),
@@ -947,6 +962,17 @@ test("Escape calls off a cut and Windows shortcuts open what they point at", asy
   await expect
     .poll(() => page.evaluate(() => (window as any).__fm.calls.text))
     .toEqual(["/home/user/notes.txt"]);
+  // A program starts with a double click, as in Windows Explorer; it is not read as text.
+  await row(page, "setup.exe").dblclick();
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__fm.calls.launch))
+    .toEqual(["C:\\app.exe", "/home/user/setup.exe"]);
+  expect(
+    await page.evaluate(() => [
+      ...((window as any).__fm.calls.open ?? []),
+      ...((window as any).__fm.calls.text ?? []),
+    ]),
+  ).toEqual(["/home/user/notes.txt"]);
 });
 
 test("pins can be named and shown at the left of the panel", async ({

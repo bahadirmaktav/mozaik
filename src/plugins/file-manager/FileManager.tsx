@@ -318,18 +318,26 @@ export default function FileManagerView({
     void work().catch((e) => report(message(e)));
 
   /**
-   * A Windows shortcut opens what it points at: a folder here, a file like any other file. A
-   * program stays unstarted, as the File Manager runs nothing.
+   * A Windows shortcut opens what it points at: a folder here, a file like any other file, a
+   * program started without the shortcut's arguments. A script stays unstarted: Mozaik runs
+   * scripts only in a Terminal.
    */
   async function openShortcut(path: string) {
     const target = await fileSystem.shortcutTarget(path);
     if (target.kind === "folder") await navigate(id, target.path);
     else if (target.kind === "file")
       await openFiles([target.path], undefined, id);
-    else
+    else if (!(await fileSystem.launch(target.path)))
       report(
-        `This shortcut points to a program (${target.path}). Mozaik does not run programs from the File Manager; use a Terminal to run it.`,
+        `This shortcut points to a script (${target.path}). Mozaik runs scripts only in a Terminal.`,
       );
+  }
+  /** Starts the programs among `paths` (decision 045) and opens the other files. */
+  async function openOrStart(paths: string[]) {
+    const others: string[] = [];
+    for (const path of paths)
+      if (!(await fileSystem.launch(path))) others.push(path);
+    if (others.length) await openFiles(others, undefined, id);
   }
   function openEntries(entries: FileEntry[]) {
     if (!operable(entries)) return;
@@ -339,13 +347,9 @@ export default function FileManagerView({
     run(async () => {
       for (const link of files.filter((e) => isShortcut(e.name)))
         await openShortcut(link.path);
-      const others = files.filter((e) => !isShortcut(e.name));
-      if (others.length)
-        await openFiles(
-          others.map((e) => e.path),
-          undefined,
-          id,
-        );
+      await openOrStart(
+        files.filter((e) => !isShortcut(e.name)).map((e) => e.path),
+      );
     });
   }
   function copy(mode: TransferMode) {
@@ -521,7 +525,7 @@ export default function FileManagerView({
   function activatePin(path: string, kind: string) {
     if (kind === "directory") void navigate(id, path);
     else if (isShortcut(path)) run(() => openShortcut(path));
-    else run(() => openFiles([path], undefined, id));
+    else run(() => openOrStart([path]));
   }
 
   function moveCursor(index: number, extend: boolean) {

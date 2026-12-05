@@ -36,7 +36,8 @@ persistence store or plugin loader was added.
 - **Program files are not launched.** Opening runs the OS default handler, which for
   executables and scripts (`.exe`, `.bat`, `.ps1`, `.lnk`, `.desktop`, `.sh`, `.AppImage`, `.py`, `.msc`, `.msix`, …)
   would run a program. Mozaik only executes programs in an interactive Terminal, so these
-  are refused with an explanation.
+  are refused with an explanation. Since [045](045-file-manager-programs.md) a double click
+  starts applications and installers (scripts still open as text and run only in a Terminal).
 
 ## Paths
 
@@ -131,7 +132,8 @@ new panel beside the File Manager (decision 032; from the eighteenth review unti
 tab of the File Manager's own panel, which hid the folder the user was working in). Dragging files out of the list onto a panel showing a Text Editor opens them
 there ("Open N files here"; folders are refused). Media, documents and archives (by
 extension) and files Rust refuses as not text (binary, not UTF-8, over 64 MiB) go to their
-default application as before, which still never runs executables or scripts.
+default application as before, which still never runs executables or scripts (only the File
+Manager's own open starts programs, decision 045).
 
 ## Open in Terminal and Open in IDE
 

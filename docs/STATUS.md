@@ -2273,6 +2273,17 @@ Merged into `main` for v0.20.0.
 - **Checks run (2026-12-05, Windows):** the build, vitest (219 passed), the format check and
   the IDE Playwright suite (60 passed). Not done: the settings dialog in the Tauri app.
 
+## The File Manager starts programs ([045](decisions/045-file-manager-programs.md), 2026-12-05)
+
+- **Programs:** a double click, Enter or a pin on an `.exe`, `.msi`, `.msix`/`.appx` or
+  `.msc` (on Linux an ELF file with an execute bit) starts it in its own folder, as Explorer
+  does; a `.lnk` to a program starts that program without the shortcut's arguments. Scripts
+  still open as Text Editor tabs, and a shortcut to a script is refused. The IDE and other
+  openers still refuse programs.
+- **Checks run (2026-12-05, Windows):** Rust tests (a new one for which files start), the
+  File Manager Playwright suite. Not done: starting a program, an installer with UAC and a
+  downloaded program in the Tauri app on Windows, and an executable or AppImage on Linux.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

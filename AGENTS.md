@@ -77,6 +77,7 @@ These invariants must remain true:
   the first time that view is shown) and the IDE's coding agent panels, where the user's press
   makes the user's shell run `claude`, `codex` or `opencode` in the project folder, names Rust checks
   (`docs/decisions/027-ide-as-a-whole.md`).
+  The File Manager starts the programs the user opens in it (decision 045).
   The only other processes are language servers Rust knows by name (clangd, rust-analyzer),
   found on `PATH` (rust-analyzer also through rustup's `rustup which`, never another app's copy)
   or chosen in a native dialog, started when a project file needs them and stopped with their
@@ -162,9 +163,11 @@ These invariants must remain true:
   Git or file operations there.
 - The File Manager browses local folders in one Details view. It never deletes permanently
   without an explicit confirmed action, never overwrites without a Replace decision, never
-  runs executables or scripts (it opens text files as Text Editor tabs, other files in their
-  default application; a `.lnk` is read, not launched, and one that points to a program stays
-  unstarted), shares cut and copied files with every window, searches names (not contents) in the shown folder and its subfolders
+  runs scripts (it opens text files, scripts included, as Text Editor tabs, other files in
+  their default application), and starts only the programs the user opens there (`.exe`,
+  `.msi`, `.msix`, `.msc`, an executable ELF on Linux; with no arguments, as Explorer does; a
+  `.lnk` is read, not launched, and one that points to a program starts that program; see
+  `docs/decisions/045-file-manager-programs.md`), shares cut and copied files with every window, searches names (not contents) in the shown folder and its subfolders
   from its search box, lists drives on its This PC page, and keeps content search, previews,
   archives, remote
   file systems and OS drag-and-drop out of scope (see `docs/decisions/004-file-manager.md`).
@@ -340,7 +343,8 @@ These invariants must remain true:
 - `src-tauri/src/watching.rs`: reference-counted directory watches and disk-change events.
   Documents and File Manager views share it; events carry the changed paths.
 - `src-tauri/src/directory.rs`: lexical path resolution, non-recursive listings, name
-  validation, protected paths, no-replace rename, create/rename and default-app opening.
+  validation, protected paths, no-replace rename, create/rename, default-app opening and the
+  File Manager's program start.
 - `src-tauri/src/operations.rs`: conflict planning and staged copy/move, Trash without
   permanent fallback, confirmed permanent delete and cancellation.
 - `src-tauri/src/pins.rs`: app-wide pinned items with their names, locking and missing-target
