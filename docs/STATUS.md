@@ -2244,6 +2244,16 @@ Merged into `main` for v0.20.0.
   vitest, the File Manager Playwright suite (22 passed, the column drag added). Not done: a
   legacy file opened and saved, and the column drag, in the Tauri app (WebView2, WebKitGTK).
 
+## Five themes with live preview in settings (2026-12-05)
+
+- **Themes:** Mozaik Dark, Mozaik Dim, Warm Dark, Mozaik Light and Paper remain; the 21 others
+  were removed (a saved one shows Mozaik Dark). Settings → General → Theme is a radio group of
+  swatches: the theme under the pointer shows, the arrow keys or a click choose and show it
+  without Enter, Save keeps it (`docs/decisions/021-themes-and-zoom.md`).
+- **Checks run (2026-12-05, Windows):** `tsc`, vitest, the format check, the build, the new
+  Playwright theme preview test and the C++ highlight theme test. Not done: the swatches in
+  the Tauri app (WebView2, WebKitGTK).
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

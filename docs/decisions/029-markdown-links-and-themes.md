@@ -49,6 +49,8 @@ templates keep their behavior.
 
 ## Dark themes
 
+Removed on 2026-12-05: five calm themes replace them ([021](021-themes-and-zoom.md)).
+
 Ten dark themes join the six original ones, after VS Code's own dark themes and two
 well-known ones: Dark Modern, Dark+, Monokai, One Dark, Dracula, Solarized Dark, Abyss,
 Tomorrow Night Blue, Kimbie Dark and High Contrast Dark. Each maps its editor, side bar,

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { Dialog } from "../components/Dialog";
 import { native } from "../services/native";
@@ -63,7 +63,7 @@ import {
   type FontModule,
 } from "./fonts";
 import { shortcuts, type Scope } from "./keybindings";
-import { applyTheme, DEFAULT_THEME, THEMES } from "./themes";
+import { applyTheme, DEFAULT_THEME, THEMES, themeOf } from "./themes";
 import {
   DEFAULT_ICON_THEME,
   ICON_THEMES,
@@ -147,6 +147,80 @@ interface Item {
 }
 
 /** A folder (or file): typed or chosen in the native dialog; empty is the default. */
+/**
+ * The color themes as a radio group of swatches: the arrow keys choose (the draft shows at
+ * once), a theme under the pointer shows until the pointer leaves.
+ */
+function ThemeChoice({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  const chosen = themeOf(value).id;
+  const group = useRef<HTMLDivElement>(null);
+  const choose = (index: number) => {
+    const theme = THEMES[(index + THEMES.length) % THEMES.length];
+    onChange(theme.id);
+    group.current
+      ?.querySelector<HTMLButtonElement>(`[data-theme-id="${theme.id}"]`)
+      ?.focus();
+  };
+  return (
+    <div
+      ref={group}
+      className="settings-themes"
+      role="radiogroup"
+      aria-label="Theme"
+      onPointerLeave={() => applyTheme(chosen)}
+    >
+      {THEMES.map((t, index) => (
+        <button
+          key={t.id}
+          type="button"
+          role="radio"
+          data-theme-id={t.id}
+          aria-checked={t.id === chosen}
+          tabIndex={t.id === chosen ? 0 : -1}
+          className="settings-theme"
+          onPointerEnter={() => applyTheme(t.id)}
+          onClick={() => onChange(t.id)}
+          onKeyDown={(event) => {
+            const step =
+              event.key === "ArrowRight" || event.key === "ArrowDown"
+                ? 1
+                : event.key === "ArrowLeft" || event.key === "ArrowUp"
+                  ? -1
+                  : 0;
+            if (!step) return;
+            event.preventDefault();
+            event.stopPropagation();
+            choose(index + step);
+          }}
+        >
+          <span
+            className="settings-theme-swatch"
+            aria-hidden="true"
+            style={{
+              background: t.colors.editor,
+              borderColor: t.colors.border,
+            }}
+          >
+            <span style={{ background: t.colors.surface }} />
+            <span style={{ background: t.colors.text }} />
+            <span style={{ background: t.colors.accent }} />
+            <span style={{ background: t.colors["syntax-keyword"] }} />
+          </span>
+          <span className="settings-theme-name">{t.name}</span>
+          <span className="settings-theme-kind">
+            {t.dark ? "Dark" : "Light"}
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
 function FolderSetting({
   name,
   value,
@@ -823,25 +897,19 @@ export function Settings({
       section: "Window",
       label: "Theme",
       description:
-        "The colors of the whole window. Preferences: Color Theme in the command palette previews them too.",
+        "The colors of the whole window. A theme under the pointer or chosen with the arrow keys shows at once; Save keeps it. Preferences: Color Theme in the command palette previews them too.",
       keywords: "color colour theme dark light appearance",
+      wide: true,
       control: (
-        <select
-          aria-label="Theme"
+        <ThemeChoice
           value={draft.preferences.theme}
-          onChange={(e) =>
+          onChange={(theme) =>
             setDraft({
               ...draft,
-              preferences: { ...draft.preferences, theme: e.target.value },
+              preferences: { ...draft.preferences, theme },
             })
           }
-        >
-          {THEMES.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </select>
+        />
       ),
       reset: (d) => ({
         ...d,

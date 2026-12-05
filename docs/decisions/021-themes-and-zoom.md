@@ -12,12 +12,16 @@ Ctrl+Shift+-).
   selection…) and the code highlighting colors (`--syntax-*`) on the page root, and
   `color-scheme`. CodeMirror's theme and highlight style use these variables, so editors
   follow a change without being rebuilt; terminals get new xterm.js colors (a darker ANSI
-  palette on light themes). Six original palettes ship: Mozaik Dark (the default), Mozaik
-  Dim (lower contrast), Night Blue, Warm Dark, Mozaik Light and Paper; ten dark themes after
-  VS Code's followed ([029](029-markdown-links-and-themes.md)). No theme files are loaded or
-  downloaded.
-- **Choosing.** Workspace Settings → General → Window → Theme (a draft that previews like the
-  window opacity and goes back on leaving without Save) and **Preferences: Color Theme…** in
+  palette on light themes). Five calm palettes ship (2026-12-05: the user found the twenty-six
+  themes too many and asked for a few that are easy on the eyes): Mozaik Dark (the default),
+  Mozaik Dim (lower contrast) and Warm Dark (no bright blue), Mozaik Light and Paper (warm,
+  soft contrast). The themes after VS Code's and other editors'
+  ([029](029-markdown-links-and-themes.md)) and Night Blue were removed; a saved ID of one of
+  them shows the default. No theme files are loaded or downloaded.
+- **Choosing.** Workspace Settings → General → Window → Theme, a radio group of swatches: the
+  theme under the pointer shows until the pointer leaves, and the arrow keys or a click choose
+  it, shown at once without Enter (a draft that goes back on leaving without Save), and
+  **Preferences: Color Theme…** in
   the palette: the theme under the cursor applies at once; Enter keeps it for every window,
   Escape restores the saved one. The ID is stored in `preferences.json` (`theme`), checked in
   Rust as a short lowercase name; an unknown ID shows the default.

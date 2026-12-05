@@ -3131,6 +3131,59 @@ dialog:has(.settings-layout) {
 .settings-item.wide {
   grid-template-columns: minmax(0, 1fr);
 }
+/* Workspace Settings → Theme: one swatch per theme, previewed under the pointer. */
+.settings-themes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+}
+.settings-theme {
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+.settings-theme:hover {
+  background: var(--hover);
+}
+.settings-theme[aria-checked="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.settings-theme-swatch {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  grid-template-rows: repeat(3, 6px);
+  gap: 4px 6px;
+  height: 42px;
+  padding: 6px;
+  border: 1px solid;
+  border-radius: 4px;
+}
+.settings-theme-swatch > span {
+  border-radius: 2px;
+}
+.settings-theme-swatch > span:first-child {
+  grid-row: 1 / 4;
+  height: auto;
+  margin: -6px 0 -6px -6px;
+  border-radius: 3px 0 0 3px;
+}
+/* Lines of code of different lengths. */
+.settings-theme-swatch > span:nth-child(3) {
+  width: 55%;
+}
+.settings-theme-swatch > span:nth-child(4) {
+  width: 75%;
+}
+.settings-theme-kind {
+  color: var(--muted);
+  font-size: 11px;
+}
 .settings-text {
   display: grid;
   gap: 2px;

@@ -1592,6 +1592,46 @@ test("Save keeps the settings open for more changes, and Close then leaves", asy
   await expect(settings).toHaveCount(0);
 });
 
+test("a color theme shows under the pointer and with the arrow keys before Save", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".titlebar")).toBeVisible();
+  const canvas = () =>
+    page.evaluate(() =>
+      getComputedStyle(document.documentElement)
+        .getPropertyValue("--canvas")
+        .trim(),
+    );
+  const original = await canvas();
+  await page.keyboard.press("Control+Shift+Comma");
+  const settings = page.getByRole("dialog", { name: "Workspace settings" });
+  const themes = settings.getByRole("radiogroup", { name: "Theme" });
+  await expect(themes.getByRole("radio")).toHaveCount(5);
+  await expect(
+    themes.getByRole("radio", { checked: true }),
+  ).toHaveAccessibleName(/^Mozaik Dark/);
+  // Under the pointer a theme shows; leaving puts the chosen one back.
+  await themes.getByRole("radio", { name: /^Paper/ }).hover();
+  await expect.poll(canvas).toBe("#e4ddcd");
+  await settings.getByRole("tab", { name: "General" }).hover();
+  await expect.poll(canvas).toBe(original);
+  // The arrow keys choose, and the window shows the choice at once.
+  await themes.getByRole("radio", { checked: true }).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(
+    themes.getByRole("radio", { checked: true }),
+  ).toHaveAccessibleName(/^Mozaik Dim/);
+  await expect.poll(canvas).toBe("#202329");
+  // Leaving without saving puts the saved theme back.
+  await settings.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Unsaved settings" })
+    .getByRole("button", { name: "Discard" })
+    .click();
+  await expect.poll(canvas).toBe(original);
+});
+
 test("the Text Editor's status bar sets the syntax, as Sublime Text's menu does", async ({
   page,
 }) => {
