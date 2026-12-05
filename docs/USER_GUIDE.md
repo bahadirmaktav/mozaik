@@ -56,7 +56,8 @@ Dark, Tokyo Night, Catppuccin Mocha, GitHub Dark, Ayu Mirage, Everforest Dark, R
 Owl and Material Palenight); the
 palette's **Preferences: Color Theme…** previews each theme as you move through the list. A **Window
 opacity** slider (1% steps) fades the whole window; settings apply to every window. The
-status line shows the Mozaik mark and the date and time. Every tab closes from its own × on hover.
+status line shows the Mozaik mark and the date and time; a click on the mark (or **Help: About
+Mozaik** in the palette) shows About Mozaik with the version. Every tab closes from its own × on hover.
 There is no title bar: drag the thin strip above the panels to move the window and
 double-click it to maximize. **Ctrl+Shift+C** closes the focused panel (in an IDE, after
 asking, the whole IDE; in a terminal it copies) **Ctrl+Shift+W** closes the window and **Ctrl+Shift+M** minimizes it.

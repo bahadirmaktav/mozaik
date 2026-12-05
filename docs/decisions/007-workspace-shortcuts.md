@@ -48,7 +48,8 @@ It replaces the V0.1 "hold Alt" workspace control mode as the default.
   does Right Ctrl+K. The other Mozaik shortcuts (Ctrl+N/O/S/Shift+S/W/G, Ctrl+Alt+N) are
   unchanged and keep their terminal exceptions; the plan asks not to redesign module shortcuts.
 - There is no F12 toggle and no WORKSPACE/MODULE indicator. The status line shows the Mozaik
-  mark, a centered command control, and the clock. The control shows the IDE project name,
+  mark (a click opens About Mozaik with the version), a centered command control, and the
+  clock. The control shows the IDE project name,
   or Command Palette without an IDE, and opens the command palette. It is not the
   sixth-review keyboard button: workspace keys remain listed in the palette. A tool's own
   state (a text file's line ending and encoding, a drawing's autosave) is in that tool's bar.

@@ -730,6 +730,12 @@ test("empty startup, editor, hidden history, and dirty close decisions", async (
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
   await expect(page.locator(".status-logo")).toBeVisible();
+  // The mark opens About with the app's version; Escape closes it.
+  await page.getByRole("button", { name: "About Mozaik" }).click();
+  const about = page.getByRole("dialog", { name: "About Mozaik" });
+  await expect(about).toContainText(/Version \d+\.\d+\.\d+/);
+  await page.keyboard.press("Escape");
+  await expect(about).toHaveCount(0);
   await expect(page.locator(".toolbar")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Open launcher" })).toHaveCount(
     0,

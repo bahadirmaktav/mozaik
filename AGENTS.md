@@ -427,7 +427,7 @@ Rust IPC into pointer-move, drag, split-resize, or other hot UI paths.
   (Ctrl+Shift+M) are ordinary shortcuts and palette commands.
 - There is no title bar: a thin canvas strip above the panels moves the window and
   double-click maximizes it; there are no window buttons (Ctrl+Shift+W closes, Ctrl+Shift+M
-  minimizes). The Mozaik mark sits at the left and the clock at the right; a centered command
+  minimizes). The Mozaik mark sits at the left (a click opens About Mozaik) and the clock at the right; a centered command
   control shows the IDE project name (of the focused IDE), or Command Palette without an IDE,
   and opens the command palette when pressed. The OS window title uses the project name, the
   opened layout name while something is open, or Mozaik. A tool's own state stays in

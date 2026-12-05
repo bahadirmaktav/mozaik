@@ -101,6 +101,7 @@ import {
   type FileData,
 } from "./services/native";
 import { Dialog } from "./components/Dialog";
+import { AboutDialog } from "./components/About";
 import type { MenuItem } from "./components/Menu";
 import { FolderSidebar } from "./plugins/text-editor/FolderSidebar";
 import { notText, textLike } from "./documents/textLike";
@@ -328,6 +329,7 @@ export default function App() {
       null,
     ),
     [question, setQuestion] = useState<Question | null>(null);
+  const [about, setAbout] = useState(false);
   const [recoveries, setRecoveries] = useState<Recovery[]>([]);
   const [preferences, setPreferences] = useState(defaultPreferences);
   const preferencesRef = useRef(defaultPreferences);
@@ -755,6 +757,11 @@ export default function App() {
       id: "cpp-theme",
       label: "Preferences: C++ Highlight Theme…",
       run: () => void chooseCppTheme(),
+    },
+    {
+      id: "about",
+      label: "Help: About Mozaik",
+      run: () => setAbout(true),
     },
     {
       id: "window.reload",
@@ -3138,13 +3145,15 @@ export default function App() {
         onDoubleClick={() => windowAction("maximize")}
       >
         <span className="status-left" data-tauri-drag-region>
-          <img
+          <button
             className="status-logo"
-            src="/mozaik.svg"
-            alt="Mozaik"
-            draggable={false}
-            data-tauri-drag-region
-          />
+            aria-label="About Mozaik"
+            title="About Mozaik"
+            onClick={() => setAbout(true)}
+            onDoubleClick={(event) => event.stopPropagation()}
+          >
+            <img src="/mozaik.svg" alt="" draggable={false} />
+          </button>
         </span>
         <button
           className="command-center"
@@ -3420,6 +3429,7 @@ export default function App() {
           }}
         />
       )}
+      {about && <AboutDialog onClose={() => setAbout(false)} />}
       {question && (
         <Dialog title={question.title} onCancel={() => answer("Cancel")}>
           <p>{question.message}</p>

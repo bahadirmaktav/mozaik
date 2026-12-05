@@ -3,6 +3,9 @@ import react from "@vitejs/plugin-react";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import process from "node:process";
+const { version } = JSON.parse(readFileSync("package.json", "utf8")) as {
+  version: string;
+};
 const host = process.env.TAURI_DEV_HOST;
 const excalidrawAssets = resolve(
   "node_modules/@excalidraw/excalidraw/dist/prod",
@@ -35,6 +38,8 @@ function excalidrawFonts(): Plugin {
 // https://vite.dev/config/
 export default defineConfig(() => ({
   plugins: [react(), excalidrawFonts()],
+  // The About dialog shows the version without asking Rust.
+  define: { __APP_VERSION__: JSON.stringify(version) },
   resolve: {
     alias: [
       // Excalidraw's file saves go through Mozaik's native dialog (see fs-access.ts).
