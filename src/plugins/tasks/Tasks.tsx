@@ -1254,7 +1254,7 @@ function TaskDetail({
     >
       <div className="tasks-toolbar">
         <span
-          className="task-detail-key"
+          className={`task-detail-key${task.jira ? " jira" : ""}`}
           title={
             task.jira
               ? `${task.jira.url}\nRead only: JIRA's title, priority, labels and description`

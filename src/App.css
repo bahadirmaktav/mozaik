@@ -1111,6 +1111,13 @@ button.danger:hover {
   font-weight: 600;
   white-space: nowrap;
 }
+/* A JIRA task's status tag sits beside its key; the actions stay at the right. */
+.task-detail-key.jira {
+  margin-right: 0;
+}
+.task-detail-key.jira + .task-jira-status {
+  margin-right: auto;
+}
 .task-detail-key > span:last-child {
   overflow: hidden;
   text-overflow: ellipsis;
