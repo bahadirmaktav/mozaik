@@ -731,9 +731,6 @@ button:where(:not(.excalidraw *)):focus-visible {
   color: var(--muted);
   font-size: calc(11px * var(--ide-zoom));
 }
-.fm-column-size button {
-  text-align: right;
-}
 /* A column's right edge; a double click gives it back its default width. */
 .fm-column > .fm-column-resize {
   position: absolute;
