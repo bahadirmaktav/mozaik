@@ -2284,6 +2284,75 @@ Merged into `main` for v0.20.0.
   File Manager Playwright suite. Not done: starting a program, an installer with UAC and a
   downloaded program in the Tauri app on Windows, and an executable or AppImage on Linux.
 
+## v0.23.0 release preparation
+
+- Version 0.23.0 in `package.json`, `src-tauri/Cargo.toml` and `tauri.conf.json` (and the lock
+  files), and in the README's Status. The README's Security section now says the File Manager
+  starts the programs opened there (decision 045) and that an agent may start at a scheduled
+  time.
+- **What it brings:** a minor release.
+  - Tasks: Start work at a scheduled time ([041](decisions/041-tasks-scheduled-start.md)),
+    Start work settings kept per label and Mozaik's own date and time picker
+    ([042](decisions/042-tasks-label-agent-settings.md)), Base ref beside Branch, saved
+    tokens and a Connected badge in Settings → Tasks, details closed by a press on the board.
+  - Text files in UTF-16 and legacy encodings, opened and saved in their own encoding, and
+    reopened or saved in another from the status bar
+    ([043](decisions/043-text-encodings.md)).
+  - The File Manager starts programs as Explorer does
+    ([045](decisions/045-file-manager-programs.md)), and its Details columns resize at their
+    header edges.
+  - Find (Ctrl+F) in a Markdown preview.
+  - Window notices, conflicts and recovery as toasts over the bottom-right corner
+    ([044](decisions/044-window-toasts.md)).
+  - Five themes with a live preview in Settings → General; the window's mark opens About
+    Mozaik; a panel moves by its header with Ctrl+Shift instead of a grip; Settings → IDE
+    groups the language settings by language.
+- **Upgrading from v0.22.0:**
+  - A saved theme that is no longer offered shows Mozaik Dark; choosing one of the five and
+    Save replaces it.
+  - `tasks.json` keeps schema 3: the label settings are an additive
+    `preferences.agentDefaults`. v0.22.0 reads the file and ignores them, and drops them on
+    its next change.
+  - Schedules are a new file, `task-schedules.json`, that v0.22.0 ignores: a schedule does not
+    start under v0.22.0 and starts at the next start of v0.23.0 if it is still there.
+- **Security check.**
+  - **`npm audit`:** one new high advisory, `dompurify` 3.4.17 (GHSA-qm7q-q8h9-jg8q,
+    GHSA-hrxw-jjj6-2g2j: a `SAFE_FOR_TEMPLATES` bypass when sanitized output is parsed again).
+    It is in the app bundle through Mermaid, whose `mermaid.core.mjs` imports the `dompurify`
+    package and does not set `SAFE_FOR_TEMPLATES`, so Mozaik's diagrams did not reach the
+    flaw. `npm audit fix` moved the lock file to 3.5.1; now no vulnerability.
+  - **`cargo audit`** (1617 advisories, 526 crates): no vulnerability; the six allowed
+    warnings are those of v0.21.0.
+  - **Dependencies added:** `chardetng` 1.0 and `encoding_rs` 0.8 (Apache-2.0 OR MIT;
+    `encoding_rs` also BSD-3-Clause for its data), pure Rust, for the encodings; the
+    `windows-sys` feature `Win32_System_Registry`, which `SHELLEXECUTEINFOW`'s class key
+    field needs. The CSP and the capability are unchanged.
+  - **The network:** no new request. A scheduled start makes the requests of the Start work
+    the user asked for, at the chosen time.
+  - **Review of the diff since v0.22.0.** It was read for the two new ways a process starts.
+    The File Manager's `launch_entry` resolves the path in Rust, starts only a regular file
+    of the listed program types (never a name with a `:` stream, trailing dots or spaces
+    trimmed as Windows does) or, on Linux, an ELF file with an execute bit, through
+    `ShellExecuteExW`'s `open` verb or an argument-free `Command`; scripts are not started (they
+    open as text), and
+    a `.lnk`'s arguments are never passed. A scheduled start calls the same
+    `task_agent_start_local`/`task_agent_start_remote` commands, with their checks, as Start
+    work does. Nothing found.
+- **Checks run for this release (2026-12-05, Windows):**
+  - Rust: tests (196 passed, 1 ignored), Clippy with `-D warnings`, `cargo fmt --check`,
+    `cargo audit`;
+  - vitest (219), the format check, `npm audit`, the build and the production offline test
+    (after the `dompurify` update);
+  - the full Playwright suite: 163 passed, 2 failed. The rust-analyzer outline/inlay hints
+    scenario of `ide-rust.spec.ts` (flaky since v0.20.1) then passed three times out of three
+    on its own. The workspace key test still expected one button in the window's strip,
+    though the mark has been a button since About Mozaik moved to it; the test now names both
+    buttons, and `workspace.spec.ts` passed (34).
+  - Not done: the installer was not built here. Nothing in this release ran in
+    WebView2/WebKitGTK: a scheduled start, the date picker, a legacy-encoded file opened and
+    saved, a program or installer started from the File Manager, the toasts, the themes'
+    swatches, or the Markdown preview's find highlights.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

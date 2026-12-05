@@ -117,16 +117,19 @@ JIRA (a GitLab task clones and pushes its branch). Nothing polls, and every toke
 Mozaik only starts programs you ask for: your shell in a Terminal, and in the IDE the tools
 listed above. A PowerShell terminal also runs the prompt file you chose in Settings → Terminal
 (an example is in [examples/powershell](examples/powershell/path-venv-git-prompt.ps1)). The
-File Manager won't launch programs or scripts. Like VS Code, rust-analyzer runs a project's
+File Manager starts the program you open there (`.exe`, an installer, `.msc`, a Linux
+executable), with no arguments, as Explorer does; it never runs scripts, which open as text.
+Like VS Code, rust-analyzer runs a project's
 build scripts and procedural macros; turn that off in **Settings → IDE → Rust** for code you
-don't trust. A task you hand to an agent runs it in that agent's auto mode, in a worktree or
+don't trust. A task you hand to an agent, at once or at the time you scheduled while Mozaik
+runs, runs it in that agent's auto mode, in a worktree or
 clone Mozaik made for the task: Codex in its sandbox, Claude Code with its permission
 classifier, OpenCode without a sandbox. Review what an agent did before you merge it.
 Settings, tasks and notes live in your local app data folder.
 
 ## Status
 
-The current release is **v0.22.0**. It's developed and tested on Windows, where the automated
+The current release is **v0.23.0**. It's developed and tested on Windows, where the automated
 tests pass. Linux Wayland builds and several native flows (dialogs, drag and drop, the
 installer) haven't been checked by hand yet, so expect rough edges there. [STATUS](docs/STATUS.md) and [VALIDATION](docs/VALIDATION.md) track
 exactly what has been verified, and [docs/decisions](docs/decisions/) explains why things work
