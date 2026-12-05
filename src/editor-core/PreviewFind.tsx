@@ -157,13 +157,17 @@ export const PreviewFind = forwardRef<
     search(true);
   }, [text, options, shown]);
   // The preview redraws on its own (typing in the source, a diagram drawn): search again.
+  // Observed while shown, not again on every render: a render while a search waits for its
+  // frame (the next key typed in the source) would call that search off.
+  const latest = useRef(search);
+  latest.current = search;
   useEffect(() => {
     const root = markdown();
     if (!shown || !root) return;
     let frame = 0;
     const observer = new MutationObserver(() => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => search(false));
+      frame = requestAnimationFrame(() => latest.current(false));
     });
     observer.observe(root, {
       childList: true,
@@ -174,7 +178,7 @@ export const PreviewFind = forwardRef<
       cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  });
+  }, [shown]);
   useEffect(() => () => clear(), []);
 
   useImperativeHandle(ref, () => ({
