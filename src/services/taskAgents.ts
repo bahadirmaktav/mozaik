@@ -155,3 +155,26 @@ export const taskAgentsBackend = {
       allow,
     }),
 };
+
+/** A Start work kept to run at a time (decision 041). */
+export type ScheduledStart =
+  | { mode: "local"; request: StartLocalRequest }
+  | { mode: "remote"; request: StartRemoteRequest };
+export interface AgentSchedule {
+  taskId: string;
+  /** Milliseconds since the Unix epoch. */
+  at: number;
+  start: ScheduledStart;
+  /** Why the start at that time failed; it is not tried again. */
+  error: string | null;
+}
+
+export const taskSchedulesBackend = {
+  list: () => native<AgentSchedule[]>("task_schedules"),
+  scheduleLocal: (request: StartLocalRequest, at: number) =>
+    native<AgentSchedule>("task_schedule_local", { request, at }),
+  scheduleRemote: (request: StartRemoteRequest, at: number) =>
+    native<AgentSchedule>("task_schedule_remote", { request, at }),
+  /** Cancels a task's scheduled start, or clears one that failed. */
+  cancel: (taskId: string) => native<void>("task_schedule_cancel", { taskId }),
+};

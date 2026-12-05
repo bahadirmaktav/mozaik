@@ -48,10 +48,12 @@ import {
   step,
 } from "./model";
 import { Markdown } from "../../components/Markdown";
+import { Select } from "./Select";
 import {
   agentSessionFor,
   agentStateLabel,
   useAgentAttention,
+  useAgentSchedule,
   useAgentSession,
 } from "./agentSessions";
 import { browseFolder, pick } from "../contract/workspace";
@@ -60,9 +62,13 @@ import { windowBackend } from "../../services/windows";
 import { preferencesBackend } from "../../services/preferences";
 import {
   taskAgentsBackend,
+  taskSchedulesBackend,
   type AgentModel,
   type AgentProvider,
+  type AgentSchedule,
   type LocalBranches,
+  type StartLocalRequest,
+  type StartRemoteRequest,
 } from "../../services/taskAgents";
 import {
   taskGitlabBackend,
@@ -1143,6 +1149,7 @@ function TaskDetail({
   remove: () => void;
 }) {
   const agentSession = useAgentSession(task.id);
+  const agentSchedule = useAgentSchedule(task.id);
   const title = draftOf(task.id, "title"),
     description = draftOf(task.id, "descriptionMarkdown");
   const [mode, setMode] = useState<"edit" | "preview">(
@@ -1327,7 +1334,7 @@ function TaskDetail({
                 {/* The board's column; for a JIRA task too, JIRA's status is not changed. */}
                 <label>
                   <span>Status</span>
-                  <select
+                  <Select
                     ref={statusField}
                     value={task.status}
                     onChange={(event) =>
@@ -1339,7 +1346,7 @@ function TaskDetail({
                         {statusLabel[s]}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
                 {task.jira ? (
                   <div className="task-readonly-field">
@@ -1359,7 +1366,7 @@ function TaskDetail({
                     <span>Priority</span>
                     <span className="task-priority-select">
                       <PriorityIcon level={task.priority} />
-                      <select
+                      <Select
                         value={task.priority}
                         onChange={(event) =>
                           void tasks.update(task.id, {
@@ -1372,7 +1379,7 @@ function TaskDetail({
                             {priorityLabel[p]}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                     </span>
                   </label>
                 )}
@@ -1502,6 +1509,8 @@ function TaskDetail({
                   session={agentSession}
                   done={task.status === "done"}
                 />
+              ) : agentSchedule ? (
+                <ScheduledStart schedule={agentSchedule} />
               ) : (
                 <StartWorkForm key={task.id} task={task} />
               )}
@@ -1971,6 +1980,8 @@ function StartWorkForm({ task }: { task: Task }) {
   const [promptMode, setPromptMode] = useState<"edit" | "preview">(
     prompt.trim() ? "preview" : "edit",
   );
+  /** Empty: Start runs now; otherwise the local date and time it runs at (Schedule). */
+  const [runAt, setRunAt] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // A new branch must follow the branch name rule (Rust checks it again on start).
@@ -2091,28 +2102,37 @@ function StartWorkForm({ task }: { task: Task }) {
     const picked = { model: model || null, effort: effort || null };
     // The prompt the agent starts with stays the task's.
     await commit(task.id, "agentPrompt");
+    const local: StartLocalRequest = {
+      taskId: task.id,
+      provider,
+      repository,
+      baseRef,
+      branch: branch.trim(),
+      existingBranch,
+      prompt,
+      ...picked,
+    };
+    const remote: StartRemoteRequest = {
+      taskId: task.id,
+      provider,
+      projectId,
+      targetBranch,
+      sourceBranch,
+      prompt,
+      ...picked,
+    };
     try {
-      if (mode === "local")
-        await taskAgentsBackend.startLocal({
-          taskId: task.id,
-          provider,
-          repository,
-          baseRef,
-          branch: branch.trim(),
-          existingBranch,
-          prompt,
-          ...picked,
-        });
-      else
-        await taskAgentsBackend.startRemote({
-          taskId: task.id,
-          provider,
-          projectId,
-          targetBranch,
-          sourceBranch,
-          prompt,
-          ...picked,
-        });
+      if (runAt) {
+        // The schedule that Rust keeps replaces the form (`task-schedules-changed`).
+        const at = new Date(runAt).getTime();
+        if (!Number.isFinite(at)) throw new Error("Choose a valid time");
+        if (mode === "local")
+          await taskSchedulesBackend.scheduleLocal(local, at);
+        else await taskSchedulesBackend.scheduleRemote(remote, at);
+        return;
+      }
+      if (mode === "local") await taskAgentsBackend.startLocal(local);
+      else await taskAgentsBackend.startRemote(remote);
       setStarted(true);
     } catch (failure) {
       setError(failureText(failure));
@@ -2184,18 +2204,18 @@ function StartWorkForm({ task }: { task: Task }) {
     <div className="task-start-form" role="region" aria-label="Start work">
       <label>
         <span>Workspace</span>
-        <select
+        <Select
           value={mode}
           onChange={(event) => setMode(event.target.value as typeof mode)}
         >
           <option value="local">Local Repository</option>
           <option value="remote">Remote Repository</option>
-        </select>
+        </Select>
       </label>
       <div className="task-start-row">
         <label>
           <span>Agent</span>
-          <select
+          <Select
             value={provider}
             onChange={(event) =>
               setProvider(event.target.value as AgentProvider)
@@ -2204,11 +2224,11 @@ function StartWorkForm({ task }: { task: Task }) {
             <option value="codex">Codex</option>
             <option value="claude">Claude</option>
             <option value="opencode">OpenCode</option>
-          </select>
+          </Select>
         </label>
         <label>
           <span>Model</span>
-          <select
+          <Select
             value={model}
             disabled={!models}
             title={modelsError ?? undefined}
@@ -2224,11 +2244,11 @@ function StartWorkForm({ task }: { task: Task }) {
                 {item.label}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label>
           <span>Effort</span>
-          <select
+          <Select
             value={effort}
             disabled={efforts.length === 0}
             title={
@@ -2246,7 +2266,7 @@ function StartWorkForm({ task }: { task: Task }) {
                 {level}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </div>
       {modelsError && <p className="muted">{modelsError}</p>}
@@ -2267,59 +2287,61 @@ function StartWorkForm({ task }: { task: Task }) {
               }}
             />
           </label>
-          <label>
-            <span>Base ref</span>
-            <select
-              value={baseRef}
-              disabled={!branches || existingBranch}
-              onChange={(event) => setBaseRef(event.target.value)}
-            >
-              {!branches && (
-                <option value="">
-                  {repository
-                    ? "Loading branches…"
-                    : "Choose a repository first"}
-                </option>
-              )}
-              {branches && branches.local.length > 0 && (
-                <optgroup label="Local branches">
-                  {branches.local.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {branches && branches.remote.length > 0 && (
-                <optgroup label="Remote branches">
-                  {branches.remote.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-          </label>
-          <div className="task-start-field">
-            <span id="task-start-branch">Branch</span>
-            <BranchField
-              labelledBy="task-start-branch"
-              value={branch}
-              branches={branches?.local ?? []}
-              current={branches?.current ?? null}
-              onChange={setBranch}
-            />
-            {branches && branch.trim() && (
-              <span className="task-start-hint" role="note">
-                {existingBranch
-                  ? "Existing branch: the agent works on it; Base ref is not used."
-                  : baseRef
-                    ? `New branch from ${baseRef}.`
-                    : "New branch."}
-              </span>
-            )}
+          <div className="task-start-row pair">
+            <label>
+              <span>Base ref</span>
+              <Select
+                value={baseRef}
+                disabled={!branches || existingBranch}
+                onChange={(event) => setBaseRef(event.target.value)}
+              >
+                {!branches && (
+                  <option value="">
+                    {repository
+                      ? "Loading branches…"
+                      : "Choose a repository first"}
+                  </option>
+                )}
+                {branches && branches.local.length > 0 && (
+                  <optgroup label="Local branches">
+                    {branches.local.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {branches && branches.remote.length > 0 && (
+                  <optgroup label="Remote branches">
+                    {branches.remote.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </Select>
+            </label>
+            <div className="task-start-field">
+              <span id="task-start-branch">Branch</span>
+              <BranchField
+                labelledBy="task-start-branch"
+                value={branch}
+                branches={branches?.local ?? []}
+                current={branches?.current ?? null}
+                onChange={setBranch}
+              />
+            </div>
           </div>
+          {branches && branch.trim() && (
+            <span className="task-start-hint" role="note">
+              {existingBranch
+                ? "Existing branch: the agent works on it; Base ref is not used."
+                : baseRef
+                  ? `New branch from ${baseRef}.`
+                  : "New branch."}
+            </span>
+          )}
         </>
       )}
       {mode === "remote" && !gitlabReady && (
@@ -2356,7 +2378,7 @@ function StartWorkForm({ task }: { task: Task }) {
           </label>
           <label>
             <span>Target branch</span>
-            <select
+            <Select
               value={targetBranch}
               disabled={!remoteBranches?.length}
               onChange={(event) => setTargetBranch(event.target.value)}
@@ -2375,7 +2397,7 @@ function StartWorkForm({ task }: { task: Task }) {
                   {name}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label>
             <span>Source branch</span>
@@ -2459,6 +2481,17 @@ function StartWorkForm({ task }: { task: Task }) {
         </p>
       )}
       <div className="task-start-actions">
+        <label className="task-start-when">
+          <span>Run at</span>
+          <input
+            type="datetime-local"
+            aria-label="Run at (empty: now)"
+            title="Empty: Start runs now. A date and time: Schedule runs it then, while Mozaik runs."
+            min={localDateTime(new Date())}
+            value={runAt}
+            onChange={(event) => setRunAt(event.target.value)}
+          />
+        </label>
         <button
           disabled={
             busy ||
@@ -2473,7 +2506,13 @@ function StartWorkForm({ task }: { task: Task }) {
           }
           onClick={() => void start()}
         >
-          {busy ? "Starting…" : "Start"}
+          {runAt
+            ? busy
+              ? "Scheduling…"
+              : "Schedule"
+            : busy
+              ? "Starting…"
+              : "Start"}
         </button>
       </div>
     </div>
@@ -2482,6 +2521,21 @@ function StartWorkForm({ task }: { task: Task }) {
 
 function AgentBadge({ taskId }: { taskId: string }) {
   const session = useAgentSession(taskId);
+  const schedule = useAgentSchedule(taskId);
+  if (!session && schedule) {
+    return (
+      <span
+        className={`task-agent-state ${schedule.error ? "state-failed" : "state-scheduled"}`}
+        title={
+          schedule.error
+            ? `The start at ${scheduleTime(schedule.at)} failed: ${schedule.error}`
+            : `Starts at ${scheduleTime(schedule.at)}`
+        }
+      >
+        {schedule.error ? "Schedule Failed" : "Scheduled"}
+      </span>
+    );
+  }
   if (!session) return null;
   return (
     <span
@@ -2490,6 +2544,93 @@ function AgentBadge({ taskId }: { taskId: string }) {
     >
       {agentStateLabel(session.state)}
     </span>
+  );
+}
+
+/** The value of a `datetime-local` field for a time: local, to the minute. */
+function localDateTime(date: Date) {
+  const two = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}T${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
+const scheduleTime = (at: number) =>
+  new Date(at).toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+
+const providerNames: Record<AgentProvider, string> = {
+  codex: "Codex",
+  claude: "Claude",
+  opencode: "OpenCode",
+};
+
+/** A Start work waiting for its time (or one whose start failed), in place of the form. */
+function ScheduledStart({ schedule }: { schedule: AgentSchedule }) {
+  const { busy, error, act } = useAgentAction();
+  const { start } = schedule;
+  const request = start.request;
+  return (
+    <div className="task-schedule" role="region" aria-label="Scheduled start">
+      <header>
+        <strong>
+          {schedule.error ? "Scheduled start failed" : "Scheduled"}
+        </strong>
+        <span className="muted">{scheduleTime(schedule.at)}</span>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() =>
+            void act(() => taskSchedulesBackend.cancel(schedule.taskId))
+          }
+        >
+          {schedule.error ? "Dismiss" : "Cancel Schedule"}
+        </button>
+      </header>
+      <dl>
+        <dt>Agent</dt>
+        <dd>
+          {providerNames[request.provider]}
+          {request.model ? ` · ${request.model}` : ""}
+          {request.effort ? ` · ${request.effort}` : ""}
+        </dd>
+        {start.mode === "local" ? (
+          <>
+            <dt>Repository</dt>
+            <dd>{plainPath(start.request.repository)}</dd>
+            <dt>Branch</dt>
+            <dd>
+              {start.request.existingBranch
+                ? start.request.branch
+                : `${start.request.branch} from ${start.request.baseRef}`}
+            </dd>
+          </>
+        ) : (
+          <>
+            <dt>Branches</dt>
+            <dd>
+              {start.request.sourceBranch} → {start.request.targetBranch}
+            </dd>
+          </>
+        )}
+      </dl>
+      {schedule.error && (
+        <p className="tasks-error" role="alert">
+          {schedule.error}
+        </p>
+      )}
+      {!schedule.error && (
+        <p className="muted">
+          It starts at that time while Mozaik runs, or when Mozaik next starts.
+          Cancel it to change the time or the settings.
+        </p>
+      )}
+      {error && (
+        <p className="tasks-error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }
 

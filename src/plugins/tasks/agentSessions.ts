@@ -3,6 +3,8 @@ import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
   taskAgentsBackend,
+  taskSchedulesBackend,
+  type AgentSchedule,
   type AgentSession,
   type AgentState,
 } from "../../services/taskAgents";
@@ -21,6 +23,8 @@ const labels: Record<AgentState, string> = {
 };
 
 let sessions = new Map<string, AgentSession>();
+/** The scheduled starts, one per task, as Rust keeps them. */
+let schedules = new Map<string, AgentSchedule>();
 let started = false;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((listener) => listener());
@@ -32,9 +36,15 @@ const apply = (items: AgentSession[]) => {
   sessions = new Map(items.map((item) => [item.taskId, item]));
   emit();
 };
+const applySchedules = (items: AgentSchedule[]) => {
+  schedules = new Map(items.map((item) => [item.taskId, item]));
+  emit();
+};
 export async function refreshAgentSessions() {
   if (!isTauri()) return;
   apply(await taskAgentsBackend.sessions());
+  // A damaged schedules file stays unchanged in Rust; the sessions still show.
+  applySchedules(await taskSchedulesBackend.list().catch(() => []));
 }
 export function initializeTaskAgentEvents() {
   if (started) return;
@@ -54,6 +64,10 @@ export function initializeTaskAgentEvents() {
   void listen<string>("task-agent-removed", ({ payload }) => {
     if (sessions.delete(payload)) emit();
   });
+  // A schedule that started, failed, was set or cancelled in any window.
+  void listen<AgentSchedule[]>("task-schedules-changed", ({ payload }) =>
+    applySchedules(payload),
+  );
   window.addEventListener("focus", () => void refreshAgentSessions());
 }
 /** An OS notification while the window is not focused; the card badge and the Tasks
@@ -79,6 +93,11 @@ function notify(state: AgentState) {
 export function useAgentSession(taskId: string) {
   initializeTaskAgentEvents();
   return useSyncExternalStore(subscribe, () => sessions.get(taskId) ?? null);
+}
+/** A task's scheduled start, while it waits or after it failed. */
+export function useAgentSchedule(taskId: string) {
+  initializeTaskAgentEvents();
+  return useSyncExternalStore(subscribe, () => schedules.get(taskId) ?? null);
 }
 export interface AgentAttention {
   taskId: string;

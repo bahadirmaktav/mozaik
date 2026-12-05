@@ -11,9 +11,14 @@ import {
   setJiraSettings,
   useIntegrations,
 } from "./integrations";
+import { Select } from "./Select";
 
-/** Kept tokens are never sent back to the renderer: a blank field reconnects with the kept one. */
-const KEPT = "Kept for this server";
+/**
+ * Kept tokens are never sent back to the renderer. Their field shows these dots instead, so it
+ * reads as filled; a click (or focus) empties it for a new token, and leaving it empty shows
+ * the dots again: Connect then reconnects with the kept token.
+ */
+const MASK = "••••••••••••••••";
 
 export function TaskIntegrationSettings() {
   const [gitlabOrigin, setGitlabOrigin] = useState("https://gitlab.com");
@@ -24,6 +29,8 @@ export function TaskIntegrationSettings() {
   const [jiraToken, setJiraToken] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The token field the user is typing a new token in. */
+  const [editing, setEditing] = useState<"gitlab" | "jira" | null>(null);
   const saved = useIntegrations();
   useEffect(() => {
     // Each form fills on its own: a damaged JIRA file leaves GitLab's filled.
@@ -59,6 +66,7 @@ export function TaskIntegrationSettings() {
       setStatus(success);
       setGitlabToken("");
       setJiraToken("");
+      setEditing(null);
     } catch (error) {
       setStatus(String(error).replace(/^Error: /, ""));
     } finally {
@@ -68,27 +76,34 @@ export function TaskIntegrationSettings() {
   return (
     <div className="task-integration-settings">
       <fieldset>
-        <legend>GitLab</legend>
+        <legend>
+          GitLab{" "}
+          <ConnectionState
+            connected={gitlabConnected(saved.gitlab)}
+            origin={saved.gitlab?.origin}
+          />
+        </legend>
         <input
           aria-label="GitLab origin"
           value={gitlabOrigin}
           onChange={(event) => setGitlabOrigin(event.target.value)}
         />
-        <input
-          aria-label="GitLab personal access token"
-          type="password"
-          placeholder={gitlabKept ? KEPT : "Personal access token"}
+        <TokenField
+          label="GitLab personal access token"
+          kept={gitlabKept}
+          editing={editing === "gitlab"}
           value={gitlabToken}
-          onChange={(event) => setGitlabToken(event.target.value)}
+          onEdit={(edit) => setEditing(edit ? "gitlab" : null)}
+          onChange={setGitlabToken}
         />
-        <select
+        <Select
           aria-label="GitLab clone protocol"
           value={protocol}
           onChange={(event) => setProtocol(event.target.value as CloneProtocol)}
         >
           <option value="ssh">SSH</option>
           <option value="https">HTTPS</option>
-        </select>
+        </Select>
         <button
           type="button"
           disabled={busy || (!gitlabToken && !gitlabKept)}
@@ -129,25 +144,28 @@ export function TaskIntegrationSettings() {
         >
           Save Group
         </button>
-        <ConnectionState
-          connected={gitlabConnected(saved.gitlab)}
-          origin={saved.gitlab?.origin}
-        />
       </fieldset>
       <fieldset>
-        <legend>JIRA Server / Data Center</legend>
+        <legend>
+          JIRA Server / Data Center{" "}
+          <ConnectionState
+            connected={jiraConnected(saved.jira)}
+            origin={saved.jira?.origin}
+          />
+        </legend>
         <input
           aria-label="JIRA origin"
           placeholder="https://jira.example.com"
           value={jiraOrigin}
           onChange={(event) => setJiraOrigin(event.target.value)}
         />
-        <input
-          aria-label="JIRA personal access token"
-          type="password"
-          placeholder={jiraKept ? KEPT : "Personal access token"}
+        <TokenField
+          label="JIRA personal access token"
+          kept={jiraKept}
+          editing={editing === "jira"}
           value={jiraToken}
-          onChange={(event) => setJiraToken(event.target.value)}
+          onEdit={(edit) => setEditing(edit ? "jira" : null)}
+          onChange={setJiraToken}
         />
         <button
           type="button"
@@ -162,16 +180,13 @@ export function TaskIntegrationSettings() {
         >
           Connect JIRA
         </button>
-        <ConnectionState
-          connected={jiraConnected(saved.jira)}
-          origin={saved.jira?.origin}
-        />
       </fieldset>
       {status && <p role="status">{status}</p>}
     </div>
   );
 }
 
+/** Whether the saved connection holds: in the section's name, so it shows at a glance. */
 function ConnectionState({
   connected,
   origin,
@@ -179,10 +194,49 @@ function ConnectionState({
   connected: boolean;
   origin?: string | null | false;
 }) {
+  const on = connected && !!origin;
   return (
-    <p className="task-connection-state">
-      {connected && origin ? `Connected: ${origin}` : "Not connected"}
-    </p>
+    <span
+      className={`task-connection-state${on ? " connected" : ""}`}
+      title={on ? `Connected to ${origin}` : undefined}
+    >
+      {on ? "✓ Connected" : "Not connected"}
+    </span>
+  );
+}
+
+/** A token field: dots while a token is kept and the user is not typing a new one. */
+function TokenField({
+  label,
+  kept,
+  editing,
+  value,
+  onEdit,
+  onChange,
+}: {
+  label: string;
+  kept: boolean;
+  editing: boolean;
+  value: string;
+  onEdit: (editing: boolean) => void;
+  onChange: (value: string) => void;
+}) {
+  const masked = kept && !editing && !value;
+  return (
+    <input
+      aria-label={label}
+      type="password"
+      autoComplete="off"
+      className={masked ? "task-token kept" : "task-token"}
+      title={masked ? "Token saved. Click to enter a new one." : undefined}
+      placeholder={
+        kept ? "New token (empty: keep the saved one)" : "Personal access token"
+      }
+      value={masked ? MASK : value}
+      onFocus={() => onEdit(true)}
+      onBlur={() => !value && onEdit(false)}
+      onChange={(event) => onChange(event.target.value)}
+    />
   );
 }
 

@@ -1456,6 +1456,9 @@ button.danger:hover {
 .task-agent-state.state-publish_failed {
   color: var(--warning);
 }
+.task-agent-state.state-scheduled {
+  color: var(--accent);
+}
 .task-agent-state.state-review {
   color: var(--success);
 }
@@ -1470,6 +1473,8 @@ button.danger:hover {
 }
 .task-start-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: 6px;
 }
@@ -1485,8 +1490,79 @@ button.danger:hover {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
-.task-start-row select {
+.task-start-row .select-field {
   min-width: 0;
+}
+/* Base ref and Branch side by side. */
+.task-start-row.pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+/* Tasks' selects: the Branch field's ▾ instead of the WebView's arrow (`Select.tsx`). */
+.select-field {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+.select-field select {
+  flex: 1;
+  min-width: 0;
+  appearance: none;
+  padding-right: calc(28px * var(--ide-zoom));
+}
+.select-field-arrow {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(26px * var(--ide-zoom));
+  color: var(--muted);
+  pointer-events: none;
+}
+.select-field:hover .select-field-arrow {
+  color: var(--text);
+}
+.select-field:has(select:disabled) .select-field-arrow {
+  opacity: 0.45;
+}
+/* When a Start work runs: now, or at the time chosen beside Start. */
+.task-start-when {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+}
+.task-schedule {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+.task-schedule > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.task-schedule > header button {
+  margin-left: auto;
+}
+.task-schedule dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+}
+.task-schedule dt {
+  color: var(--muted);
+}
+.task-schedule dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 /* The prompt, at the form's end, in the description's Edit/Preview box. */
 .task-start-form .task-description-box {
@@ -1935,6 +2011,11 @@ button.danger:hover {
   left: 6px;
   transform: translateY(-50%);
   pointer-events: none;
+  /* Over the select, which is positioned too (`Select.tsx`). */
+  z-index: 1;
+}
+.task-priority-select .select-field {
+  flex: 1;
 }
 .task-fields .task-priority-select select {
   flex: 1;
@@ -6121,10 +6202,24 @@ button.debug-row:hover,
 .task-integration-settings .task-gitlab-group {
   grid-column: 1 / 4;
 }
+/* In the section's name: green once connected. */
 .task-integration-settings .task-connection-state {
-  grid-column: 1 / -1;
-  margin: 0;
+  margin-left: 4px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
   color: var(--muted);
+  font-size: calc(11px * var(--ide-zoom));
+}
+.task-integration-settings .task-connection-state.connected {
+  border-color: var(--success);
+  color: var(--success);
+}
+/* A saved token: dots in a filled-looking field, emptied when clicked for a new one. */
+.task-integration-settings .task-token.kept {
+  border-color: var(--success);
+  color: var(--success);
+  cursor: pointer;
 }
 /* The latest clang-tidy run in the IDE status bar. */
 .ide-status-analysis {

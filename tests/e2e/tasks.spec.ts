@@ -876,6 +876,62 @@ async function installIntegrationFakes(page: Page) {
   });
 }
 
+test("Start work with a time schedules the start instead of starting it", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".titlebar")).toBeVisible();
+  await installFakeBackend(page, true);
+  await installIntegrationFakes(page);
+  await page.evaluate(async () => {
+    const path = "/src/services/taskAgents.ts";
+    const loaded =
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find((url) => new URL(url).pathname === path) ?? path;
+    const { taskSchedulesBackend } = await import(loaded);
+    const seen = (window as any).__integrations;
+    taskSchedulesBackend.scheduleRemote = async (
+      request: unknown,
+      at: number,
+    ) => {
+      seen.scheduled = { request, at };
+      return {};
+    };
+  });
+  await openTasks(page);
+  await page
+    .locator(".task-row", { hasText: "Alpha" })
+    .getByRole("button")
+    .click();
+  const form = page.getByRole("region", { name: "Start work" });
+  await form.getByLabel("Workspace").selectOption("remote");
+  await expect(form.getByRole("textbox", { name: /^Project/ })).toHaveValue(
+    "team/api",
+  );
+  await expect(form.getByLabel("Target branch")).toHaveValue("develop");
+  const when = form.getByLabel(/^Run at/);
+  await when.fill("2099-01-02T03:04");
+  await form.getByRole("button", { name: "Schedule", exact: true }).click();
+  const seen = await page.evaluate(() => (window as any).__integrations);
+  expect(seen.started).toBeNull();
+  expect(seen.scheduled.request).toMatchObject({
+    provider: "codex",
+    projectId: 1,
+    targetBranch: "develop",
+  });
+  // The chosen local time, sent as milliseconds since the epoch.
+  expect(seen.scheduled.at).toBe(
+    await page.evaluate(() => new Date("2099-01-02T03:04").getTime()),
+  );
+  // Emptied, the button starts at once again.
+  await when.fill("");
+  await expect(
+    form.getByRole("button", { name: "Start", exact: true }),
+  ).toBeVisible();
+});
+
 test("the toolbar shows the connections and Start work picks model, effort and a group project", async ({
   page,
 }) => {
@@ -1213,17 +1269,27 @@ test("Settings keep the saved connections and reconnect with the kept token", as
   await expect(page.getByRole("textbox", { name: "GitLab group" })).toHaveValue(
     "team",
   );
+  // The kept token reads as filled (dots, never its value); a click empties it for a new one.
   const token = page.getByLabel("GitLab personal access token");
-  await expect(token).toHaveValue("");
-  await expect(token).toHaveAttribute("placeholder", "Kept for this server");
+  await expect(token).toHaveClass(/kept/);
+  await expect(token).not.toHaveValue("");
   const gitlab = page.locator("fieldset", { hasText: "GitLab" });
   await expect(gitlab.locator(".task-connection-state")).toHaveText(
-    "Connected: https://gitlab.example",
+    "✓ Connected",
   );
+  await token.click();
+  await expect(token).toHaveValue("");
+  await expect(token).toHaveAttribute(
+    "placeholder",
+    "New token (empty: keep the saved one)",
+  );
+  await origin.click();
+  await expect(token).toHaveClass(/kept/);
   const connect = page.getByRole("button", { name: "Connect GitLab" });
   await expect(connect).toBeEnabled();
   // Another server has no kept token.
   await origin.fill("https://other.example");
+  await expect(token).toHaveValue("");
   await expect(token).toHaveAttribute("placeholder", "Personal access token");
   await expect(connect).toBeDisabled();
   // JIRA was never connected.

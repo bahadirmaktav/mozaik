@@ -2179,6 +2179,27 @@ Merged into `main` for v0.20.0.
     WebView2/WebKitGTK for the new board, the migration of a real v0.21.0 `tasks.json`, or an
     agent turn moving a card.
 
+## Tasks: scheduled Start work, Base ref beside Branch, saved tokens ([041](decisions/041-tasks-scheduled-start.md), 2026-12-05)
+
+- **Scheduled start:** Start work's **Run at** takes a local date and time; with one, the
+  button is **Schedule** and Rust (`task_schedules.rs`, `task-schedules.json`) starts the same
+  request at that time through the user's start commands, while Mozaik runs (a time missed
+  while it was closed runs at its next start). The card shows **Scheduled** or **Schedule
+  Failed**; the detail shows the time and settings with Cancel Schedule or, after a failure,
+  the error with Dismiss. Deleting a task drops its schedule.
+- **Start work:** Base ref and Branch side by side, the branch hint under both. The Tasks
+  module's selects (detail, Start work, Settings → Tasks) use the Branch field's ▾
+  (`Select.tsx`).
+- **Settings → Tasks:** each connection's name has a **✓ Connected** (or Not connected) badge;
+  a saved token's field shows dots in a green border (never the token); a click empties it for a
+  new token, and left empty it shows the dots again (Connect reconnects with the saved token).
+- **Checks run (2026-12-05, Windows):** Rust tests for the schedule file (claim once, failed
+  entries wait, damaged file untouched, round trip), Clippy with `-D warnings`, `cargo fmt`;
+  `tsc`; the Tasks Playwright suite (16 passed, with a new scheduling test and the updated
+  token test). Not done: a scheduled start in the Tauri app (WebView2 or WebKitGTK), the
+  `datetime-local` picker there, or a start after sleep or restart (`VALIDATION.md`, agent
+  board items 15–17).
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

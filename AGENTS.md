@@ -115,7 +115,8 @@ These invariants must remain true:
   user chose in Workspace Settings, after their profile (`docs/decisions/020-powershell-prompt.md`);
   Mozaik ships no prompt itself. A Tasks agent (`task_agent_processes.rs`, decision 036) runs
   the user's `codex app-server`, `claude` stream-json or `opencode serve` (loopback, random
-  password) in the task's own worktree or cache clone, started by the user's Start work (whose
+  password) in the task's own worktree or cache clone, started by the user's Start work, at
+  once or at the time the user scheduled while Mozaik runs (`task_schedules.rs`, decision 041; whose
   form lists models through `codex app-server`'s `model/list` or `opencode models`, and a chosen
   repository's branches through `git for-each-ref`); Git
   writes (worktree add/remove, clone, add, commit, push) happen only in those Mozaik-owned task
@@ -350,7 +351,8 @@ These invariants must remain true:
   single-panel plugins (Tasks, Notes). `task_agents.rs`: per-task agent sessions and local
   worktrees in app data; `task_agent_processes.rs`: the provider processes and their
   protocols, publish and Done cleanup; `task_gitlab.rs` and `task_jira.rs`: the GitLab connection and
-  the JIRA search, add and refresh of the issues on the board.
+  the JIRA search, add and refresh of the issues on the board. `task_schedules.rs`: the scheduled
+  Start work requests (`task-schedules.json`) and the thread that starts them at their time.
 - `src-tauri/src/notes.rs`: the notes folder (`notesFolder` preference): scan, path
   resolution inside it, revision-checked note saves, no-replace create/rename/move and Trash.
 - `src-tauri/src/cargo.rs`: Rust (`docs/decisions/033-rust.md`): rustup's tools,

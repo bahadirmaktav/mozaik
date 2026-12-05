@@ -20,31 +20,32 @@ use std::{
 };
 use tauri::{Emitter, Manager, State};
 
-#[derive(Deserialize)]
+/// Saved as given when the start is scheduled (`task_schedules.rs`), so it is also written.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartLocalRequest {
-    task_id: String,
-    provider: Provider,
-    repository: String,
+    pub(crate) task_id: String,
+    pub(crate) provider: Provider,
+    pub(crate) repository: String,
     base_ref: String,
-    branch: String,
-    existing_branch: bool,
-    prompt: String,
+    pub(crate) branch: String,
+    pub(crate) existing_branch: bool,
+    pub(crate) prompt: String,
     #[serde(default)]
     model: Option<String>,
     #[serde(default)]
     effort: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartRemoteRequest {
-    task_id: String,
-    provider: Provider,
+    pub(crate) task_id: String,
+    pub(crate) provider: Provider,
     project_id: u64,
     target_branch: String,
-    source_branch: String,
-    prompt: String,
+    pub(crate) source_branch: String,
+    pub(crate) prompt: String,
     #[serde(default)]
     model: Option<String>,
     #[serde(default)]
@@ -1912,6 +1913,7 @@ fn resume_session(
 /// clone) is removed and then its session. A folder with uncommitted or unpushed work is
 /// kept, with its session, and the task is not deleted.
 fn discard(app: &tauri::AppHandle, task_id: &str) -> Result<(), String> {
+    crate::task_schedules::forget(app, task_id)?;
     end_process(app, task_id)?;
     let sessions = app.state::<Sessions>();
     let Some(session) = sessions.load(task_id)? else {
