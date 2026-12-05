@@ -792,6 +792,30 @@ test("split, spatial focus, maximize, minimum rejection and modifier release", a
   await expect(page.getByRole("alert")).toContainText("Not enough space");
   await expect(page.locator("[data-panel]")).toHaveCount(2);
 });
+test("a notice lies over the corner without moving the panels and goes by itself", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.goto("/");
+  await add(page);
+  await add(page, "split");
+  await page.setViewportSize({ width: 560, height: 360 });
+  const area = page.locator(".workspace-area");
+  const before = await area.boundingBox();
+  await add(page, "split");
+  const notice = page
+    .getByRole("alert")
+    .filter({ hasText: "Not enough space" });
+  await expect(notice).toBeVisible();
+  expect(await area.boundingBox()).toEqual(before);
+  // It waits while the pointer is on it, then leaves on its own.
+  await notice.hover();
+  await page.clock.runFor(15_000);
+  await expect(notice).toBeVisible();
+  await page.mouse.move(280, 200);
+  await page.clock.runFor(15_500);
+  await expect(page.locator(".toast")).toHaveCount(0);
+});
 test("tab center merge, reorder, edge detach, invalid drop and close reflow", async ({
   page,
 }) => {

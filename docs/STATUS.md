@@ -2254,6 +2254,16 @@ Merged into `main` for v0.20.0.
   Playwright theme preview test and the C++ highlight theme test. Not done: the swatches in
   the Tauri app (WebView2, WebKitGTK).
 
+## Window messages as toasts ([044](decisions/044-window-toasts.md), 2026-12-05)
+
+- **Toasts:** the window's notice, a file conflict and Recoverable work lie over the
+  bottom-right corner instead of a card above the panels, which no longer move. A plain notice
+  slides out after 5–12 seconds (held while pointed at or focused); a conflict or recovery
+  waits for its choice.
+- **Checks run (2026-12-05, Windows):** the build, vitest (219 passed), the format check and
+  the full Playwright suite (165 passed, a new test for the toast's place and timing). Not
+  done: the toasts, a file conflict and recovery in the Tauri app (WebView2, WebKitGTK).
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

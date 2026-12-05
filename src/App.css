@@ -2848,26 +2848,101 @@ p.task-start-hint {
 .status-clock {
   font-variant-numeric: tabular-nums;
 }
-.notice,
-.recovery {
-  background: color-mix(in srgb, var(--warning) 10%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--border));
-  border-radius: 5px;
-  padding: 7px 10px;
+/* Window messages (`components/Toast.tsx`) lie over the bottom-right corner, above the IDE
+   status bar, so they never move or shrink the panels. */
+.toasts {
+  position: fixed;
+  right: 16px;
+  bottom: 36px;
+  z-index: 70;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-end;
   gap: 8px;
+  width: min(420px, calc(100vw - 32px));
+  pointer-events: none;
 }
-.notice span {
-  flex: 1;
-}
-.recovery {
-  flex-wrap: wrap;
-}
-.recovery > div {
+.toast {
+  pointer-events: auto;
+  box-sizing: border-box;
+  width: 100%;
   display: flex;
-  gap: 6px;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 6px 8px;
+  padding: 9px 10px 9px 12px;
+  color: var(--text);
+  background: var(--popup);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--warning);
+  border-radius: var(--radius);
+  box-shadow: 0 10px 30px #0007;
+  /* Only transform and opacity move, so nothing around it is laid out again. */
+  animation: toast-in 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.toast.leaving {
+  animation: toast-out 0.18s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+.toast-title {
+  flex: 1 0 100%;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toast-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.toast-actions {
+  flex: 1 0 100%;
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.toast-row {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.toast-row > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toast-close {
+  align-self: flex-start;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  padding: 0 4px;
+  line-height: 1.2;
+}
+.toast-close:hover {
+  color: var(--text);
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* No movement; the end of the (instant) animation still removes a leaving message. */
+  .toast,
+  .toast.leaving {
+    animation-duration: 1ms;
+  }
 }
 dialog {
   color: var(--text);

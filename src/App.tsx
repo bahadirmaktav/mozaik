@@ -219,6 +219,7 @@ import {
   useProjectTitle,
 } from "./plugins/ide/projects";
 import { SearchIcon } from "./components/Icons";
+import { readingTime, Toast } from "./components/Toast";
 import { ideBackend } from "./services/ide";
 import { baseName, parent, plainPath, within } from "./lib/paths";
 import {
@@ -322,7 +323,10 @@ export default function App() {
       existing: string[];
       resolve: (name: string | null) => void;
     } | null>(null);
-  const [notice, setNotice] = useState(""),
+  // Each report is its own notice, so the same text reported again shows for its full time.
+  const [notice, setNotice] = useState<{ text: string; at: number } | null>(
+      null,
+    ),
     [question, setQuestion] = useState<Question | null>(null);
   const [recoveries, setRecoveries] = useState<Recovery[]>([]);
   const [preferences, setPreferences] = useState(defaultPreferences);
@@ -375,7 +379,7 @@ export default function App() {
   });
   latest.current = { bounds, modifier, active, bound, tab: focused?.active };
   const report = (error: unknown) =>
-    setNotice(String(error).replace(/^Error: /, ""));
+    setNotice({ text: String(error).replace(/^Error: /, ""), at: Date.now() });
   useEffect(() => {
     document.title = windowTitle;
     if (isTauri()) void getCurrentWindow().setTitle(windowTitle).catch(report);
@@ -3156,83 +3160,101 @@ export default function App() {
           <Clock />
         </span>
       </header>
-      {notice && (
-        <div className="notice" role="alert">
-          <span>{notice}</span>
-          <button
-            aria-label="Dismiss notification"
-            onClick={() => setNotice("")}
-          >
-            ×
-          </button>
-        </div>
-      )}
-      {recoveries.length > 0 && (
-        <div className="recovery">
-          <span>Recoverable work</span>
-          {recoveries.map((item) => (
-            <div key={item.key}>
-              <span>{item.name}</span>
-              <button onClick={() => void recover(item).catch(report)}>
-                Recover
-              </button>
-              <button
-                onClick={() =>
-                  void (async () => {
-                    if (
-                      (await ask(
-                        "Discard recovery",
-                        `Permanently discard ${item.name}?`,
-                        ["Discard", "Cancel"],
-                      )) === "Discard"
-                    ) {
-                      await native("discard_recovery", { key: item.key });
-                      setRecoveries((list) =>
-                        list.filter((r) => r.key !== item.key),
-                      );
+      {/* Messages lie over the bottom-right corner instead of pushing the panels down. A
+          plain notice goes by itself; recovery and a file conflict wait for a choice. */}
+      <div className="toasts">
+        <Toast value={recoveries.length ? recoveries : null}>
+          {(items) => (
+            <>
+              <span className="toast-title">Recoverable work</span>
+              {items.map((item) => (
+                <div key={item.key} className="toast-row">
+                  <span>{item.name}</span>
+                  <button onClick={() => void recover(item).catch(report)}>
+                    Recover
+                  </button>
+                  <button
+                    onClick={() =>
+                      void (async () => {
+                        if (
+                          (await ask(
+                            "Discard recovery",
+                            `Permanently discard ${item.name}?`,
+                            ["Discard", "Cancel"],
+                          )) === "Discard"
+                        ) {
+                          await native("discard_recovery", { key: item.key });
+                          setRecoveries((list) =>
+                            list.filter((r) => r.key !== item.key),
+                          );
+                        }
+                      })().catch(report)
                     }
-                  })().catch(report)
-                }
-              >
-                Discard
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-      {active?.conflict && (
-        <div className="notice" role="alert">
-          <span>{active.conflict}</span>
-          <button onClick={() => void save(active.id, true)}>Save As</button>
-          {active.conflict !== DELETED_ON_DISK && (
-            <button
-              onClick={() =>
-                void (async () => {
-                  if (
-                    dirty(active) &&
-                    (await ask(
-                      "Reload file",
-                      "Discard local edits and reload the disk version?",
-                      ["Reload", "Cancel"],
-                    )) !== "Reload"
-                  )
-                    return;
-                  const file = await native<FileData>("read_file", {
-                    path: active.path,
-                  });
-                  updateDocument(active.id, {
-                    ...file,
-                    saved: file.text,
-                    conflict: null,
-                  });
-                })().catch(report)
-              }
-            >
-              Reload
-            </button>
+                  >
+                    Discard
+                  </button>
+                </div>
+              ))}
+            </>
           )}
-        </div>
-      )}
+        </Toast>
+        <Toast value={active?.conflict ? active : null}>
+          {(doc) => (
+            <>
+              <span className="toast-title">{doc.name}</span>
+              <span className="toast-text">{doc.conflict}</span>
+              <div className="toast-actions">
+                <button onClick={() => void save(doc.id, true)}>Save As</button>
+                {doc.conflict !== DELETED_ON_DISK && (
+                  <button
+                    onClick={() =>
+                      void (async () => {
+                        if (
+                          dirty(getDocument(doc.id)) &&
+                          (await ask(
+                            "Reload file",
+                            "Discard local edits and reload the disk version?",
+                            ["Reload", "Cancel"],
+                          )) !== "Reload"
+                        )
+                          return;
+                        const file = await native<FileData>("read_file", {
+                          path: doc.path,
+                        });
+                        updateDocument(doc.id, {
+                          ...file,
+                          saved: file.text,
+                          conflict: null,
+                        });
+                      })().catch(report)
+                    }
+                  >
+                    Reload
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </Toast>
+        <Toast
+          value={notice}
+          duration={notice ? readingTime(notice.text) : undefined}
+          onExpire={() => setNotice(null)}
+        >
+          {({ text }) => (
+            <>
+              <span className="toast-text">{text}</span>
+              <button
+                className="toast-close"
+                aria-label="Dismiss notification"
+                onClick={() => setNotice(null)}
+              >
+                ×
+              </button>
+            </>
+          )}
+        </Toast>
+      </div>
       <DebugToolbar />
       <FixPreview />
       <div className="workspace-area" ref={area}>
