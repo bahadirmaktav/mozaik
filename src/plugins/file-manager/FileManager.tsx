@@ -77,6 +77,9 @@ import {
   samePath,
   sortEntries,
   toggleSort,
+  clampColumn,
+  columnLayout,
+  type Column,
   visibleEntries,
   within,
   type SortKey,
@@ -160,7 +163,8 @@ export default function FileManagerView({
   const pinsWidth = Math.min(state?.pinsWidth ?? PINS_WIDTH.initial, pinsFit);
   const root = useRef<HTMLDivElement>(null),
     list = useRef<HTMLDivElement>(null),
-    crumbBar = useRef<HTMLDivElement>(null);
+    crumbBar = useRef<HTMLDivElement>(null),
+    columnBar = useRef<HTMLDivElement>(null);
   const [editingPath, setEditingPath] = useState<string | null>(null);
   const [menu, setMenu] = useState<{
     kind: "context" | "more" | "pins";
@@ -905,6 +909,29 @@ export default function FileManagerView({
     </button>
   );
 
+  /** A column header with the edge that resizes it, as in Windows Explorer. */
+  const column = (key: Column, title: string, cell: React.ReactNode) => (
+    <div className={`fm-column fm-column-${key}`}>
+      {cell}
+      <WidthResizer
+        className="fm-column-resize"
+        label={`Resize ${title} column`}
+        width={(handle) => handle.parentElement!.getBoundingClientRect().width}
+        onWidth={(width) =>
+          update(id, {
+            columns: { ...state.columns, [key]: clampColumn(width) },
+          })
+        }
+        onReset={() => {
+          const columns = { ...state.columns };
+          delete columns[key];
+          update(id, { columns });
+        }}
+      />
+    </div>
+  );
+  const layout = columnLayout(state.columns, Boolean(search));
+
   return (
     <div
       ref={root}
@@ -1122,7 +1149,15 @@ export default function FileManagerView({
             />
           </>
         )}
-        <div className="fm-main">
+        <div
+          className="fm-main"
+          style={
+            {
+              "--fm-columns": layout.template,
+              "--fm-width": `${layout.width}px`,
+            } as React.CSSProperties
+          }
+        >
           {state.page === "drives" ? (
             <Drives
               drives={state.drives}
@@ -1130,18 +1165,24 @@ export default function FileManagerView({
             />
           ) : (
             <>
-              <div
-                className={`fm-columns${search ? " searching" : ""}`}
-                role="row"
-              >
-                {sortButton("name", "Name")}
-                {search && (
-                  <span role="columnheader" className="fm-folder-header">
-                    Folder
-                  </span>
-                )}
-                {sortButton("size", "Size")}
-                {sortButton("modified", "Modified")}
+              <div className="fm-columns-bar" ref={columnBar}>
+                <div className="fm-columns" role="row">
+                  {column("name", "Name", sortButton("name", "Name"))}
+                  {search &&
+                    column(
+                      "folder",
+                      "Folder",
+                      <span role="columnheader" className="fm-folder-header">
+                        Folder
+                      </span>,
+                    )}
+                  {column("size", "Size", sortButton("size", "Size"))}
+                  {column(
+                    "modified",
+                    "Modified",
+                    sortButton("modified", "Modified"),
+                  )}
+                </div>
               </div>
               <div
                 ref={list}
@@ -1155,7 +1196,12 @@ export default function FileManagerView({
                     : undefined
                 }
                 tabIndex={0}
-                onScroll={(e) => setScroll(e.currentTarget.scrollTop)}
+                onScroll={(e) => {
+                  setScroll(e.currentTarget.scrollTop);
+                  // The header scrolls sideways with the rows.
+                  if (columnBar.current)
+                    columnBar.current.scrollLeft = e.currentTarget.scrollLeft;
+                }}
                 onKeyDown={listKey}
                 onPointerMove={listPointerMove}
                 onPointerUp={listPointerUp}

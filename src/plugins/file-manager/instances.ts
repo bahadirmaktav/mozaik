@@ -19,6 +19,7 @@ import {
   samePath,
   visit,
   type History,
+  type ColumnWidths,
   type Sort,
 } from "./model";
 import { emptySelection, retain, type Selection } from "../../lib/selection";
@@ -74,6 +75,8 @@ export interface FileManagerState {
   watchError: string | null;
   /** The width of the pinned items' list at the left, kept while the panel lives. */
   pinsWidth: number;
+  /** The Details view's column widths the user dragged, kept while the panel lives. */
+  columns: ColumnWidths;
 }
 interface Store {
   instances: Map<string, FileManagerState>;
@@ -203,6 +206,7 @@ export function createInstance(path: string | null = null) {
     operation: null,
     watchError: null,
     pinsWidth: PINS_WIDTH.initial,
+    columns: {},
   });
   emit();
   void load(id, path, "visit");

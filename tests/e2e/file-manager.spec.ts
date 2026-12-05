@@ -370,6 +370,36 @@ test("opens home, navigates with history, path entry, filter, sort and hidden to
     "old-link",
     "notes.txt",
   ]);
+  // A column's right edge resizes it, as in Windows Explorer; the rows follow the header.
+  const sizeHeader = page.locator(".fm-column-size");
+  const before = (await sizeHeader.boundingBox())!;
+  const edge = (await page
+    .getByRole("separator", { name: "Resize Size column" })
+    .boundingBox())!;
+  await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(
+    edge.x + edge.width / 2 + 60,
+    edge.y + edge.height / 2,
+    {
+      steps: 4,
+    },
+  );
+  await page.mouse.up();
+  const after = (await sizeHeader.boundingBox())!;
+  expect(Math.round(after.width - before.width)).toBe(60);
+  const size = (await row(page, "notes.txt")
+    .locator(".fm-size")
+    .boundingBox())!;
+  expect(Math.round(size.width)).toBe(Math.round(after.width));
+  // The click that ends the drag does not sort by size.
+  await expect(
+    page.getByRole("columnheader", { name: "Size" }),
+  ).toHaveAttribute("aria-sort", "none");
+  await page.getByRole("separator", { name: "Resize Size column" }).dblclick();
+  await expect
+    .poll(async () => Math.round((await sizeHeader.boundingBox())!.width))
+    .toBe(Math.round(before.width));
   await page.getByRole("button", { name: "More actions" }).click();
   await page
     .getByRole("menuitemcheckbox", { name: "Show hidden files" })

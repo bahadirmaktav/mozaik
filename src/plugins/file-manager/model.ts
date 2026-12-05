@@ -40,6 +40,41 @@ export function visibleEntries(
       (!query || e.name.toLocaleLowerCase().includes(query)),
   );
 }
+/** The Details view's columns; Folder shows only with search results. */
+export type Column = "name" | "folder" | "size" | "modified";
+/** Widths in pixels the user dragged a column to; a column without one keeps its default. */
+export type ColumnWidths = Partial<Record<Column, number>>;
+export const COLUMN_WIDTH = { min: 40, max: 2000 };
+/**
+ * The grid of the header and rows, as Windows Explorer's Details view: a dragged column keeps
+ * its width; Name (and Folder) share the free room until dragged, after which an empty column
+ * takes it. `width` is the least the row needs, so wider columns scroll sideways.
+ */
+export function columnLayout(widths: ColumnWidths, search: boolean) {
+  const px = (column: Column, fallback: string) => {
+    const width = widths[column];
+    return width === undefined ? fallback : `${width}px`;
+  };
+  const tracks = [
+    px("name", "minmax(0, 1fr)"),
+    ...(search ? [px("folder", "minmax(0, 0.8fr)")] : []),
+    px("size", "calc(76px * var(--ide-zoom))"),
+    px("modified", "minmax(0, calc(150px * var(--ide-zoom)))"),
+  ];
+  const shown: Column[] = search
+    ? ["name", "folder", "size", "modified"]
+    : ["name", "size", "modified"];
+  const fixed = shown.filter((c) => widths[c] !== undefined);
+  // Without a flexible column the free room goes to an empty one at the end.
+  if (widths.name !== undefined && (!search || widths.folder !== undefined))
+    tracks.push("minmax(0, 1fr)");
+  return {
+    template: tracks.join(" "),
+    width: fixed.reduce((sum, c) => sum + widths[c]!, 0),
+  };
+}
+export const clampColumn = (width: number) =>
+  Math.round(Math.max(COLUMN_WIDTH.min, Math.min(COLUMN_WIDTH.max, width)));
 export function toggleSort(sort: Sort, by: SortKey): Sort {
   return sort.by === by
     ? { by, direction: sort.direction === "asc" ? "desc" : "asc" }

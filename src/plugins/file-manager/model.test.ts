@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { FileEntry } from "../../services/filesystem";
 import {
   affects,
+  clampColumn,
+  columnLayout,
   formatSize,
   goBack,
   goForward,
@@ -109,5 +111,27 @@ describe("file manager navigation and selection", () => {
     expect(affects("/a/b/new.txt", "/a/b", "/")).toBe(true);
     expect(affects("/a/b/c/new.txt", "/a/b", "/")).toBe(false);
     expect(affects("C:\\new.txt", "C:\\", "\\")).toBe(true);
+  });
+});
+
+describe("Details columns", () => {
+  it("keep dragged widths and give the free room to a flexible column", () => {
+    expect(columnLayout({}, false).width).toBe(0);
+    expect(columnLayout({}, false).template).toMatch(/^minmax\(0, 1fr\) /);
+    const sized = columnLayout({ size: 120, modified: 200 }, false);
+    expect(sized.template).toBe("minmax(0, 1fr) 120px 200px");
+    expect(sized.width).toBe(320);
+    // Every column dragged: an empty last column takes the rest, rows scroll past the sum.
+    const all = columnLayout({ name: 300, size: 80, modified: 160 }, false);
+    expect(all.template).toBe("300px 80px 160px minmax(0, 1fr)");
+    expect(all.width).toBe(540);
+    // Search results add Folder, which stays flexible until dragged.
+    expect(columnLayout({ name: 300 }, true).template).toMatch(
+      /^300px minmax\(0, 0\.8fr\) /,
+    );
+  });
+  it("clamps a dragged width", () => {
+    expect(clampColumn(3)).toBe(40);
+    expect(clampColumn(150.4)).toBe(150);
   });
 });

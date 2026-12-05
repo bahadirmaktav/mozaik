@@ -690,17 +690,37 @@ button:where(:not(.excalidraw *)):focus-visible {
   padding: 0 4px;
   background: transparent;
 }
+/* The Details view's grid (`columnLayout`): dragged columns keep their width, the rest share
+   the free room; rows wider than the panel scroll sideways with their header. */
 .fm-columns,
 .fm-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) calc(76px * var(--ide-zoom)) minmax(
-      0,
-      calc(150px * var(--ide-zoom))
-    );
+  grid-template-columns: var(--fm-columns);
   align-items: center;
 }
-.fm-columns {
+.fm-columns-bar {
+  flex: none;
+  overflow: hidden;
   border-bottom: 1px solid var(--border);
+}
+.fm-columns {
+  min-width: var(--fm-width);
+}
+.fm-rows {
+  min-width: var(--fm-width);
+}
+.fm-column {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  height: 100%;
+}
+.fm-column > * {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .fm-columns button {
   border: 0;
@@ -711,8 +731,39 @@ button:where(:not(.excalidraw *)):focus-visible {
   color: var(--muted);
   font-size: calc(11px * var(--ide-zoom));
 }
-.fm-columns button:nth-child(2) {
+.fm-column-size button {
   text-align: right;
+}
+/* A column's right edge; a double click gives it back its default width. */
+.fm-column > .fm-column-resize {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  z-index: 1;
+  flex: none;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.fm-column:not(:last-child) > .fm-column-resize::after {
+  content: "";
+  position: absolute;
+  top: 25%;
+  bottom: 25%;
+  left: 2px;
+  width: 1px;
+  background: var(--border);
+}
+.fm-column-resize:hover,
+.fm-column-resize:active {
+  background: linear-gradient(
+    90deg,
+    transparent 2px,
+    var(--accent) 2px,
+    var(--accent) 4px,
+    transparent 4px
+  );
 }
 .fm-body {
   flex: 1;
@@ -6547,13 +6598,7 @@ button.ide-status-analysis:hover,
 .settings-item:has(.settings-font-field input:disabled) .settings-text {
   opacity: 0.6;
 }
-/* File Manager search results: a Folder column between Name and Size. */
-.fm-columns.searching,
-.fm-list.searching .fm-row {
-  grid-template-columns:
-    minmax(0, 1fr) minmax(0, 0.8fr) calc(76px * var(--ide-zoom))
-    minmax(0, calc(150px * var(--ide-zoom)));
-}
+/* File Manager search results: a Folder column between Name and Size (`columnLayout`). */
 .fm-folder-header {
   padding: 4px 10px;
   color: var(--muted);
