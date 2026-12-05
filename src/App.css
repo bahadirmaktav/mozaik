@@ -1093,14 +1093,27 @@ button.danger:hover {
     animation: none;
   }
 }
+/* A JIRA task's details: a line and the key in its project's color, as on its card. */
+.task-detail.in-project {
+  border-top: 2px solid var(--label-color);
+}
+.task-detail.in-project .task-detail-key {
+  color: var(--label-color);
+}
 .task-detail-key {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
   margin-right: auto;
   padding-left: 4px;
-  overflow: hidden;
   color: var(--muted);
   font-weight: 600;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+.task-detail-key > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .task-close {
   display: grid;
@@ -1534,6 +1547,122 @@ button.danger:hover {
   gap: 6px;
   margin-right: auto;
 }
+/* Run at: Mozaik's own date and time picker instead of the WebView's. */
+.task-date-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.task-date-field > button:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.task-date-field .icon {
+  width: calc(12px * var(--ide-zoom));
+  height: calc(12px * var(--ide-zoom));
+}
+.task-date-field > button.unset {
+  color: var(--muted);
+}
+.task-date-clear {
+  width: 22px;
+  padding: 0 !important;
+  border-color: transparent !important;
+  background: transparent !important;
+  color: var(--muted);
+}
+.task-date-clear:hover {
+  color: var(--text);
+}
+.task-date-popup {
+  display: grid;
+  gap: calc(8px * var(--ide-zoom));
+  min-width: 0;
+  max-width: none;
+  padding: calc(8px * var(--ide-zoom));
+  background: var(--popup);
+}
+.task-date-month {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.task-date-month strong {
+  font-weight: 600;
+  text-transform: capitalize;
+}
+.task-date-month button {
+  width: calc(26px * var(--ide-zoom));
+  padding: 0 !important;
+  border-color: transparent;
+  background: transparent;
+  font-size: 1.3em;
+  line-height: 1;
+}
+.task-date-month button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.task-date-grid {
+  display: grid;
+  grid-template-columns: repeat(7, calc(30px * var(--ide-zoom)));
+  gap: 2px;
+}
+.task-date-weekday {
+  padding-bottom: 2px;
+  color: var(--muted);
+  font-size: calc(10px * var(--ide-zoom));
+  text-align: center;
+  text-transform: capitalize;
+}
+.task-date-grid button {
+  height: calc(28px * var(--ide-zoom));
+  padding: 0 !important;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  text-align: center;
+}
+.task-date-grid button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.task-date-grid button.outside {
+  color: var(--muted);
+}
+.task-date-grid button.today {
+  border-color: var(--border);
+  font-weight: 600;
+}
+.task-date-grid button.chosen {
+  border-color: var(--accent);
+  background: var(--selected);
+  color: var(--text);
+}
+.task-date-grid button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.task-date-time {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+.task-date-time > span:first-child {
+  margin-right: auto;
+}
+.task-date-time .select-field {
+  width: calc(64px * var(--ide-zoom));
+}
+.task-date-popup .tasks-error {
+  margin: 0;
+}
+.task-date-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
 .task-schedule {
   display: grid;
   gap: 8px;
@@ -1582,6 +1711,9 @@ button.danger:hover {
 .task-start-hint {
   color: var(--muted);
   font-size: 12px;
+}
+p.task-start-hint {
+  margin: 0;
 }
 .task-agent-work {
   display: grid;

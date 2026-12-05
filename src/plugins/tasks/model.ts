@@ -125,3 +125,39 @@ export function taskPrompt(task: Task) {
 /** What Start work gives the agent: the user's prompt once they changed it, otherwise the
  * one made from the task. */
 export const agentPrompt = (task: Task) => task.agentPrompt ?? taskPrompt(task);
+
+/** The task's part of a branch name: its title in lower case with dashes, or its id. */
+export const branchSlug = (task: Task) =>
+  task.title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 48) || task.id.slice(0, 8);
+
+/** The Start work settings a label kept for the task: those of its first label that has some. */
+export function labelAgentDefaults(document: TasksDocument, task: Task) {
+  const kept = document.preferences.agentDefaults ?? {};
+  const label = task.labels.find((name) =>
+    Object.prototype.hasOwnProperty.call(kept, name),
+  );
+  return label === undefined ? null : { label, defaults: kept[label] };
+}
+
+/**
+ * A branch kept for the next tasks of a label: an existing branch as it is; a new one with
+ * `{task}` for this task's part (the folder before it when the name has no such part), so the
+ * next task gets its own branch.
+ */
+export function branchTemplate(
+  branch: string,
+  slug: string,
+  existing: boolean,
+) {
+  if (existing) return branch;
+  const at = branch.lastIndexOf(slug);
+  if (at >= 0)
+    return `${branch.slice(0, at)}{task}${branch.slice(at + slug.length)}`;
+  return `${branch.slice(0, branch.lastIndexOf("/") + 1)}{task}`;
+}
+export const fillBranch = (template: string, slug: string) =>
+  template.split("{task}").join(slug);

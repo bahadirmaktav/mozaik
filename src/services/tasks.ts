@@ -54,7 +54,23 @@ export interface TasksDocument {
   schemaVersion: number;
   revision: number;
   tasks: Task[];
-  preferences: { selection: Selection };
+  preferences: {
+    selection: Selection;
+    /** Start work's settings last used for a task with a label, by label. */
+    agentDefaults?: Record<string, AgentDefaults>;
+  };
+}
+/** Where and how a label's tasks start; `branch` holds `{task}` for the task's own part. */
+export interface AgentDefaults {
+  mode: "local" | "remote";
+  provider: "codex" | "claude" | "opencode";
+  model?: string;
+  effort?: string;
+  repository?: string;
+  baseRef?: string;
+  branch?: string;
+  projectId?: number;
+  targetBranch?: string;
 }
 export type TaskPatch = Partial<
   Pick<Task, "title" | "descriptionMarkdown" | "status" | "priority" | "labels">
@@ -84,6 +100,9 @@ export const tasksBackend = {
     native<TasksDocument>("tasks_clear_done", { ids }),
   select: (selection: Selection) =>
     native<TasksDocument>("tasks_select", { selection }),
+  /** Keeps Start work's settings for each of the labels. */
+  rememberAgent: (labels: string[], defaults: AgentDefaults) =>
+    native<TasksDocument>("tasks_remember_agent", { labels, defaults }),
   /** False when another window already shows the Tasks panel; that window is focused. */
   claimPanel: () => native<boolean>("tasks_claim_panel"),
   releasePanel: () => native<void>("tasks_release_panel"),

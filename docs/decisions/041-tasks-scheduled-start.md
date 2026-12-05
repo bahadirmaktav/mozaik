@@ -5,8 +5,10 @@ task's agent work starts, and to have it start then.
 
 ## Decision
 
-- **Where:** Start work's action row has **Run at**, a `datetime-local` field beside the
-  button. Empty, the button is **Start** and starts at once, as before. With a time, the button
+- **Where:** Start work's action row has **Run at**, a field beside the button that opens
+  Mozaik's own date picker (a month of days, the past ones disabled, then the hour and minute,
+  Clear and Done; `DateTimeField.tsx`) in the theme's colors instead of the WebView's
+  `datetime-local` popup, which WebView2 and WebKitGTK draw in their own style. Empty, the button is **Start** and starts at once, as before. With a time, the button
   is **Schedule**: the same start request (workspace, agent, model, effort, repository or
   project, branches and the prompt) is kept to run at that time. The time is the user's local
   time, sent to Rust as milliseconds since the Unix epoch.

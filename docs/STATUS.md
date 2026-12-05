@@ -2200,6 +2200,25 @@ Merged into `main` for v0.20.0.
   `datetime-local` picker there, or a start after sleep or restart (`VALIDATION.md`, agent
   board items 15–17).
 
+## Tasks: label settings, date picker, details closed from the board ([042](decisions/042-tasks-label-agent-settings.md), 2026-12-05)
+
+- **Label settings:** Start or Schedule keeps a labelled task's agent, model, effort and
+  repository, base ref and branch (or GitLab project, target and source branch) for each of
+  its labels in `tasks.json`'s `preferences.agentDefaults` (Rust, `tasks_remember_agent`). The
+  next task with such a label opens Start work with them, names the label, and gets its own
+  branch in the same folder (`feature/{task}`).
+- **Run at:** Mozaik's own date and time picker (`DateTimeField.tsx`) in the theme's colors
+  replaces the WebView's `datetime-local` popup; Escape closes only the picker.
+- **Details:** a press on the board beside the cards closes the open card's details (as
+  pressing the card again does). A JIRA task's details header shows a line and its key in the
+  project's color, as its card does.
+- **Checks run (2026-12-05, Windows):** Rust tests (194 passed, 1 ignored, a new one for the
+  label settings), Clippy with `-D warnings`, `cargo fmt --check`; `tsc`, vitest (214), the
+  format check, the build; the Tasks Playwright suite (17 passed, with new tests for the label
+  settings and the board press, and the scheduling test through the new picker). Not done:
+  the picker and label settings in the Tauri app (WebView2 or WebKitGTK; `VALIDATION.md`,
+  agent board items 15 and 18).
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

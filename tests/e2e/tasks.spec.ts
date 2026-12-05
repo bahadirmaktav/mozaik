@@ -221,6 +221,13 @@ async function installFakeBackend(page: Page, seed: boolean | "jira" = false) {
       });
     b.select = (selection: Record<string, string>) =>
       save("select", () => (doc.preferences.selection = selection));
+    b.rememberAgent = (labels: string[], defaults: unknown) =>
+      save("rememberAgent", () => {
+        doc.preferences.agentDefaults = {
+          ...doc.preferences.agentDefaults,
+          ...Object.fromEntries(labels.map((label) => [label, defaults])),
+        };
+      });
   }, seed);
 }
 async function openTasks(page: Page) {
@@ -911,8 +918,27 @@ test("Start work with a time schedules the start instead of starting it", async 
     "team/api",
   );
   await expect(form.getByLabel("Target branch")).toHaveValue("develop");
-  const when = form.getByLabel(/^Run at/);
-  await when.fill("2099-01-02T03:04");
+  // Mozaik's own picker: a day of a later month, then the hour and minute.
+  const when = form.getByRole("button", { name: /^Run at/ });
+  await expect(when).toHaveText("Now");
+  await when.click();
+  const picker = page.getByRole("dialog", { name: "Run at" });
+  await expect(
+    picker.getByRole("button", { name: "Previous month" }),
+  ).toBeDisabled();
+  await picker.getByRole("button", { name: "Next month" }).click();
+  await picker.getByRole("gridcell").filter({ hasText: /^2$/ }).first().click();
+  await picker.getByLabel("Hour").selectOption("3");
+  await picker.getByLabel("Minute").selectOption("4");
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0);
+  await expect(when).toBeFocused();
+  // Escape closed the picker only, not the task's details.
+  await expect(form).toBeVisible();
+  const chosen = await page.evaluate(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth() + 1, 2, 3, 4).getTime();
+  });
   await form.getByRole("button", { name: "Schedule", exact: true }).click();
   const seen = await page.evaluate(() => (window as any).__integrations);
   expect(seen.started).toBeNull();
@@ -922,11 +948,10 @@ test("Start work with a time schedules the start instead of starting it", async 
     targetBranch: "develop",
   });
   // The chosen local time, sent as milliseconds since the epoch.
-  expect(seen.scheduled.at).toBe(
-    await page.evaluate(() => new Date("2099-01-02T03:04").getTime()),
-  );
-  // Emptied, the button starts at once again.
-  await when.fill("");
+  expect(seen.scheduled.at).toBe(chosen);
+  // Cleared, the button starts at once again.
+  await form.getByRole("button", { name: "Clear Run at" }).click();
+  await expect(when).toHaveText("Now");
   await expect(
     form.getByRole("button", { name: "Start", exact: true }),
   ).toBeVisible();
@@ -1018,6 +1043,56 @@ test("the toolbar shows the connections and Start work picks model, effort and a
   });
 });
 
+test("a label keeps Start work's settings for its next tasks", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".titlebar")).toBeVisible();
+  await installFakeBackend(page, true);
+  await installIntegrationFakes(page);
+  await openTasks(page);
+  // Beta has the label Work: started once, remotely, with a model and a branch folder.
+  await page
+    .locator(".task-row", { hasText: "Beta" })
+    .getByRole("button")
+    .click();
+  let form = page.getByRole("region", { name: "Start work" });
+  await expect(form.getByRole("note")).toHaveCount(0);
+  await form.getByLabel("Model").selectOption("gpt-b");
+  await form.getByLabel("Workspace").selectOption("remote");
+  await expect(form.getByLabel("Target branch")).toHaveValue("develop");
+  await form.getByLabel("Target branch").selectOption("release");
+  await form.getByLabel("Source branch").fill("feature/beta");
+  await form.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  expect((await fake(page)).preferences.agentDefaults.Work).toMatchObject({
+    mode: "remote",
+    provider: "codex",
+    model: "gpt-b",
+    projectId: 1,
+    targetBranch: "release",
+    branch: "feature/{task}",
+  });
+  // Delta has the label too: its form starts with those settings and its own branch.
+  await page
+    .locator(".task-row", { hasText: "Delta" })
+    .getByRole("button")
+    .click();
+  form = page.getByRole("region", { name: "Start work" });
+  await expect(form.getByRole("note").first()).toContainText("Work");
+  await expect(form.getByLabel("Workspace")).toHaveValue("remote");
+  await expect(form.getByLabel("Model")).toHaveValue("gpt-b");
+  await expect(form.getByLabel("Target branch")).toHaveValue("release");
+  await expect(form.getByLabel("Source branch")).toHaveValue("feature/delta");
+  // Alpha has no label: the usual defaults.
+  await page
+    .locator(".task-row", { hasText: "Alpha" })
+    .getByRole("button")
+    .click();
+  form = page.getByRole("region", { name: "Start work" });
+  await expect(form.getByLabel("Workspace")).toHaveValue("local");
+});
+
 test("a card opens its details in a side panel beside the board", async ({
   page,
 }) => {
@@ -1056,6 +1131,14 @@ test("a card opens its details in a side panel beside the board", async ({
   await expect(
     section(page, "To Do").getByRole("button", { name: /^Gamma/ }),
   ).toBeFocused();
+  // A press on the board beside the cards closes it too.
+  await section(page, "To Do")
+    .getByRole("button", { name: /^Gamma/ })
+    .click();
+  await expect(details).toBeVisible();
+  const box = (await section(page, "To Do").boundingBox())!;
+  await page.mouse.click(box.x + 20, box.y + box.height - 10);
+  await expect(details).toHaveCount(0);
 });
 
 test("Clear Done deletes the shown Done tasks after a confirmation", async ({

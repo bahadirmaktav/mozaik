@@ -7,7 +7,7 @@ use crate::panels::PanelOwner;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -106,6 +106,58 @@ pub enum Selection {
 pub struct Preferences {
     #[serde(default)]
     pub selection: Selection,
+    /// The Start work settings last used for a task with a label, by label: the form offers
+    /// them for a task with that label. Additive, so the schema keeps its version.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub agent_defaults: BTreeMap<String, AgentDefaults>,
+}
+/// Where and how a label's tasks start: the agent, then a local repository or a GitLab
+/// project. `branch` holds `{task}` where the task's own part of the name goes.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentDefaults {
+    pub mode: String,
+    pub provider: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_branch: Option<String>,
+}
+const MAX_AGENT_DEFAULTS: usize = 200;
+const MAX_SETTING: usize = 4096;
+impl AgentDefaults {
+    fn validate(&self) -> Result<(), String> {
+        if !matches!(self.mode.as_str(), "local" | "remote")
+            || !matches!(self.provider.as_str(), "codex" | "claude" | "opencode")
+        {
+            return Err("Unknown agent settings".into());
+        }
+        let texts = [
+            &self.model,
+            &self.effort,
+            &self.repository,
+            &self.base_ref,
+            &self.branch,
+            &self.target_branch,
+        ];
+        if texts
+            .iter()
+            .any(|text| text.as_ref().is_some_and(|t| t.len() > MAX_SETTING))
+        {
+            return Err("An agent setting is too long".into());
+        }
+        Ok(())
+    }
 }
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -577,6 +629,22 @@ impl Document {
         self.preferences.selection = selection;
         Ok(())
     }
+    /// Keeps a task's Start work settings for each of its (valid) labels; past the limit only
+    /// labels that already have settings are updated.
+    pub fn remember_agent(
+        &mut self,
+        labels: Vec<String>,
+        defaults: AgentDefaults,
+    ) -> Result<(), String> {
+        defaults.validate()?;
+        let map = &mut self.preferences.agent_defaults;
+        for label in fit_labels(labels) {
+            if map.len() < MAX_AGENT_DEFAULTS || map.contains_key(&label) {
+                map.insert(label, defaults.clone());
+            }
+        }
+        Ok(())
+    }
 
     /// Agent work moves its card (decision 040): a start or follow-up to In Progress (from To
     /// Do or In Review), a turn's end to In Review (from To Do or In Progress). Done is the
@@ -882,6 +950,15 @@ pub async fn tasks_select(
 ) -> Result<Document, String> {
     change(app, &tasks, move |d| d.select(selection)).await
 }
+#[tauri::command]
+pub async fn tasks_remember_agent(
+    app: tauri::AppHandle,
+    tasks: State<'_, Tasks>,
+    labels: Vec<String>,
+    defaults: AgentDefaults,
+) -> Result<Document, String> {
+    change(app, &tasks, move |d| d.remember_agent(labels, defaults)).await
+}
 /// Claims the Tasks panel for this window; see [`PanelOwner::claim`].
 #[tauri::command]
 pub fn tasks_claim_panel(
@@ -968,6 +1045,38 @@ mod tests {
             })
             .unwrap();
         assert_eq!(document.tasks[0].labels, ["Home"]);
+    }
+
+    #[test]
+    fn agent_settings_are_kept_per_label_and_survive_a_reload() {
+        let (_dir, tasks) = store();
+        let defaults = AgentDefaults {
+            mode: "local".into(),
+            provider: "claude".into(),
+            repository: Some("C:/repo".into()),
+            branch: Some("feature/{task}".into()),
+            ..Default::default()
+        };
+        let kept = defaults.clone();
+        let (document, _) = tasks
+            .update(move |d| d.remember_agent(labels(&["Work", " ", "Home"]), kept))
+            .unwrap();
+        let map = &document.preferences.agent_defaults;
+        assert_eq!(map.keys().collect::<Vec<_>>(), ["Home", "Work"]);
+        assert_eq!(map["Work"], defaults);
+        assert_eq!(
+            tasks.snapshot().unwrap().preferences.agent_defaults["Home"],
+            defaults
+        );
+        let bad = AgentDefaults {
+            provider: "sh".into(),
+            ..defaults
+        };
+        assert!(
+            tasks
+                .update(move |d| d.remember_agent(labels(&["Work"]), bad))
+                .is_err()
+        );
     }
 
     #[test]

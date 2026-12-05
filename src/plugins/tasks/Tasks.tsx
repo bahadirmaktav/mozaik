@@ -26,6 +26,7 @@ import {
   priorityLabel,
   statuses,
   statusLabel,
+  type AgentDefaults,
   type Status,
   type Selection,
   type Task,
@@ -34,7 +35,11 @@ import {
 import {
   allLabels,
   anchors,
+  branchSlug,
+  branchTemplate,
+  fillBranch,
   groups,
+  labelAgentDefaults,
   isCollapsed,
   labelColor,
   agentPrompt,
@@ -49,6 +54,7 @@ import {
 } from "./model";
 import { Markdown } from "../../components/Markdown";
 import { Select } from "./Select";
+import { DateTimeField } from "./DateTimeField";
 import {
   agentSessionFor,
   agentStateLabel,
@@ -307,6 +313,8 @@ export default function TasksPanel({ instanceId, focused }: ViewProps) {
         instanceId={instanceId}
         root={root}
         openId={task?.id ?? null}
+        // A press on the board beside the cards closes the open card's details.
+        closeOpen={() => task && setCloseRequest((n) => n + 1)}
         open={(id) => {
           // Another card replaces the shown one once its edits are saved.
           if (task?.id === id) setCloseRequest((n) => n + 1);
@@ -448,6 +456,7 @@ function ListScreen({
   instanceId,
   root,
   openId,
+  closeOpen,
   open,
   ask,
   pendingAdd,
@@ -458,6 +467,7 @@ function ListScreen({
   instanceId: string;
   root: RefObject<HTMLDivElement | null>;
   openId: string | null;
+  closeOpen: () => void;
   open: (id: string) => void;
   ask: (prompt: Prompt) => void;
   pendingAdd: RefObject<AddKind | null>;
@@ -740,7 +750,19 @@ function ListScreen({
     />
   );
   return (
-    <div className={`tasks-list${dragView ? " dragging" : ""}`}>
+    <div
+      className={`tasks-list${dragView ? " dragging" : ""}`}
+      onPointerDown={(event) => {
+        // Cards open (or switch) the details themselves; a menu or dialog keeps them.
+        const target = event.target as Element;
+        if (
+          event.button === 0 &&
+          event.currentTarget.contains(target) &&
+          !target.closest(".task-row, .menu, [role=dialog]")
+        )
+          closeOpen();
+      }}
+    >
       <div className="tasks-toolbar">
         <button
           className="tasks-picker"
@@ -1205,9 +1227,14 @@ function TaskDetail({
       : title || description
         ? "Unsaved changes"
         : "Saved";
+  // A JIRA task's header takes its project's color, as its key on the card.
+  const projectColor = task.jira
+    ? (projectColors(doc).get(projectKey(task.jira.key)) ?? null)
+    : null;
   return (
     <aside
-      className={`task-detail${closing ? " closing" : ""}`}
+      className={`task-detail${closing ? " closing" : ""}${projectColor ? " in-project" : ""}`}
+      style={projectColor ? tint(projectColor) : undefined}
       onAnimationEnd={(event) => {
         if (closing && event.target === event.currentTarget) back();
       }}
@@ -1234,7 +1261,8 @@ function TaskDetail({
               : undefined
           }
         >
-          {task.jira ? `JIRA · ${task.jira.key}` : "Local"}
+          {projectColor && <span className="task-project" aria-hidden="true" />}
+          <span>{task.jira ? `JIRA · ${task.jira.key}` : "Local"}</span>
         </span>
         {task.jira && (
           <span className="task-jira-status" title="The issue's status in JIRA">
@@ -1512,7 +1540,11 @@ function TaskDetail({
               ) : agentSchedule ? (
                 <ScheduledStart schedule={agentSchedule} />
               ) : (
-                <StartWorkForm key={task.id} task={task} />
+                <StartWorkForm
+                  key={task.id}
+                  task={task}
+                  kept={labelAgentDefaults(doc, task)}
+                />
               )}
             </>
           )}
@@ -1941,26 +1973,39 @@ function followsRule(rule: string, branch: string) {
 }
 
 /** Start work in the task's panel; the started session replaces it. */
-function StartWorkForm({ task }: { task: Task }) {
+function StartWorkForm({
+  task,
+  kept,
+}: {
+  task: Task;
+  /** The settings one of the task's labels kept from an earlier start, offered here. */
+  kept: { label: string; defaults: AgentDefaults } | null;
+}) {
   const [started, setStarted] = useState(false);
   const { gitlab } = useIntegrations();
-  const [mode, setMode] = useState<"local" | "remote">("local");
-  const [provider, setProvider] = useState<AgentProvider>("codex");
+  const slug = branchSlug(task);
+  const keptBranch = kept?.defaults.branch
+    ? fillBranch(kept.defaults.branch, slug)
+    : null;
+  /** What a label kept that waits for its list (models, branches, projects) to load. */
+  const pending = useRef<Partial<AgentDefaults>>({ ...kept?.defaults });
+  const [mode, setMode] = useState<"local" | "remote">(
+    kept?.defaults.mode ?? "local",
+  );
+  const [provider, setProvider] = useState<AgentProvider>(
+    kept?.defaults.provider ?? "codex",
+  );
   const [models, setModels] = useState<AgentModel[] | null>(null);
   const [modelsError, setModelsError] = useState<string | null>(null);
   const [model, setModel] = useState("");
   const [effort, setEffort] = useState("");
-  const [repository, setRepository] = useState("");
+  const [repository, setRepository] = useState(kept?.defaults.repository ?? "");
   const [branches, setBranches] = useState<LocalBranches | null>(null);
   const [baseRef, setBaseRef] = useState("");
-  const defaultBranch = `mozaik/${
-    task.title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "")
-      .slice(0, 48) || task.id.slice(0, 8)
-  }`;
-  const [branch, setBranch] = useState(defaultBranch);
+  const defaultBranch = `mozaik/${slug}`;
+  const [branch, setBranch] = useState(
+    (kept?.defaults.mode === "local" && keptBranch) || defaultBranch,
+  );
   // A typed name that is one of the repository's local branches checks that branch out;
   // any other name is a new branch from the base ref.
   const existingBranch = !!branches?.local.includes(branch.trim());
@@ -1968,7 +2013,9 @@ function StartWorkForm({ task }: { task: Task }) {
   const [projectId, setProjectId] = useState(0);
   const [remoteBranches, setRemoteBranches] = useState<string[] | null>(null);
   const [targetBranch, setTargetBranch] = useState("");
-  const [sourceBranch, setSourceBranch] = useState(defaultBranch);
+  const [sourceBranch, setSourceBranch] = useState(
+    (kept?.defaults.mode === "remote" && keptBranch) || defaultBranch,
+  );
   /** The agent is given the prompt at the form's end: made from the task (its title and
    * description; a JIRA task's key, summary and JIRA's description) until the user changes
    * it, then the user's text, saved with the task. How it works (on its own, without asking)
@@ -2003,7 +2050,16 @@ function StartWorkForm({ task }: { task: Task }) {
     setModel("");
     setEffort("");
     loadModels(provider).then(
-      (found) => live && setModels(found),
+      (found) => {
+        if (!live) return;
+        setModels(found);
+        // A label's model and effort, once, when its agent's models are known.
+        const { model: keptModel, effort: keptEffort } = pending.current;
+        pending.current.model = pending.current.effort = undefined;
+        if (keptModel && found.some((item) => item.id === keptModel))
+          setModel(keptModel);
+        if (keptEffort) setEffort(keptEffort);
+      },
       (failure) => {
         if (!live) return;
         setModels([]);
@@ -2034,8 +2090,11 @@ function StartWorkForm({ task }: { task: Task }) {
         if (!live) return;
         setBranches(found);
         const all = [...found.local, ...found.remote];
+        const keptRef = pending.current.baseRef;
+        pending.current.baseRef = undefined;
         setBaseRef(
-          found.current ??
+          (keptRef && all.includes(keptRef) ? keptRef : null) ??
+            found.current ??
             ["main", "master", "origin/main", "origin/master"].find((name) =>
               all.includes(name),
             ) ??
@@ -2057,7 +2116,11 @@ function StartWorkForm({ task }: { task: Task }) {
       (found) => {
         if (!live) return;
         setProjects(found);
-        if (found[0]) setProjectId(found[0].id);
+        const keptId = pending.current.projectId;
+        pending.current.projectId = undefined;
+        const first =
+          found.find((project) => project.id === keptId) ?? found[0];
+        if (first) setProjectId(first.id);
       },
       (failure) => {
         if (!live) return;
@@ -2079,10 +2142,14 @@ function StartWorkForm({ task }: { task: Task }) {
       (found) => {
         if (!live) return;
         setRemoteBranches(found);
+        const keptTarget = pending.current.targetBranch;
+        pending.current.targetBranch = undefined;
         setTargetBranch(
-          project?.defaultBranch && found.includes(project.defaultBranch)
-            ? project.defaultBranch
-            : (found[0] ?? ""),
+          keptTarget && found.includes(keptTarget)
+            ? keptTarget
+            : project?.defaultBranch && found.includes(project.defaultBranch)
+              ? project.defaultBranch
+              : (found[0] ?? ""),
         );
       },
       (failure) => {
@@ -2121,6 +2188,26 @@ function StartWorkForm({ task }: { task: Task }) {
       prompt,
       ...picked,
     };
+    // The next tasks with one of these labels start the same way (the branch named for them).
+    const remember = () =>
+      task.labels.length > 0 &&
+      void tasks.rememberAgent(task.labels, {
+        mode,
+        provider,
+        ...(model ? { model } : {}),
+        ...(effort ? { effort } : {}),
+        ...(mode === "local"
+          ? {
+              repository,
+              baseRef,
+              branch: branchTemplate(branch.trim(), slug, existingBranch),
+            }
+          : {
+              projectId,
+              targetBranch,
+              branch: branchTemplate(sourceBranch.trim(), slug, false),
+            }),
+      });
     try {
       if (runAt) {
         // The schedule that Rust keeps replaces the form (`task-schedules-changed`).
@@ -2129,11 +2216,13 @@ function StartWorkForm({ task }: { task: Task }) {
         if (mode === "local")
           await taskSchedulesBackend.scheduleLocal(local, at);
         else await taskSchedulesBackend.scheduleRemote(remote, at);
+        remember();
         return;
       }
       if (mode === "local") await taskAgentsBackend.startLocal(local);
       else await taskAgentsBackend.startRemote(remote);
       setStarted(true);
+      remember();
     } catch (failure) {
       setError(failureText(failure));
     } finally {
@@ -2202,6 +2291,18 @@ function StartWorkForm({ task }: { task: Task }) {
   }
   return (
     <div className="task-start-form" role="region" aria-label="Start work">
+      {kept && (
+        <p className="task-start-hint" role="note">
+          The settings of the label{" "}
+          <span
+            className="task-label-name"
+            style={tint(labelColor(kept.label))}
+          >
+            {kept.label}
+          </span>
+          , from its last start.
+        </p>
+      )}
       <label>
         <span>Workspace</span>
         <Select
@@ -2481,17 +2582,16 @@ function StartWorkForm({ task }: { task: Task }) {
         </p>
       )}
       <div className="task-start-actions">
-        <label className="task-start-when">
-          <span>Run at</span>
-          <input
-            type="datetime-local"
-            aria-label="Run at (empty: now)"
-            title="Empty: Start runs now. A date and time: Schedule runs it then, while Mozaik runs."
-            min={localDateTime(new Date())}
+        <div className="task-start-when">
+          <span aria-hidden="true">Run at</span>
+          <DateTimeField
+            label="Run at"
+            empty="Now"
+            title="Now: Start runs at once. A date and time: Schedule runs it then, while Mozaik runs."
             value={runAt}
-            onChange={(event) => setRunAt(event.target.value)}
+            onChange={setRunAt}
           />
-        </label>
+        </div>
         <button
           disabled={
             busy ||
@@ -2545,12 +2645,6 @@ function AgentBadge({ taskId }: { taskId: string }) {
       {agentStateLabel(session.state)}
     </span>
   );
-}
-
-/** The value of a `datetime-local` field for a time: local, to the minute. */
-function localDateTime(date: Date) {
-  const two = (value: number) => String(value).padStart(2, "0");
-  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}T${two(date.getHours())}:${two(date.getMinutes())}`;
 }
 
 const scheduleTime = (at: number) =>

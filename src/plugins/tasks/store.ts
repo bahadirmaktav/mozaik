@@ -3,6 +3,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
   tasksBackend,
+  type AgentDefaults,
   type Selection,
   type Status,
   type TaskPatch,
@@ -148,6 +149,9 @@ export const tasks = {
   /** Resolves with the reason, or null once added; the add form shows the reason. */
   jiraAdd: (key: string, status: Status) =>
     attempt(() => taskJiraBackend.add(key, status)),
+  /** Keeps Start work's settings for the task's labels; a failure only loses the defaults. */
+  rememberAgent: (labels: string[], defaults: AgentDefaults) =>
+    attempt(() => tasksBackend.rememberAgent(labels, defaults)),
   createTask: (labels: string[], status: Status, title: string) =>
     attempt(() => tasksBackend.createTask(labels, status, title)),
   update: (id: string, patch: TaskPatch) =>

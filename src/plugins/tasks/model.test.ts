@@ -4,6 +4,10 @@ import {
   agentPrompt,
   allLabels,
   anchors,
+  branchSlug,
+  branchTemplate,
+  fillBranch,
+  labelAgentDefaults,
   groups,
   labelColor,
   priorityLevel,
@@ -219,5 +223,31 @@ describe("markdown preview", () => {
       href: "javascript:alert(1)",
       children: ["link"],
     });
+  });
+});
+
+describe("label agent settings", () => {
+  it("come from the task's first label that kept some", () => {
+    const doc = document([task("a", ["Home", "Work"], 1)]);
+    expect(labelAgentDefaults(doc, doc.tasks[0])).toBeNull();
+    doc.preferences.agentDefaults = {
+      Work: { mode: "local", provider: "claude", repository: "C:/repo" },
+    };
+    expect(labelAgentDefaults(doc, doc.tasks[0])).toEqual({
+      label: "Work",
+      defaults: doc.preferences.agentDefaults.Work,
+    });
+  });
+  it("keep a new branch's folder and give each task its own name", () => {
+    const one = { ...task("a", [], 1), title: "Fix the Login!" };
+    expect(branchSlug(one)).toBe("fix-the-login");
+    expect(
+      branchTemplate("feature/fix-the-login", "fix-the-login", false),
+    ).toBe("feature/{task}");
+    expect(branchTemplate("feature/login-fix", "fix-the-login", false)).toBe(
+      "feature/{task}",
+    );
+    expect(branchTemplate("develop", "fix-the-login", true)).toBe("develop");
+    expect(fillBranch("feature/{task}-wip", "next")).toBe("feature/next-wip");
   });
 });

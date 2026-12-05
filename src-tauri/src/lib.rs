@@ -293,6 +293,7 @@ pub fn run() {
             tasks::tasks_delete_task,
             tasks::tasks_clear_done,
             tasks::tasks_select,
+            tasks::tasks_remember_agent,
             tasks::tasks_claim_panel,
             tasks::tasks_release_panel,
             task_agents::task_agent_session,

@@ -815,7 +815,7 @@ Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent s
     End an agent's process from Task Manager: Interrupted, with the exit status noted.
 14. Tokens never appear in logs, clone URLs, `tasks-gitlab.json` or the renderer's state.
 15. Scheduled start ([041](decisions/041-tasks-scheduled-start.md)): pick Run at two minutes
-    ahead in the `datetime-local` picker (WebView2, WebKitGTK) and Schedule, local and remote:
+    ahead in Mozaik's date picker (WebView2, WebKitGTK) and Schedule, local and remote:
     the card shows Scheduled and the detail the time; at that time the agent starts as with
     Start, in every window. Cancel Schedule brings the form back.
 16. Schedule a start, close Mozaik past its time and start it again: the agent starts then.
@@ -823,6 +823,9 @@ Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent s
 17. Schedule a start, then set the task Done: at its time the card shows Schedule Failed with
     the reason, and Dismiss clears it. Deleting a scheduled task leaves no entry in
     `task-schedules.json`. With two Mozaik processes open, a due start runs once.
+18. Label settings ([042](decisions/042-tasks-label-agent-settings.md)): start a task with a
+    label, then open another task with that label: its Start work form shows the same agent,
+    model, effort and repository or project, and a branch in the same folder named for it.
 
 ## Memory and responsiveness (v0.20.0)
 
