@@ -2227,7 +2227,7 @@ Merged into `main` for v0.20.0.
   a count, Enter/Shift+Enter/F3 to step, Escape to close. Matches are drawn with the CSS
   Custom Highlight API, so the preview's DOM is never changed, and are searched again when the
   preview redraws. The terminal's and the preview's widgets share `components/FindParts.tsx`.
-- **Checks run (2026-12-05, Windows):** `tsc`, vitest (220, three new matching tests), the
+- **Checks run (2026-12-05, Windows):** `tsc`, vitest (217, three new matching tests), the
   format check, the build, the Markdown preview and terminal find Playwright scenarios (one
   new, one extended). Not done: the highlights in the Tauri app (WebView2, WebKitGTK).
 
