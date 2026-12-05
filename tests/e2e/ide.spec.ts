@@ -4548,6 +4548,21 @@ test("Markdown files preview beside or instead of their source, from the bar or 
   await page.keyboard.press("Control+Home");
   await page.keyboard.type("## Added\n");
   await expect(page.locator(".md-preview h2")).toHaveText("Added");
+  // Ctrl+F in the preview finds in its text, again as the source changes.
+  await page.locator(".md-preview h1").click();
+  await page.keyboard.press("Control+f");
+  const find = page.locator(".md-find");
+  const field = find.getByRole("textbox", { name: "Find" });
+  await expect(field).toBeFocused();
+  await field.fill("added");
+  await expect(find.locator(".cm-find-count")).toHaveText("1 of 1");
+  await source.click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("\nAdded again\n");
+  await expect(find.locator(".cm-find-count")).toHaveText("1 of 2");
+  await field.click();
+  await page.keyboard.press("Escape");
+  await expect(find).toHaveCount(0);
   // The shortcut steps on: preview alone, then the source again.
   await page.keyboard.press("Control+Shift+v");
   await expect(modes.getByRole("button", { name: "Preview" })).toHaveAttribute(

@@ -1073,6 +1073,55 @@ test("the Text Editor previews Markdown files, drawing Mermaid and SVG blocks", 
   ).toBeVisible();
 });
 
+test("Ctrl+F finds words in a Markdown preview", async ({ page }) => {
+  await start(page);
+  await page.evaluate(async () => {
+    const fm = (window as any).__fm;
+    fm.nodes.set("/home/user/find.md", {
+      kind: "file",
+      size: 1,
+      modified: 1.7e12,
+    });
+    const { fileBackend } = await import(
+      (window as any).__loaded("/src/services/native.ts")
+    );
+    const open = fileBackend.open;
+    fileBackend.open = async (path: string | null) => ({
+      ...(await open(path)),
+      text: "# Notes\n\nalpha beta **Alpha**gamma\n\n- alpha\n",
+    });
+  });
+  await page.keyboard.press("F5");
+  await row(page, "find.md").dblclick();
+  await expect(page.locator(".md-preview h1")).toHaveText("Notes");
+  await page.keyboard.press("Control+f");
+  const find = page.locator(".md-find");
+  const field = find.getByRole("textbox", { name: "Find" });
+  await expect(field).toBeFocused();
+  await field.fill("alpha");
+  const count = find.locator(".cm-find-count");
+  // Across the bold text's element, without case at first.
+  await expect(count).toHaveText("1 of 3");
+  await page.keyboard.press("Enter");
+  await expect(count).toHaveText("2 of 3");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.press("Shift+Enter");
+  await expect(count).toHaveText("3 of 3");
+  await page.keyboard.press("Alt+c");
+  await expect(count).toHaveText("2 of 2");
+  expect(
+    await page.evaluate(() => (CSS as any).highlights.get("md-find").size),
+  ).toBe(2);
+  await field.fill("alpha(");
+  await page.keyboard.press("Alt+r");
+  await expect(find.locator(".cm-find-input")).toHaveClass(/invalid/);
+  await page.keyboard.press("Escape");
+  await expect(find).toHaveCount(0);
+  expect(
+    await page.evaluate(() => (CSS as any).highlights.get("md-find").size),
+  ).toBe(0);
+});
+
 test("the Text Editor folds and matches brackets as the Code Editor does", async ({
   page,
 }) => {

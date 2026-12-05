@@ -2219,6 +2219,18 @@ Merged into `main` for v0.20.0.
   the picker and label settings in the Tauri app (WebView2 or WebKitGTK; `VALIDATION.md`,
   agent board items 15 and 18).
 
+## Find in Markdown previews (2026-12-05)
+
+- **Find:** Ctrl+F (the editors' Find, rebindable) in a focused Markdown preview of the Text
+  or Code Editor opens the find widget over the rendered text (`PreviewFind.tsx`, pure
+  matching in `previewSearch.ts`): Match Case, Whole Word and Regular Expression (Alt+C/W/R),
+  a count, Enter/Shift+Enter/F3 to step, Escape to close. Matches are drawn with the CSS
+  Custom Highlight API, so the preview's DOM is never changed, and are searched again when the
+  preview redraws. The terminal's and the preview's widgets share `components/FindParts.tsx`.
+- **Checks run (2026-12-05, Windows):** `tsc`, vitest (220, three new matching tests), the
+  format check, the build, the Markdown preview and terminal find Playwright scenarios (one
+  new, one extended). Not done: the highlights in the Tauri app (WebView2, WebKitGTK).
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

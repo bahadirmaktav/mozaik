@@ -3723,6 +3723,7 @@ dialog:has(.settings-layout) {
   display: none;
 }
 .md-pane {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -4029,7 +4030,8 @@ dialog:has(.settings-layout) {
   background: transparent;
 }
 .cm-editor .cm-find,
-.terminal-find {
+.terminal-find,
+.md-find {
   --find-size: calc(26px * var(--ide-zoom));
   position: absolute;
   top: 0;
@@ -4056,6 +4058,17 @@ dialog:has(.settings-layout) {
 .terminal-find {
   right: calc(14px * var(--ide-zoom));
   z-index: 10;
+}
+/* A Markdown preview's Find, left of its scrollbar. */
+.md-find {
+  right: calc(14px * var(--ide-zoom));
+  z-index: 4;
+}
+::highlight(md-find) {
+  background-color: color-mix(in srgb, var(--warning) 25%, transparent);
+}
+::highlight(md-find-current) {
+  background-color: color-mix(in srgb, var(--warning) 55%, transparent);
 }
 /* Left of the minimap and its scrollbar, whatever width the minimap has. */
 .cm-editor.cm-with-minimap .cm-find {

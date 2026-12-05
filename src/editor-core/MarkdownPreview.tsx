@@ -9,7 +9,8 @@ import type { EditorView } from "@codemirror/view";
 import { Markdown } from "../components/Markdown";
 import type { DiagramKind } from "../components/parseMarkdown";
 import { diagramPicture } from "./diagrams";
-import { keysOf, label as keyLabel } from "../workspace/keybindings";
+import { keysOf, label as keyLabel, matches } from "../workspace/keybindings";
+import { PreviewFind, type PreviewFindHandle } from "./PreviewFind";
 import { drawingsBackend } from "../services/drawings";
 import { imageType } from "../lib/images";
 import { getDocument, hasDocument, useDocuments } from "../documents/documents";
@@ -23,7 +24,8 @@ import { headingSlug, linkTarget } from "./markdownLinks";
  * local file opens it (through the App's opener); local pictures are read as bytes and
  * shown from blobs, so an SVG's scripts never run. Mermaid and SVG blocks are drawn as
  * pictures in the same way (Mermaid at its strict security level). Web links and pictures stay text: the
- * preview is offline and the WebView never navigates.
+ * preview is offline and the WebView never navigates. Ctrl+F (the editors' Find) searches
+ * the rendered text while the preview has the focus.
  */
 type LinkOpener = (from: string, path: string) => void;
 let linkOpener: LinkOpener | null = null;
@@ -124,6 +126,8 @@ export function MarkdownPane({
     return () => clearTimeout(timer);
   }, [text]);
   const pane = useRef<HTMLDivElement>(null);
+  const finder = useRef<PreviewFindHandle>(null);
+  const [finding, setFinding] = useState(false);
   useEffect(() => {
     if (focused && mode === "only") pane.current?.focus();
   }, [focused, mode]);
@@ -216,7 +220,17 @@ export function MarkdownPane({
     linkOpener?.(tab, target.path);
   };
   return (
-    <div className="md-pane" ref={pane} tabIndex={-1}>
+    <div
+      className="md-pane"
+      ref={pane}
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        if (!matches(event.nativeEvent, "editor.find")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        finder.current?.open();
+      }}
+    >
       <Markdown
         source={shown}
         className="md-preview"
@@ -226,6 +240,12 @@ export function MarkdownPane({
         onLink={onLink}
         image={image}
         diagram={diagram}
+      />
+      <PreviewFind
+        ref={finder}
+        pane={pane}
+        shown={finding}
+        onShown={setFinding}
       />
     </div>
   );

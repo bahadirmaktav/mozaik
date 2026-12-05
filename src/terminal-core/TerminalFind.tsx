@@ -8,6 +8,10 @@ import {
 } from "react";
 import type { ISearchOptions } from "@xterm/addon-search";
 import { focus, searchOf, selectionOf } from "./runtime";
+import {
+  FindAction as Action,
+  FindToggle as Toggle,
+} from "../components/FindParts";
 
 /**
  * Find in an IDE terminal, as VS Code's terminal find widget: the editors' widget without
@@ -34,67 +38,6 @@ interface Options {
   caseSensitive: boolean;
   wholeWord: boolean;
   regex: boolean;
-}
-
-const PATHS = {
-  up: "M8 12V4M4 8l4-4 4 4",
-  down: "M8 4v8M4 8l4 4 4-4",
-  close: "M4 4l8 8M12 4l-8 8",
-};
-const Icon = ({ name }: { name: keyof typeof PATHS }) => (
-  <svg viewBox="0 0 16 16" aria-hidden="true">
-    <path d={PATHS[name]} />
-  </svg>
-);
-
-function Toggle({
-  label,
-  text,
-  on,
-  className,
-  onClick,
-}: {
-  label: string;
-  text: string;
-  on: boolean;
-  className?: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      className={className ? `cm-find-toggle ${className}` : "cm-find-toggle"}
-      title={label}
-      aria-label={label.replace(/ \(.*\)$/, "")}
-      aria-pressed={on}
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={onClick}
-    >
-      {text}
-    </button>
-  );
-}
-function Action({
-  label,
-  icon,
-  onClick,
-}: {
-  label: string;
-  icon: keyof typeof PATHS;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      className="cm-find-action"
-      title={label}
-      aria-label={label.replace(/ \(.*\)$/, "")}
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={onClick}
-    >
-      <Icon name={icon} />
-    </button>
-  );
 }
 
 export const TerminalFind = forwardRef<
