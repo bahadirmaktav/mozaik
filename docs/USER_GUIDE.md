@@ -335,11 +335,11 @@ a link to a local file opens that file (as code in the IDE), and local pictures 
 pictures stay text, since Mozaik is offline. A link never starts another application: open a file that
 is not text from the File Manager.
 
-**Preferences: C++ Highlight Theme** (or Settings → IDE → Editor) chooses colors for C and C++ apart
+**Preferences: C++ Highlight Theme** (or Settings → IDE → C/C++) chooses colors for C and C++ apart
 from the color theme: VS Code's, Visual Studio's, One or Monokai, each following whether the color
 theme is dark or light. With clangd they also tell classes, parameters, enumerators and macros apart.
 
-In Settings → IDE → Code Analysis, **Compiler warnings** (default `-Wall -Wextra`) are added for clangd
+In Settings → IDE → C/C++, **Compiler warnings** (default `-Wall -Wextra`) are added for clangd
 and clang-tidy, so an unused variable is reported without changing your build. **Checks without a
 .clang-tidy** are what clang-tidy checks in a project with no `.clang-tidy` of its own. While you edit,
 clangd reads only a project's own file, so turn on **Analyze on save** to see these checks as you work.
@@ -356,7 +356,7 @@ and Outline. A Rust file's context menu (and the palette) adds **Expand Macro Re
 **Locate Parent Module**, **Open Cargo.toml**, **Join Lines**, **Reload Workspace** and
 **Rebuild Build Dependencies**. rust-analyzer comes from rustup (`rustup component add
 rust-analyzer`, the official installation) or the program chosen in Workspace Settings →
-IDE → Language server; `rustup update` updates it with Rust.
+IDE → Rust; `rustup update` updates it with Rust.
 
 A folder with a `Cargo.toml` shows Cargo in the status bar: the profile (dev or release),
 **Build**, the build target, **▶ Run**, **⛭ Debug** and the run target. The `Cargo:` palette
@@ -379,7 +379,7 @@ runs when you ask; its targets then become build and run targets. Build and Clea
 their output in the bottom panel's **Output**, compiler errors also in **Problems**; Run
 builds the run target and starts it in the panel's **Run** view (arguments and working
 folder in Project Settings). The compilation database goes to clangd. The CMake program,
-generator, build folder, parallel jobs and kits are in Workspace Settings → IDE. In an empty
+generator, build folder, parallel jobs and kits are in Workspace Settings → IDE → CMake. In an empty
 project folder, **CMake: New Project in Empty Folder** (or **New CMake Project** in the
 sidebar's `⋯` menu) writes a `CMakeLists.txt` and a `main.cpp` it builds as an executable;
 hidden entries such as `.git` may already be there, nothing is ever replaced.

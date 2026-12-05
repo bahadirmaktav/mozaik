@@ -868,7 +868,7 @@ and speed on large files; `git log` through the app, on a real repository.
   label, the new preferences, the analysis settings), and older files load. Behavior a user will
   notice: a click in the Explorer no longer moves the focus to the editor (double click or Enter
   does); F5 and Ctrl+R no longer reload the window; clangd and clang-tidy get `-Wall -Wextra` by
-  default, so existing projects may show more warnings (Settings → IDE → Code Analysis).
+  default, so existing projects may show more warnings (Settings → IDE → C/C++).
 - Main changes since v0.11.0 ([026](decisions/026-ide-and-file-manager-requests.md)): the minimap with
   Git's changes as bands and the scrollbar right of it, themed scrollbars, Git marks beside the line
   numbers, the Source Control graph, refresh and multi-select, VS Code's Search with ignored files on
@@ -2263,6 +2263,15 @@ Merged into `main` for v0.20.0.
 - **Checks run (2026-12-05, Windows):** the build, vitest (219 passed), the format check and
   the full Playwright suite (165 passed, a new test for the toast's place and timing). Not
   done: the toasts, a file conflict and recovery in the Tauri app (WebView2, WebKitGTK).
+
+## IDE settings by language (2026-12-05)
+
+- **Sections:** Settings → IDE keeps Features, Font, Editor, Explorer, CMake and TODO Tree, and
+  gathers each language's settings under its name: **C/C++** (clangd, the C++ highlight theme,
+  clang-tidy and its checks) and **Rust** (rust-analyzer, Cargo and its checks). The Language
+  server, Code Analysis and Kits sections are gone; the compilers are under CMake.
+- **Checks run (2026-12-05, Windows):** the build, vitest (219 passed), the format check and
+  the IDE Playwright suite (60 passed). Not done: the settings dialog in the Tauri app.
 
 ## Platform checks still required
 

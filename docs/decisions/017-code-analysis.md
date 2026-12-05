@@ -47,7 +47,7 @@ Current File` combines a file's fixes and leaves out any that touches an earlier
 - **Program.** A program chosen in a native dialog wins, else `PATH`, the usual LLVM folders,
   then the folder of the clangd in use. Settings show its path and `--version`. Mozaik
   downloads nothing.
-- **Settings** (app config `analysis.json`, Workspace Settings → IDE → Code Analysis):
+- **Settings** (app config `analysis.json`, Workspace Settings → IDE → C/C++):
   clang-tidy checks on/off, parallel analyses, analyze on save. `autoAnalysis` defaults to
   **off**, not the plan's `onSave`: clangd already checks open files live, and Mozaik runs no
   tool on its own unless the user chose it. With "The saved file" only the saved C/C++ file of

@@ -696,7 +696,7 @@ export function Settings({
       analysis && setDraft({ ...draft, analysis: { ...analysis, ...change } });
     return {
       tab: "ide",
-      section: "Code Analysis",
+      section: "C/C++",
       label,
       description,
       keywords: "analysis lint static clang-tidy clangd checks warnings unused",
@@ -1233,39 +1233,6 @@ export function Settings({
     },
     {
       tab: "ide",
-      section: "Editor",
-      label: "C++ highlight theme",
-      description:
-        "The colors of C and C++ code, apart from the color theme and following whether it is dark or light. With clangd they also tell classes, parameters, enumerators and macros apart. Preferences: C++ Highlight Theme in the command palette previews them.",
-      keywords: "cpp c++ syntax colors semantic theme microsoft visual studio",
-      control: (
-        <select
-          aria-label="C++ highlight theme"
-          value={draft.preferences.ideCppTheme}
-          onChange={(e) =>
-            setDraft({
-              ...draft,
-              preferences: {
-                ...draft.preferences,
-                ideCppTheme: e.target.value,
-              },
-            })
-          }
-        >
-          {CPP_THEMES.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </select>
-      ),
-      reset: (d) => ({
-        ...d,
-        preferences: { ...d.preferences, ideCppTheme: DEFAULT_CPP_THEME },
-      }),
-    },
-    {
-      tab: "ide",
       section: "Explorer",
       label: "File icon theme",
       description:
@@ -1393,7 +1360,7 @@ export function Settings({
     },
     {
       tab: "ide",
-      section: "Language server",
+      section: "C/C++",
       label: "clangd",
       description:
         "The C/C++ language server. A chosen program applies at once.",
@@ -1409,7 +1376,75 @@ export function Settings({
     },
     {
       tab: "ide",
-      section: "Language server",
+      section: "C/C++",
+      label: "C++ highlight theme",
+      description:
+        "The colors of C and C++ code, apart from the color theme and following whether it is dark or light. With clangd they also tell classes, parameters, enumerators and macros apart. Preferences: C++ Highlight Theme in the command palette previews them.",
+      keywords: "cpp c++ syntax colors semantic theme microsoft visual studio",
+      control: (
+        <select
+          aria-label="C++ highlight theme"
+          value={draft.preferences.ideCppTheme}
+          onChange={(e) =>
+            setDraft({
+              ...draft,
+              preferences: {
+                ...draft.preferences,
+                ideCppTheme: e.target.value,
+              },
+            })
+          }
+        >
+          {CPP_THEMES.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        </select>
+      ),
+      reset: (d) => ({
+        ...d,
+        preferences: { ...d.preferences, ideCppTheme: DEFAULT_CPP_THEME },
+      }),
+    },
+    {
+      tab: "ide",
+      section: "C/C++",
+      label: "clang-tidy program",
+      description:
+        "Runs the checks of the project's .clang-tidy on one file or the whole project. A chosen program applies at once.",
+      keywords: "analysis lint static clang-tidy program",
+      control: <ClangTidyProgram info={analysisInfo} onError={fail} />,
+      wide: true,
+    },
+    analysisItem(
+      "clangTidyEnabled",
+      "clang-tidy checks",
+      "clangd shows the project's clang-tidy checks while editing; the Analysis commands run clang-tidy itself.",
+    ),
+    analysisItem(
+      "defaultChecks",
+      "Checks without a .clang-tidy",
+      "What clang-tidy checks in a project with no .clang-tidy of its own (its file always wins). * is every check, including other projects' house styles. clangd reads only a project's own file while editing, so these show when clang-tidy runs: from the Analysis commands or on save.",
+    ),
+    analysisItem(
+      "warningFlags",
+      "Compiler warnings",
+      "Added for clangd and clang-tidy in front of the project's own flags, like -Wall -Wextra. Without -Wall nothing reports an unused variable. The build itself does not change.",
+    ),
+    analysisItem(
+      "maxParallelJobs",
+      "Parallel analyses",
+      "How many files a project analysis checks at once.",
+    ),
+    analysisItem(
+      "autoAnalysis",
+      "Analyze on save",
+      "Runs clang-tidy on a saved C/C++ file of an IDE project. Projects are only analyzed on request.",
+    ),
+    {
+      tab: "ide",
+      section: "Rust",
       label: "rust-analyzer",
       description:
         "The Rust language server of your Rust installation (rustup component add rust-analyzer). A chosen program applies at once.",
@@ -1490,48 +1525,13 @@ export function Settings({
     ),
     {
       tab: "ide",
-      section: "Kits",
+      section: "CMake",
       label: "Compilers",
       description: "Visual Studio, MinGW, Clang and GCC found on this system.",
       keywords: "kits msvc gcc clang compiler scan",
       control: <Kits onError={fail} />,
       wide: true,
     },
-    {
-      tab: "ide",
-      section: "Code Analysis",
-      label: "clang-tidy program",
-      description:
-        "Runs the checks of the project's .clang-tidy on one file or the whole project. A chosen program applies at once.",
-      keywords: "analysis lint static clang-tidy program",
-      control: <ClangTidyProgram info={analysisInfo} onError={fail} />,
-      wide: true,
-    },
-    analysisItem(
-      "clangTidyEnabled",
-      "clang-tidy checks",
-      "clangd shows the project's clang-tidy checks while editing; the Analysis commands run clang-tidy itself.",
-    ),
-    analysisItem(
-      "defaultChecks",
-      "Checks without a .clang-tidy",
-      "What clang-tidy checks in a project with no .clang-tidy of its own (its file always wins). * is every check, including other projects' house styles. clangd reads only a project's own file while editing, so these show when clang-tidy runs: from the Analysis commands or on save.",
-    ),
-    analysisItem(
-      "warningFlags",
-      "Compiler warnings",
-      "Added for clangd and clang-tidy in front of the project's own flags, like -Wall -Wextra. Without -Wall nothing reports an unused variable. The build itself does not change.",
-    ),
-    analysisItem(
-      "maxParallelJobs",
-      "Parallel analyses",
-      "How many files a project analysis checks at once.",
-    ),
-    analysisItem(
-      "autoAnalysis",
-      "Analyze on save",
-      "Runs clang-tidy on a saved C/C++ file of an IDE project. Projects are only analyzed on request.",
-    ),
     {
       tab: "ide",
       section: "TODO Tree",

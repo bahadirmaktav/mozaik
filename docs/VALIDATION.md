@@ -706,7 +706,7 @@ inside a Git repository, plus one folder without Git. Note the clangd version.
 ## Rust: rust-analyzer
 
 1. Install rust-analyzer (`rustup component add rust-analyzer`). Workspace Settings → IDE →
-   Language server → rust-analyzer shows the toolchain's program, not rustup's proxy. Remove
+   Rust → rust-analyzer shows the toolchain's program, not rustup's proxy. Remove
    the component: it says to add it, also when VS Code's rust-analyzer extension is installed.
 2. Open an IDE on a Cargo project using serde's derive. The editor's status says
    rust-analyzer; types show as faint hints, `#[derive(Serialize)]` types complete their
