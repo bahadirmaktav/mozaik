@@ -101,6 +101,15 @@ pub fn read(path: &Path, kind: Kind) -> Result<FileData, String> {
         ));
     }
     let file = files::read(path)?;
+    // Drawings and diagrams autosave in UTF-8; another encoding would change silently.
+    if file.encoding != files::utf8() {
+        return Err(format!(
+            "This {} is in {}; only UTF-8 {}s open",
+            kind.noun(),
+            file.encoding,
+            kind.noun()
+        ));
+    }
     kind.validate(&file.text)?;
     Ok(file)
 }
@@ -410,6 +419,7 @@ pub async fn drawings_save(
         revision: None,
         bom: request.bom,
         ending: request.ending,
+        encoding: files::utf8(),
         name: request.name,
         excluded_paths: vec![],
     };

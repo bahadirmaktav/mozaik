@@ -53,7 +53,9 @@ import {
   languageNames,
   PLAIN_TEXT,
 } from "../../editor-core/syntax";
-import { pick } from "../contract/workspace";
+import { pick, report } from "../contract/workspace";
+import { pickEncoding } from "../shared/encoding";
+import { encodingLabel } from "../../documents/encodings";
 import {
   chooseSyntax,
   chosenSyntax,
@@ -264,6 +266,10 @@ export default function Editor({ instanceId, focused }: ViewProps) {
     void pickSyntax(instanceId).then(() => viewRef.current?.focus());
   commands.current = [
     { label: "Text Editor: Select Syntax…", action: syntaxPick },
+    {
+      label: "Text Editor: Change File Encoding…",
+      action: () => void pickEncoding(instanceId, report),
+    },
     ...(markdown
       ? [
           {
@@ -401,7 +407,15 @@ function EditorStatus({
         Ln {line}, Col {column}
       </span>
       <span title={endingTitle(doc)}>{endingLabel(doc)}</span>
-      <span>UTF-8{doc.bom ? " BOM" : ""}</span>
+      <button
+        type="button"
+        className="editor-syntax"
+        title="Select Encoding"
+        aria-label={`Encoding: ${encodingLabel(doc)}. Select Encoding`}
+        onClick={() => void pickEncoding(doc.id, report)}
+      >
+        {encodingLabel(doc)}
+      </button>
       <button
         type="button"
         className="editor-syntax"

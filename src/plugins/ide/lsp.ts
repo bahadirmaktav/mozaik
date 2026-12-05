@@ -941,6 +941,7 @@ export async function applyWorkspaceEdit(edit: WorkspaceEdit, label: string) {
         revision: file.revision,
         bom: file.bom,
         ending: file.ending,
+        encoding: file.encoding,
         name: file.name,
       });
     } catch (e) {

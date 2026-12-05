@@ -5392,8 +5392,20 @@ button.git-graph-row:hover {
 .ide-status-message + .ide-status-file,
 .ide-status-message + .ide-status-cursor,
 .ide-status-cursor + .ide-status-file,
-.ide-status-file + .ide-status-problems {
+.ide-status-file + .ide-status-problems,
+.ide-status-encoding + .ide-status-problems {
   margin-left: 0;
+}
+/* The file's encoding, a button that reopens or saves it in another (VS Code's picker). */
+.ide-status-encoding {
+  padding: 0 calc(6px * var(--ide-zoom));
+  border: 0;
+  background: transparent;
+  color: inherit;
+  white-space: nowrap;
+}
+.ide-status-encoding:hover {
+  color: var(--text);
 }
 .ide-status-cursor,
 .ide-status-file {

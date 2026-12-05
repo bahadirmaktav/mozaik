@@ -13,6 +13,8 @@ export interface Document {
   ending: "lf" | "crlf" | "cr";
   /** The file on disk mixes line endings; saving writes `ending` on every line. */
   mixed?: boolean;
+  /** The encoding a save writes, by its WHATWG name; absent is UTF-8 (`encodings.ts`). */
+  encoding?: string;
   conflict: string | null;
   generation: number;
 }

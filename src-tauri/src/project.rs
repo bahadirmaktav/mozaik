@@ -340,6 +340,7 @@ pub fn replace(
                         revision: None,
                         bom: current.bom,
                         ending: current.ending.clone(),
+                        encoding: current.encoding.clone(),
                         name: current.name.clone(),
                         excluded_paths: Vec::new(),
                     },

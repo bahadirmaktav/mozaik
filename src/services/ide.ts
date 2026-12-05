@@ -151,6 +151,7 @@ export const ideBackend = {
     revision: string;
     bom: boolean;
     ending: string;
+    encoding?: string;
     name: string;
   }) => native<FileData>("save_file", { request }),
   gitStatus: (root: string) => native<GitStatus | null>("git_status", { root }),

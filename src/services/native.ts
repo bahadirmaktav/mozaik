@@ -16,6 +16,8 @@ export interface FileData {
   ending: "lf" | "crlf" | "cr";
   /** The file mixes line endings; a save writes `ending` on every line. */
   mixed?: boolean;
+  /** The encoding's WHATWG name a save writes (`UTF-8` when absent); see `encodings.ts`. */
+  encoding?: string;
 }
 export interface Recovery {
   key: string;
@@ -74,6 +76,7 @@ async function performSave(id: string, saveAs: boolean) {
       revision: saveAs ? null : doc.revision,
       bom: doc.bom,
       ending: doc.ending,
+      encoding: doc.encoding ?? "UTF-8",
       name: doc.name,
       excludedPaths: allDocuments()
         .filter((d) => d.id !== id && d.path)

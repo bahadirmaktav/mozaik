@@ -2231,6 +2231,19 @@ Merged into `main` for v0.20.0.
   format check, the build, the Markdown preview and terminal find Playwright scenarios (one
   new, one extended). Not done: the highlights in the Tauri app (WebView2, WebKitGTK).
 
+## Text encodings and File Manager columns (2026-12-05)
+
+- **Encodings:** a text file that is not UTF-8 opens in the legacy encoding its bytes suggest
+  (`chardetng`, `encoding_rs`) or UTF-16 by its BOM, and saves in it; the status bars' encoding
+  reopens or saves it in another (`docs/decisions/043-text-encodings.md`).
+- **Columns:** the File Manager's Details columns resize at their header's right edge, as in
+  Windows Explorer (a double click restores the default); rows wider than the panel scroll
+  sideways with the header. Widths stay while the panel lives.
+- **Checks run (2026-12-05, Windows):** Rust tests (195 passed, 1 ignored, a new one for
+  Windows-1254 and UTF-16 round trips), Clippy with `-D warnings`, `cargo fmt --check`; `tsc`,
+  vitest, the File Manager Playwright suite (22 passed, the column drag added). Not done: a
+  legacy file opened and saved, and the column drag, in the Tauri app (WebView2, WebKitGTK).
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

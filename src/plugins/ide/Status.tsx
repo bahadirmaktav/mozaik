@@ -40,6 +40,8 @@ import { within } from "../../lib/paths";
 import { useProject } from "./projects";
 import { cancelAnalysis, useAnalysis } from "./analysis";
 import { useFeatures } from "./features";
+import { pickEncoding } from "../shared/encoding";
+import { encodingLabel } from "../../documents/encodings";
 import {
   buildCargo,
   cancelCargo,
@@ -134,8 +136,19 @@ export default function Status({ instanceId }: ViewProps) {
             endingTitle(doc) ?? "Line ending and encoding of the code file"
           }
         >
-          {endingLabel(doc)} · UTF-8{doc.bom ? " BOM" : ""}
+          {endingLabel(doc)}
         </span>
+      )}
+      {doc && (
+        <button
+          type="button"
+          className="ide-status-encoding"
+          title="Select Encoding"
+          aria-label={`Encoding: ${encodingLabel(doc)}. Select Encoding`}
+          onClick={() => void pickEncoding(doc.id, (e) => host().report(e))}
+        >
+          {encodingLabel(doc)}
+        </button>
       )}
       <button
         type="button"

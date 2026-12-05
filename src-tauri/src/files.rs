@@ -1,3 +1,4 @@
+use encoding_rs::{Encoding, UTF_8, UTF_16BE, UTF_16LE};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -35,6 +36,14 @@ pub struct FileData {
     pub ending: String,
     /// The file mixes line endings; saving it writes `ending` on every line.
     pub mixed: bool,
+    /// The encoding's WHATWG name (`UTF-8`, `UTF-16LE`, `windows-1254`, ...): the one a save
+    /// writes. A file that is not UTF-8 is read in the legacy encoding its bytes suggest, as
+    /// VS Code's guess does, and only when that encoding gives back the very same bytes.
+    pub encoding: String,
+}
+/// Serde's default for requests that do not name an encoding.
+pub fn utf8() -> String {
+    UTF_8.name().into()
 }
 #[derive(Deserialize)]
 pub struct SaveRequest {
@@ -43,6 +52,8 @@ pub struct SaveRequest {
     pub revision: Option<String>,
     pub bom: bool,
     pub ending: String,
+    #[serde(default = "utf8")]
+    pub encoding: String,
     pub name: String,
     #[serde(default, rename = "excludedPaths")]
     pub excluded_paths: Vec<String>,
@@ -65,10 +76,65 @@ pub fn bytes(path: &Path) -> Result<Vec<u8>, String> {
     }
     Ok(bytes)
 }
+/// An encoding by its name or label; only those a text file can be saved in.
+pub fn encoding(label: &str) -> Result<&'static Encoding, String> {
+    Encoding::for_label(label.trim().as_bytes())
+        .filter(|e| e.output_encoding() == *e || *e == UTF_16LE || *e == UTF_16BE)
+        .ok_or_else(|| format!("Unsupported encoding: {label}"))
+}
+/// The legacy encoding bytes that are not UTF-8 most likely use (Firefox's detector).
+fn guess(bytes: &[u8]) -> &'static Encoding {
+    let mut detector = chardetng::EncodingDetector::new(chardetng::Iso2022JpDetection::Deny);
+    detector.feed(bytes, true);
+    detector.guess(None, chardetng::Utf8Detection::Deny)
+}
 pub fn decode(path: &Path, bytes: &[u8]) -> Result<FileData, String> {
-    let bom = bytes.starts_with(&[0xef, 0xbb, 0xbf]);
-    let text = std::str::from_utf8(if bom { &bytes[3..] } else { bytes })
-        .map_err(|_| "Unsupported encoding: only UTF-8 text is accepted")?;
+    decode_as(path, bytes, None)
+}
+/// Reads `bytes` as text: a byte order mark decides first, then the `chosen` encoding, then
+/// UTF-8 when the bytes are valid UTF-8, else the guessed legacy encoding.
+pub fn decode_as(
+    path: &Path,
+    bytes: &[u8],
+    chosen: Option<&'static Encoding>,
+) -> Result<FileData, String> {
+    let (encoding, body, bom) = match bytes {
+        [0xef, 0xbb, 0xbf, rest @ ..] => (UTF_8, rest, true),
+        [0xff, 0xfe, rest @ ..] => (UTF_16LE, rest, true),
+        [0xfe, 0xff, rest @ ..] => (UTF_16BE, rest, true),
+        _ => {
+            let encoding = match chosen {
+                Some(encoding) => encoding,
+                None if std::str::from_utf8(bytes).is_ok() => UTF_8,
+                // A NUL byte outside UTF-16 is binary data, never a legacy text.
+                None if bytes.contains(&0) => {
+                    return Err(
+                        "This appears to be a binary file; it was not opened as text".into(),
+                    );
+                }
+                None => guess(bytes),
+            };
+            (encoding, bytes, false)
+        }
+    };
+    let text: std::borrow::Cow<str> = if encoding == UTF_8 {
+        std::str::from_utf8(body)
+            .map_err(|_| "The file is not valid UTF-8 text; reopen it with its encoding")?
+            .into()
+    } else {
+        let text = encoding
+            .decode_without_bom_handling_and_without_replacement(body)
+            .ok_or_else(|| format!("The file is not valid {} text", encoding.name()))?;
+        // Saving must give back these very bytes; an encoding that cannot is not used.
+        if encode_body(&text, encoding).as_deref() != Ok(body) {
+            return Err(format!(
+                "The file cannot be read faithfully as {}; reopen it with another encoding",
+                encoding.name()
+            ));
+        }
+        text
+    };
+    let text = text.as_ref();
     if text
         .chars()
         .any(|c| c == '\0' || (c.is_control() && !matches!(c, '\n' | '\r' | '\t' | '\u{c}')))
@@ -99,15 +165,51 @@ pub fn decode(path: &Path, bytes: &[u8]) -> Result<FileData, String> {
         bom,
         ending: ending.into(),
         mixed: kinds > 1,
+        encoding: encoding.name().into(),
     })
 }
 pub fn read(path: &Path) -> Result<FileData, String> {
+    read_as(path, None)
+}
+pub fn read_as(path: &Path, chosen: Option<&'static Encoding>) -> Result<FileData, String> {
     let canonical = path
         .canonicalize()
         .map_err(|e| format!("File is missing or inaccessible: {e}"))?;
-    decode(&canonical, &bytes(&canonical)?)
+    decode_as(&canonical, &bytes(&canonical)?, chosen)
 }
-pub fn encode(text: &str, bom: bool, ending: &str) -> Result<Vec<u8>, String> {
+/// The text's bytes in `encoding`, without a byte order mark; an error names a character the
+/// encoding cannot hold instead of writing a replacement.
+fn encode_body(text: &str, encoding: &'static Encoding) -> Result<Vec<u8>, String> {
+    if encoding == UTF_8 {
+        return Ok(text.as_bytes().to_vec());
+    }
+    if encoding == UTF_16LE || encoding == UTF_16BE {
+        let little = encoding == UTF_16LE;
+        return Ok(text
+            .encode_utf16()
+            .flat_map(|unit| {
+                if little {
+                    unit.to_le_bytes()
+                } else {
+                    unit.to_be_bytes()
+                }
+            })
+            .collect());
+    }
+    let (bytes, _, unmappable) = encoding.encode(text);
+    if unmappable {
+        let character = text
+            .chars()
+            .find(|c| encoding.encode(c.encode_utf8(&mut [0; 4])).2)
+            .unwrap_or('?');
+        return Err(format!(
+            "{} cannot hold the character \"{character}\"; use Save with Encoding to save the file as UTF-8",
+            encoding.name()
+        ));
+    }
+    Ok(bytes.into_owned())
+}
+pub fn encode(text: &str, bom: bool, ending: &str, encoding: &str) -> Result<Vec<u8>, String> {
     if text.len() as u64 > MAX_BYTES {
         return Err("Document exceeds the 64 MiB safety limit".into());
     }
@@ -117,11 +219,16 @@ pub fn encode(text: &str, bom: bool, ending: &str) -> Result<Vec<u8>, String> {
         "cr" => text.replace('\n', "\r"),
         _ => return Err("Unsupported line ending mode".into()),
     };
+    let encoding = self::encoding(encoding)?;
     let mut output = Vec::with_capacity(content.len() + 3);
-    if bom {
-        output.extend_from_slice(&[0xef, 0xbb, 0xbf]);
+    // A byte order mark exists only for UTF-8 and UTF-16.
+    match (bom, encoding) {
+        (true, e) if e == UTF_8 => output.extend_from_slice(&[0xef, 0xbb, 0xbf]),
+        (true, e) if e == UTF_16LE => output.extend_from_slice(&[0xff, 0xfe]),
+        (true, e) if e == UTF_16BE => output.extend_from_slice(&[0xfe, 0xff]),
+        _ => (),
     }
-    output.extend_from_slice(content.as_bytes());
+    output.extend(encode_body(&content, encoding)?);
     Ok(output)
 }
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -173,12 +280,22 @@ pub fn save(
         (None, false) => (),
         _ => return Err(CHANGED_ON_DISK.into()),
     }
-    let output = encode(&request.text, request.bom, &request.ending)?;
-    decode(path, &output)?;
+    let output = encode(
+        &request.text,
+        request.bom,
+        &request.ending,
+        &request.encoding,
+    )?;
+    let encoding = encoding(&request.encoding)?;
+    decode_as(path, &output, Some(encoding))?;
     atomic_write(path, &output)?;
     // Return the exact revision we wrote, even if another process changes the file
     // immediately afterwards. A reread here could bless unseen external content.
-    decode(&path.canonicalize().map_err(|e| e.to_string())?, &output)
+    decode_as(
+        &path.canonicalize().map_err(|e| e.to_string())?,
+        &output,
+        Some(encoding),
+    )
 }
 /// The canonical form of a path picked in a save dialog, which may not exist yet.
 pub fn chosen(selected: &Path) -> Result<PathBuf, String> {
@@ -200,9 +317,11 @@ async fn blocking<T: Send + 'static>(
         .await
         .map_err(|e| e.to_string())?
 }
+/// Reads a text file; `encoding` reopens it in an encoding the user chose.
 #[tauri::command]
-pub async fn read_file(path: String) -> Result<FileData, String> {
-    blocking(move || read(Path::new(&path))).await
+pub async fn read_file(path: String, encoding: Option<String>) -> Result<FileData, String> {
+    let chosen = encoding.as_deref().map(self::encoding).transpose()?;
+    blocking(move || read_as(Path::new(&path), chosen)).await
 }
 #[tauri::command]
 pub async fn open_file(path: Option<String>) -> Result<Option<FileData>, String> {
@@ -289,7 +408,10 @@ mod tests {
         ] {
             let doc = decode(Path::new("test.txt"), raw).unwrap();
             assert!(!doc.mixed && !doc.text.contains('\r'));
-            assert_eq!(encode(&doc.text, doc.bom, &doc.ending).unwrap(), raw);
+            assert_eq!(
+                encode(&doc.text, doc.bom, &doc.ending, &doc.encoding).unwrap(),
+                raw
+            );
         }
     }
     #[test]
@@ -305,15 +427,50 @@ mod tests {
             assert_eq!(doc.ending, ending);
             assert_eq!(doc.text, text);
             // A save writes one ending on every line, and the result reads back unmixed.
-            let saved = decode(Path::new("x"), &encode(&doc.text, false, ending).unwrap());
+            let saved = decode(
+                Path::new("x"),
+                &encode(&doc.text, false, ending, "UTF-8").unwrap(),
+            );
             assert!(!saved.unwrap().mixed);
         }
     }
     #[test]
-    fn rejects_binary_and_invalid_utf8() {
-        for raw in [b"a\0b".as_slice(), &[0xff, 0xfe]] {
+    fn rejects_binary() {
+        for raw in [b"a\0b".as_slice(), b"\x01\x02\xff\x03"] {
             assert!(decode(Path::new("x"), raw).is_err());
         }
+        // Bytes that are not UTF-8 never reopen as UTF-8.
+        assert!(decode_as(Path::new("x"), &[0xc4], Some(UTF_8)).is_err());
+    }
+    #[test]
+    fn legacy_and_utf16_files_open_and_save_back_unchanged() {
+        // A C++ header with Turkish comments in Windows-1254, as older Windows editors wrote.
+        let (turkish, _, _) = encoding_rs::WINDOWS_1254
+            .encode("// Değişken ağırlığı: şimdilik İstanbul için çözüm\r\nint x;\r\n");
+        let doc = decode(Path::new("a.h"), &turkish).unwrap();
+        assert_eq!(doc.encoding, "windows-1254");
+        assert!(doc.text.contains("Değişken ağırlığı"));
+        let saved = encode(&doc.text, doc.bom, &doc.ending, &doc.encoding).unwrap();
+        assert_eq!(saved, turkish.as_ref());
+        // A character the encoding cannot hold stops the save instead of being replaced.
+        assert!(encode("€ 🌱", false, "lf", "windows-1254").is_err());
+        let utf16 = [0xff, 0xfe, b'h', 0, 0x5f, 0x01, b'\r', 0, b'\n', 0];
+        let doc = decode(Path::new("w.txt"), &utf16).unwrap();
+        assert_eq!(
+            (doc.text.as_str(), doc.encoding.as_str()),
+            ("hş\n", "UTF-16LE")
+        );
+        assert_eq!(
+            encode(&doc.text, doc.bom, &doc.ending, &doc.encoding).unwrap(),
+            utf16
+        );
+        // The user's choice reopens bytes in another encoding.
+        let latin = decode_as(
+            Path::new("x"),
+            b"caf\xe9",
+            Some(encoding("windows-1252").unwrap()),
+        );
+        assert_eq!(latin.unwrap().text, "café");
     }
     #[test]
     fn stale_save_never_overwrites_external_edits() {
@@ -327,6 +484,7 @@ mod tests {
             revision: Some(doc.revision.clone()),
             bom: false,
             ending: "lf".into(),
+            encoding: utf8(),
             name: "note.txt".into(),
             excluded_paths: vec![],
         };
@@ -344,6 +502,7 @@ mod tests {
             revision: None,
             bom: true,
             ending: "crlf".into(),
+            encoding: utf8(),
             name: "note.txt".into(),
             excluded_paths: vec![],
         };

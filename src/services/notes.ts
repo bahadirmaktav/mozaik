@@ -31,6 +31,7 @@ export const notesBackend = {
       revision: file.revision,
       bom: file.bom,
       ending: file.ending,
+      encoding: file.encoding,
     }),
   /** Resolves with the new note's path. */
   create: (group: string, title: string) =>

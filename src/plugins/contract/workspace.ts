@@ -39,6 +39,7 @@ interface Handlers {
   files: ModuleFiles[];
   pick: Picker | null;
   browse: FolderBrowse | null;
+  report: ((error: unknown) => void) | null;
 }
 /** A folder typed or browsed to in the palette, from the new terminals' start folder. */
 export type FolderBrowse = (title: string) => Promise<string | null>;
@@ -48,6 +49,7 @@ const handlers: Handlers = {
   files: [],
   pick: null,
   browse: null,
+  report: null,
 };
 
 export function setTextOpener(opener: TextOpener | null) {
@@ -66,6 +68,13 @@ export function setPicker(picker: Picker | null) {
 }
 export function setFolderBrowser(browse: FolderBrowse | null) {
   handlers.browse = browse;
+}
+export function setReporter(report: ((error: unknown) => void) | null) {
+  handlers.report = report;
+}
+/** Shows a failure as the workspace's notice. */
+export function report(error: unknown) {
+  handlers.report?.(error);
 }
 
 export const textFiles = {

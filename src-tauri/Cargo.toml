@@ -38,6 +38,8 @@ regex = "1"
 # SonarQube requests only (`sonar.rs`): the OS's TLS and certificate store (SChannel on
 # Windows, OpenSSL on Linux), so a company CA the system trusts works; the system proxy too.
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "system-proxy", "json", "blocking"] }
+chardetng = "1.0.0"
+encoding_rs = "0.8.44"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

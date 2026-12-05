@@ -496,11 +496,13 @@ User data correctness has priority over convenience.
   file; a Notes note saves automatically to its own Markdown file in the notes folder.
 - Keep the exact text that completed a save so typing during a native dialog/save remains dirty.
 - Never silently overwrite a stale, externally changed, deleted, or already-open destination.
-- Preserve UTF-8 with or without BOM and LF, CRLF or CR-only endings. A file that mixes line
+- Preserve UTF-8 with or without BOM, UTF-16 and legacy encodings (read and saved in the
+  file's own encoding, `docs/decisions/043-text-encodings.md`) and LF, CRLF or CR-only endings. A file that mixes line
   endings opens with the one most of its lines use (as VS Code does), its status bar says
   `Mixed → <ending>`, and only the user's save writes that ending on every line; search
-  replace and multi-file edits never rewrite a closed file that mixes them. Reject binary data
-  and invalid UTF-8 with a clear error instead of rewriting them.
+  replace and multi-file edits never rewrite a closed file that mixes them. Reject binary data,
+  and text an encoding cannot give back byte for byte, with a clear error instead of rewriting
+  them.
 - Save through a same-directory temporary file, sync it, preserve supported permission bits,
   and atomically replace the destination. Keep revision checks and cooperating-writer locks.
 - Clean documents may reload after an external change. Dirty documents retain local edits and

@@ -219,6 +219,7 @@ pub fn write(
     revision: String,
     bom: bool,
     ending: String,
+    encoding: Option<String>,
 ) -> Result<FileData, String> {
     if text.chars().count() > MAX_CONTENT {
         return Err(format!("A note can have at most {MAX_CONTENT} characters"));
@@ -230,6 +231,8 @@ pub fn write(
         revision: Some(revision.clone()),
         bom,
         ending,
+        // A note keeps the encoding it was read in.
+        encoding: encoding.unwrap_or_else(files::utf8),
         name: String::new(),
         excluded_paths: Vec::new(),
     };
@@ -357,9 +360,10 @@ pub async fn notes_write(
     revision: String,
     bom: bool,
     ending: String,
+    encoding: Option<String>,
 ) -> Result<FileData, String> {
     in_folder(app, move |root| {
-        write(root, &path, text, revision, bom, ending)
+        write(root, &path, text, revision, bom, ending, encoding)
     })
     .await
 }
@@ -523,6 +527,7 @@ mod tests {
             file.revision.clone(),
             false,
             "lf".into(),
+            None,
         )
         .unwrap();
         assert_eq!(
@@ -537,7 +542,8 @@ mod tests {
                 "lost".into(),
                 file.revision,
                 false,
-                "lf".into()
+                "lf".into(),
+                None
             )
             .is_err()
         );

@@ -93,8 +93,9 @@ Added in the eighth V0.7 review at the user's request. A floating panel is an or
 
 ## Files and recovery
 
-- UTF-8 (with/without BOM), LF, CRLF and CR-only endings round-trip. Binary and invalid UTF-8
-  are rejected explicitly. A file that mixes endings (rejected until the V0.8 follow-up) opens
+- UTF-8 (with/without BOM), LF, CRLF and CR-only endings round-trip. Binary data is rejected
+  explicitly; text in UTF-16 or a legacy encoding opens and saves in it
+  (`043-text-encodings.md`). A file that mixes endings (rejected until the V0.8 follow-up) opens
   with the most used ending (a tie prefers CRLF, then LF), as VS Code does; the editors' status
   bars show `Mixed → CRLF`, for example, with a tooltip, and the user's save writes that ending
   on every line. Nothing else rewrites such a file: project search replace and a language
