@@ -851,9 +851,11 @@ test("panel drag starts with Ctrl+Shift held, continues after release and swaps 
   const ids = await page
     .locator("[data-panel]")
     .evaluateAll((nodes) => nodes.map((n) => n.getAttribute("data-panel")));
+  // Its header moves the panel: there is no grip.
   const source = await page
-    .getByRole("button", { name: "Move panel" })
+    .locator("[data-panel]")
     .first()
+    .getByRole("tablist")
     .boundingBox();
   const target = await page.locator("[data-panel]").last().boundingBox();
   // The workspace key alone no longer moves panels.
@@ -1208,11 +1210,15 @@ test("floating panels open from the launcher and the palette, move, resize, take
   await expect(page.locator(".panel:not(.floating)")).toHaveCount(1);
   // It moves by its header and resizes at its edges.
   const before = (await floating.boundingBox())!;
-  const grip = floating.getByRole("button", { name: "Move panel" });
-  const g = (await grip.boundingBox())!;
-  await page.mouse.move(g.x + 5, g.y + 5);
+  // The free part of its header (an empty Text Editor has no tab).
+  const header = async () => {
+    const tabs = (await floating.getByRole("tablist").boundingBox())!;
+    return { x: tabs.x + 20, y: tabs.y + tabs.height / 2 };
+  };
+  const g = await header();
+  await page.mouse.move(g.x, g.y);
   await page.mouse.down();
-  await page.mouse.move(g.x - 95, g.y + 45, { steps: 4 });
+  await page.mouse.move(g.x - 100, g.y + 40, { steps: 4 });
   await page.mouse.up();
   const moved = (await floating.boundingBox())!;
   expect(Math.round(moved.x - before.x)).toBe(-100);
@@ -1229,9 +1235,9 @@ test("floating panels open from the launcher and the palette, move, resize, take
   expect(Math.round(resized.x)).toBe(Math.round(moved.x));
   // Moved partly past the window's bottom right, it is cut at the edges: the wheel scrolls
   // neither the page nor the workspace.
-  const r = (await grip.boundingBox())!;
+  const r = await header();
   const viewport = page.viewportSize()!;
-  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+  await page.mouse.move(r.x, r.y);
   await page.mouse.down();
   await page.mouse.move(viewport.width - 60, viewport.height - 40, {
     steps: 4,

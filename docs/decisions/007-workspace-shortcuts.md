@@ -33,9 +33,11 @@ It replaces the V0.1 "hold Alt" workspace control mode as the default.
   layout map, else US). `oem_comma` is the key that types a comma wherever the layout has it
   (Turkish Q: right of Ü), which the existing `Ctrl+Shift+,` already names. A launcher binding
   the user changed before stays.
-- **Whole-panel drag** starts from the panel grip (a docked tool: anywhere) while
-  **Ctrl+Shift** is held, and continues under pointer capture after release. It was the held
-  workspace key before the seventh review.
+- **Whole-panel drag** starts from anywhere on the panel's header, its tabs included (a docked
+  tool: anywhere), while **Ctrl+Shift** is held, and continues under pointer capture after
+  release; the header shows a grab cursor meanwhile. It was the held workspace key before the
+  seventh review. The six-dot grip that started it was removed: it took header room for a
+  handle the held keys already make unnecessary; the header's buttons keep their clicks.
 - With Shift, punctuation and digit keys are named unshifted (`Ctrl+Shift+,`, not `<` on US or
   `;` on Turkish Q): the key's character comes from the WebView's layout map where it has one
   (WebView2), else from the US layout by position. Keys that type letters (Turkish ö, ç) keep

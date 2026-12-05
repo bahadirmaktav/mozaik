@@ -337,15 +337,15 @@ button:where(:not(.excalidraw *)):focus-visible {
 .panel-actions {
   display: flex;
 }
-.panel-header .panel-grip,
 .panel-actions button {
   border: 0;
   padding: calc(4px * var(--ide-zoom)) calc(7px * var(--ide-zoom));
   opacity: 0.5;
   background: transparent;
 }
-.panel-grip {
-  touch-action: none;
+/* Ctrl+Shift held: a tiled panel's header moves the whole panel. */
+.control .panel:not(.floating) > .panel-header,
+.control .panel:not(.floating) > .panel-header .tabs * {
   cursor: grab;
 }
 .control .panel-header button,

@@ -545,9 +545,9 @@ test("a moved floating drawing still draws under the pointer", async ({
   await expect.poll(() => sceneOf(page, "Untitled")).toHaveLength(1);
   const size = (await canvas(page).boundingBox())!;
   // A moved panel may keep its size, so Excalidraw would not measure its canvas again.
-  const grip = floating.getByRole("button", { name: "Move panel" });
-  const g = (await grip.boundingBox())!;
-  const [cx, cy] = [g.x + g.width / 2, g.y + g.height / 2];
+  // Moved by the free part of its header, right of the tab.
+  const g = (await floating.locator(".tabs .tab").last().boundingBox())!;
+  const [cx, cy] = [g.x + g.width + 12, g.y + g.height / 2];
   await page.mouse.move(cx, cy);
   await page.mouse.down();
   await page.mouse.move(cx - 60, cy + 30, { steps: 4 });

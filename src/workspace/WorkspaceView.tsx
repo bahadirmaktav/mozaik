@@ -388,6 +388,18 @@ export function WorkspaceView({
           {!docked && (
             <header
               className="panel-header"
+              // While Ctrl+Shift is held the whole header, tabs included, moves a tiled
+              // panel; its buttons and a tab's name field stay theirs.
+              onPointerDownCapture={(e) => {
+                if (
+                  floating ||
+                  !control ||
+                  (e.target as Element).closest(".panel-actions, input")
+                )
+                  return;
+                e.stopPropagation();
+                begin(e, node);
+              }}
               // A floating panel moves by its header, like a window.
               onPointerDown={(e) => {
                 if (
@@ -408,20 +420,6 @@ export function WorkspaceView({
                   addTab!(node.id);
               }}
             >
-              <button
-                className="panel-grip"
-                aria-label="Move panel"
-                title={
-                  floating
-                    ? "Drag to move this floating panel"
-                    : "Hold Ctrl+Shift to move this panel"
-                }
-                onPointerDown={(e) =>
-                  floating ? beginFrame(e, floating) : begin(e, node)
-                }
-              >
-                ⠿
-              </button>
               <div className="tabs" role="tablist" aria-label="Panel tabs">
                 {node.tabs.map((t, index) =>
                   hidden(t.id) ? null : (

@@ -13,7 +13,7 @@ mark a platform passed based on browser unit tests or a successful build alone.
    in the focused editor after release. Switch to another app while it is down; return and
    confirm normal typing. Test AltGraph on a layout that uses it. Repeat with Left Ctrl and
    Left Alt; no OS-global hook should be needed.
-4. Drag panel grips while holding the workspace key; release it before mouse release. Confirm center swap,
+4. Drag panel headers (tabs included) while holding Ctrl+Shift; release it before mouse release. Confirm center swap,
    four edge placements, tab center merge, tab edge detach (including own panel), reorder,
    invalid outside drop, and tree collapse when the last tab moves/closes.
 5. Open UTF-8 LF and BOM+CRLF fixtures using the native picker and OS file drop. Drop at
@@ -202,8 +202,8 @@ has a Right Ctrl key.
     Ctrl+C still interrupts. Left Ctrl+K reaches the module (Excalidraw link dialog; nothing in
     the launcher). Left Ctrl+Z/Y, Left Ctrl+arrows and Excalidraw tool keys work as before.
 47. Held state: hold Right Ctrl and Alt+Tab away, release, come back; arrows move the caret and
-    the panel grip needs the key again. Drag a panel by its grip with Right Ctrl, releasing the
-    key mid-drag. Repeat after locking the screen.
+    a panel header needs Ctrl+Shift again. Drag a panel by its header with Ctrl+Shift, releasing
+    the keys mid-drag. Repeat after locking the screen.
 48. Settings: choose Left Ctrl and Left Alt in turn (warnings shown, Right Alt unavailable),
     restart: the choice is kept and the old key no longer acts. With Left Ctrl selected and a
     Turkish layout, type `@ € { [ ] } \ |` with AltGr in the Text Editor, Notes and Excalidraw

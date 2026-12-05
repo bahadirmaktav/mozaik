@@ -45,7 +45,7 @@ are rejected before unbounded allocation: this is a safety ceiling, not a perfor
   the current window immediately and are persisted for future windows. AltGraph is excluded.
   V0.6 replaces this with a physical workspace key, Right Ctrl by default
   ([decision 007](007-workspace-shortcuts.md)).
-- Panel grip drag requires the modifier at start; captured pointer drag continues after
+- Whole-panel drag (from the header, see [decision 007](007-workspace-shortcuts.md)) requires the modifier at start; captured pointer drag continues after
   modifier release. Tabs can always be dragged. Five CSS pixels distinguish drag from click.
 - Outer 20% of a panel are edge targets (left/right priority at corners); middle is center.
   Dropping onto a tab header means insertion/reordering, not a top edge split.
@@ -68,7 +68,7 @@ Added in the eighth V0.7 review at the user's request. A floating panel is an or
   the area wide and 60 % high (never below the tool's minimum), each next one 24 px further
   down and right. **Float Panel** takes the focused tiled panel out of the tree at its size;
   **Dock Panel** or its header's dock button splits the largest tiled panel with it.
-- It moves by dragging its grip or empty header space (no Ctrl+Shift) and resizes at its
+- It moves by dragging its empty header space (no Ctrl+Shift) and resizes at its
   edges and corners, never below the tool's minimum; the header stays reachable inside the
   workspace area. Focusing it brings it to the front (elements keep a stable DOM order, so
   terminals, editors and drawings are not re-parented by a click).
