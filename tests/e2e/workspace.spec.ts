@@ -948,9 +948,18 @@ test("only Right Ctrl+arrows belong to the workspace key; Ctrl+Shift keys add, c
   page,
 }) => {
   await page.goto("/");
-  // The status line has one command control; workspace keys stay in the palette.
+  // The status line has the mark (About Mozaik) and one command control, no window buttons;
+  // workspace keys stay in the palette.
   await expect(page.locator(".titlebar")).toBeVisible();
-  await expect(page.locator(".titlebar button")).toHaveCount(1);
+  await expect(page.locator(".titlebar button")).toHaveCount(2);
+  await expect(
+    page.locator(".titlebar").getByRole("button", { name: "About Mozaik" }),
+  ).toHaveCount(1);
+  await expect(
+    page
+      .locator(".titlebar")
+      .getByRole("button", { name: "Open command palette" }),
+  ).toHaveCount(1);
   await add(page);
   await add(page, "split");
   const editor = page.locator("[data-panel]").last().locator(".cm-content");
