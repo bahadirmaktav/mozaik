@@ -2785,7 +2785,7 @@ p.task-start-hint {
   color: var(--muted);
   font-size: 11px;
   /* The mark and the clock sit a little in from the window's edges. */
-  padding: 2px 16px;
+  padding: 2px 16px 2px 12px;
 }
 .status-left {
   display: flex;
