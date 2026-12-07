@@ -13,6 +13,7 @@ mod git;
 mod layouts;
 mod lsp;
 pub mod mcp;
+mod mcp_clients;
 mod notes;
 mod operations;
 mod panels;
@@ -330,6 +331,9 @@ pub fn run() {
             task_jira::task_jira_refresh,
             task_jira::task_jira_search,
             task_jira::task_jira_add,
+            mcp_clients::task_mcp_clients,
+            mcp_clients::task_mcp_install,
+            mcp_clients::task_mcp_remove,
             notes::notes_snapshot,
             notes::notes_read,
             notes::notes_write,

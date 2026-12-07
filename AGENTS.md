@@ -124,7 +124,9 @@ These invariants must remain true:
   writes (worktree add/remove, clone, add, commit, push) happen only in those Mozaik-owned task
   folders, with fixed argument vectors. `mozaik --mcp` exposes only the Tasks tools of decision
   046 and sends authenticated requests to a running Mozaik process; it opens no port and starts
-  work only on an explicit MCP tool call. Do not add background command runners, shell integration,
+  work only on an explicit MCP tool call. Settings → Tasks → MCP may run `codex`/`claude`
+  `--version` and their fixed `mcp get/add/remove mozaik` commands, or edit OpenCode's global
+  config, only to register that server on the user's press (`mcp_clients.rs`). Do not add background command runners, shell integration,
   terminal path/Git indicators, session persistence, SSH management, custom drawing tools,
   PlantUML or other external renderers, MSVC debugging, attach-to-process, remote or container
   debugging, several debug sessions, debugger downloads, test frameworks other than CTest's tests,

@@ -6627,6 +6627,53 @@ button.debug-row:hover,
   color: var(--success);
   cursor: pointer;
 }
+.task-mcp-settings {
+  display: grid;
+  gap: 10px;
+}
+.task-mcp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.task-mcp-clients {
+  display: grid;
+  gap: 6px;
+}
+.task-mcp-client {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.task-mcp-client strong {
+  margin-right: 8px;
+}
+.task-mcp-client p,
+.task-mcp-note {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+.task-mcp-state {
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: calc(11px * var(--ide-zoom));
+}
+.task-mcp-state.configured {
+  border-color: var(--success);
+  color: var(--success);
+}
+.task-mcp-state.stale,
+.task-mcp-state.conflict,
+.task-mcp-state.error {
+  border-color: var(--warning);
+  color: var(--warning);
+}
 /* The latest clang-tidy run in the IDE status bar. */
 .ide-status-analysis {
   display: inline-flex;

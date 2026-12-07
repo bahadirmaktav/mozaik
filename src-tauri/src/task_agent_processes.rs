@@ -500,7 +500,7 @@ const CODEX_TASK_CONFIG: [&str; 8] = [
 /// The program started for an agent CLI. On Windows Rust finds only `<name>.exe` on PATH,
 /// while npm installs a `<name>.cmd` shim: the executable that shim runs is started instead
 /// (through cmd.exe, Stop would end cmd.exe and leave the agent running).
-fn agent_program(name: &str) -> std::path::PathBuf {
+pub(crate) fn agent_program(name: &str) -> std::path::PathBuf {
     if cfg!(windows)
         && let Some(path) = std::env::var_os("PATH")
         && let Some(found) = windows_program(std::env::split_paths(&path), name)
