@@ -416,51 +416,26 @@ pub async fn task_jira_set_workflow(
     Ok(workflow_settings(&config, token(&config.origin).is_ok()))
 }
 
-/// A JIRA status the workflow setting can name, with its category (`new`, `indeterminate`,
-/// `done`) so the list shows the in-progress ones first.
-#[derive(Serialize, Debug, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct JiraStatus {
-    name: String,
-    category: String,
-}
-
-/// JIRA's statuses once by name (several workflows reuse one), in-progress ones first, then
-/// to do and done, each by name.
-fn parse_statuses(value: &Value) -> Vec<JiraStatus> {
-    let rank = |category: &str| match category {
-        "indeterminate" => 0,
-        "new" => 1,
-        "done" => 2,
-        _ => 3,
-    };
-    let mut statuses: Vec<JiraStatus> = Vec::new();
+/// JIRA's status names in JIRA's order, each once (several workflows reuse one).
+fn parse_statuses(value: &Value) -> Vec<String> {
+    let mut statuses: Vec<String> = Vec::new();
     for status in value.as_array().into_iter().flatten() {
         let name = text(status, "/name").trim().to_owned();
-        if name.is_empty()
-            || statuses
+        if !name.is_empty()
+            && !statuses
                 .iter()
-                .any(|known| known.name.eq_ignore_ascii_case(&name))
+                .any(|known| known.eq_ignore_ascii_case(&name))
         {
-            continue;
+            statuses.push(name);
         }
-        statuses.push(JiraStatus {
-            name,
-            category: text(status, "/statusCategory/key"),
-        });
     }
-    statuses.sort_by(|a, b| {
-        rank(&a.category)
-            .cmp(&rank(&b.category))
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-    });
     statuses
 }
 
 /// The statuses Settings offers for "When agent work starts": read when Settings shows the
 /// connected JIRA section, never otherwise.
 #[tauri::command]
-pub async fn task_jira_statuses(state: tauri::State<'_, Jira>) -> Result<Vec<JiraStatus>, String> {
+pub async fn task_jira_statuses(state: tauri::State<'_, Jira>) -> Result<Vec<String>, String> {
     let config = state.load()?.ok_or("Connect JIRA first")?;
     let api = Api::new(&config)?;
     Ok(parse_statuses(&api.get("/rest/api/2/status", &[]).await?))
@@ -928,15 +903,9 @@ mod tests {
     }
 
     #[test]
-    fn statuses_are_listed_once_with_in_progress_ones_first() {
-        let names = |value| {
-            parse_statuses(&value)
-                .into_iter()
-                .map(|status| status.name)
-                .collect::<Vec<_>>()
-        };
+    fn statuses_are_listed_once_in_jiras_order() {
         assert_eq!(
-            names(json!([
+            parse_statuses(&json!([
                 {"name":"Done","statusCategory":{"key":"done"}},
                 {"name":"To Do","statusCategory":{"key":"new"}},
                 {"name":"In Progress","statusCategory":{"key":"indeterminate"}},
@@ -944,7 +913,7 @@ mod tests {
                 {"name":"Code Review","statusCategory":{"key":"indeterminate"}},
                 {"name":" "}
             ])),
-            ["Code Review", "In Progress", "To Do", "Done"]
+            ["Done", "To Do", "In Progress", "Code Review"]
         );
     }
 }

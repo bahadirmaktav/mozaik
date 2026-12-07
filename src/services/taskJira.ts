@@ -9,12 +9,6 @@ export interface JiraSettings {
   worklogTime: string | null;
 }
 
-/** A JIRA status; `category` is JIRA's `new`, `indeterminate` or `done`. */
-export interface JiraStatus {
-  name: string;
-  category: string;
-}
-
 /** One of the user's open assigned issues, as the add form lists it. */
 export interface JiraSearchResult {
   key: string;
@@ -39,7 +33,7 @@ export const taskJiraBackend = {
       worklogTime,
     }),
   /** JIRA's statuses, in-progress ones first, for the workflow setting. */
-  statuses: () => native<JiraStatus[]>("task_jira_statuses"),
+  statuses: () => native<string[]>("task_jira_statuses"),
   /** The user's open assigned issues matching the text (all of them for an empty one). */
   search: (query: string) =>
     native<JiraSearchResult[]>("task_jira_search", { query }),

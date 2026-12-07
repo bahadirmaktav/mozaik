@@ -3,11 +3,7 @@ import {
   taskGitlabBackend,
   type CloneProtocol,
 } from "../../services/taskGitlab";
-import {
-  taskJiraBackend,
-  type JiraSettings,
-  type JiraStatus,
-} from "../../services/taskJira";
+import { taskJiraBackend, type JiraSettings } from "../../services/taskJira";
 import {
   gitlabConnected,
   jiraConnected,
@@ -68,7 +64,7 @@ export function TaskIntegrationSettings() {
   const jiraOn = jiraConnected(saved.jira);
   const jiraServer = jiraOn ? saved.jira?.origin : null;
   // JIRA's statuses are read when this section shows a connected JIRA (or a new connection).
-  const [statuses, setStatuses] = useState<JiraStatus[] | null>(null);
+  const [statuses, setStatuses] = useState<string[] | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   useEffect(() => {
     setStatuses(null);
@@ -87,12 +83,10 @@ export function TaskIntegrationSettings() {
   // (or before the list is read) stays offered as it was saved.
   const startStatus =
     statuses?.find(
-      (status) => status.name.toLowerCase() === jiraInProgress.toLowerCase(),
-    )?.name ?? jiraInProgress;
+      (status) => status.toLowerCase() === jiraInProgress.toLowerCase(),
+    ) ?? jiraInProgress;
   const savedStatusMissing =
-    !!jiraInProgress &&
-    !statuses?.some((status) => status.name === startStatus);
-  const statusGroups = groupStatuses(statuses ?? []);
+    !!jiraInProgress && !statuses?.includes(startStatus);
   async function run<T>(
     action: () => Promise<T>,
     success: string,
@@ -242,14 +236,10 @@ export function TaskIntegrationSettings() {
               {savedStatusMissing && (
                 <option value={jiraInProgress}>Move to {jiraInProgress}</option>
               )}
-              {statusGroups.map(([group, list]) => (
-                <optgroup key={group} label={group}>
-                  {list.map((status) => (
-                    <option key={status.name} value={status.name}>
-                      Move to {status.name}
-                    </option>
-                  ))}
-                </optgroup>
+              {statuses?.map((status) => (
+                <option key={status} value={status}>
+                  Move to {status}
+                </option>
               ))}
             </Select>
             <p className="task-jira-hint">
@@ -374,28 +364,6 @@ function TokenField({
       onChange={(event) => onChange(event.target.value)}
     />
   );
-}
-
-const STATUS_GROUPS: [category: string, label: string][] = [
-  ["indeterminate", "In progress"],
-  ["new", "To do"],
-  ["done", "Done"],
-];
-
-/** The statuses under their JIRA category, in Rust's order; unknown categories last. */
-function groupStatuses(statuses: JiraStatus[]): [string, JiraStatus[]][] {
-  const known = new Set(STATUS_GROUPS.map(([category]) => category));
-  const groups: [string, JiraStatus[]][] = STATUS_GROUPS.map(
-    ([category, label]) => [
-      label,
-      statuses.filter((status) => status.category === category),
-    ],
-  );
-  groups.push([
-    "Other",
-    statuses.filter((status) => !known.has(status.category)),
-  ]);
-  return groups.filter(([, list]) => list.length > 0);
 }
 
 function cleanError(error: unknown) {
