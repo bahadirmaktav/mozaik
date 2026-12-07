@@ -2364,7 +2364,7 @@ Merged into `main` for v0.20.0.
 - Settings → Tasks can optionally transition JIRA when agent work starts and add the same
   session's final summary as a comment or fixed-duration worklog on Done ([046](decisions/046-tasks-workflow-and-mcp.md)).
 - `mozaik --mcp` exposes four narrow Tasks tools to list tasks, add a JIRA issue and start local
-  or remote agent work through a running Mozaik process. Settings → Tasks → MCP adds, repairs
+  or remote agent work through a running Mozaik process. Settings → General → MCP adds, repairs
   or removes that server in Codex, Claude and OpenCode's user configuration on the user's press.
   Rust tests, Clippy, `npm test` and the build passed on Windows; the buttons themselves have
   not been run against the real clients yet.

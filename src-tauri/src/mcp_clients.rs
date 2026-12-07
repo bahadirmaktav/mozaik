@@ -1,4 +1,4 @@
-//! Explicit, user-triggered installation of Mozaik's Tasks MCP in supported agent clients.
+//! Explicit, user-triggered installation of Mozaik's MCP server in supported agent clients.
 //! The renderer chooses only a known client and action. Rust resolves both executables and
 //! supplies the fixed `mozaik --mcp` command; no renderer-provided process or argument runs.
 use crate::{background::NoWindow, files::atomic_write, task_agent_processes::agent_program};
@@ -480,7 +480,7 @@ fn remove(client: Client) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn task_mcp_clients() -> Result<Vec<ClientStatus>, String> {
+pub async fn mcp_clients() -> Result<Vec<ClientStatus>, String> {
     tauri::async_runtime::spawn_blocking(|| {
         [Client::Codex, Client::Claude, Client::Opencode]
             .into_iter()
@@ -492,7 +492,7 @@ pub async fn task_mcp_clients() -> Result<Vec<ClientStatus>, String> {
 }
 
 #[tauri::command]
-pub async fn task_mcp_install(client: Client) -> Result<Vec<ClientStatus>, String> {
+pub async fn mcp_install(client: Client) -> Result<Vec<ClientStatus>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         install(client)?;
         Ok([Client::Codex, Client::Claude, Client::Opencode]
@@ -505,7 +505,7 @@ pub async fn task_mcp_install(client: Client) -> Result<Vec<ClientStatus>, Strin
 }
 
 #[tauri::command]
-pub async fn task_mcp_remove(client: Client) -> Result<Vec<ClientStatus>, String> {
+pub async fn mcp_remove(client: Client) -> Result<Vec<ClientStatus>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         remove(client)?;
         Ok([Client::Codex, Client::Claude, Client::Opencode]

@@ -6627,20 +6627,20 @@ button.debug-row:hover,
   color: var(--success);
   cursor: pointer;
 }
-.task-mcp-settings {
+.mcp-settings {
   display: grid;
   gap: 10px;
 }
-.task-mcp-actions {
+.mcp-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
-.task-mcp-clients {
+.mcp-clients {
   display: grid;
   gap: 6px;
 }
-.task-mcp-client {
+.mcp-client {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -6649,28 +6649,28 @@ button.debug-row:hover,
   border: 1px solid var(--border);
   border-radius: 6px;
 }
-.task-mcp-client strong {
+.mcp-client strong {
   margin-right: 8px;
 }
-.task-mcp-client p,
-.task-mcp-note {
+.mcp-client p,
+.mcp-note {
   margin: 4px 0 0;
   color: var(--muted);
 }
-.task-mcp-state {
+.mcp-state {
   padding: 1px 7px;
   border: 1px solid var(--border);
   border-radius: 9px;
   color: var(--muted);
   font-size: calc(11px * var(--ide-zoom));
 }
-.task-mcp-state.configured {
+.mcp-state.configured {
   border-color: var(--success);
   color: var(--success);
 }
-.task-mcp-state.stale,
-.task-mcp-state.conflict,
-.task-mcp-state.error {
+.mcp-state.stale,
+.mcp-state.conflict,
+.mcp-state.error {
   border-color: var(--warning);
   color: var(--warning);
 }

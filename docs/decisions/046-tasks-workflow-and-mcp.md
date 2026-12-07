@@ -24,14 +24,16 @@ external coding agent add a JIRA issue to Mozaik and start its work.
   socket, gives the renderer no permission, and refuses action when Mozaik is not running.
   The stdio endpoint supports both the modern `2026-07-28` `server/discover` flow and the
   legacy `2025-11-25` `initialize` flow.
-- Settings → Tasks → MCP lists Codex, Claude and OpenCode and adds, repairs or removes a
+- Settings → General → MCP lists Codex, Claude and OpenCode and adds, repairs or removes a
   user-level `mozaik` server that runs this Mozaik executable with `--mcp`, only when the user
   presses a button (`mcp_clients.rs`). The renderer names only a known client and action.
   Codex and Claude are changed through their own `mcp get/add/remove` commands (Claude with
   `--scope user`); OpenCode's global `opencode.json` gets `mcp.mozaik` with an atomic write,
   and a config that is not plain JSON (comments, trailing commas) is left unchanged. A
   `mozaik` entry that does not run `mozaik --mcp` is a name conflict and is never changed; one
-  pointing to another Mozaik path is offered as Repair.
+  pointing to another Mozaik path is offered as Repair. The setting is in General, not Tasks:
+  the registered server belongs to the application, and tools other modules add later extend
+  the same `mozaik` server, so the registration is never repeated per module.
 
 ## Network and data safety
 

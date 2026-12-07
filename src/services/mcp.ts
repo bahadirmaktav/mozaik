@@ -16,10 +16,10 @@ export interface McpClientStatus {
   detail: string;
 }
 
-export const taskMcpBackend = {
-  clients: () => native<McpClientStatus[]>("task_mcp_clients"),
+export const mcpBackend = {
+  clients: () => native<McpClientStatus[]>("mcp_clients"),
   install: (client: McpClient) =>
-    native<McpClientStatus[]>("task_mcp_install", { client }),
+    native<McpClientStatus[]>("mcp_install", { client }),
   remove: (client: McpClient) =>
-    native<McpClientStatus[]>("task_mcp_remove", { client }),
+    native<McpClientStatus[]>("mcp_remove", { client }),
 };

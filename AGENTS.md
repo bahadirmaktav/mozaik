@@ -124,7 +124,7 @@ These invariants must remain true:
   writes (worktree add/remove, clone, add, commit, push) happen only in those Mozaik-owned task
   folders, with fixed argument vectors. `mozaik --mcp` exposes only the Tasks tools of decision
   046 and sends authenticated requests to a running Mozaik process; it opens no port and starts
-  work only on an explicit MCP tool call. Settings → Tasks → MCP may run `codex`/`claude`
+  work only on an explicit MCP tool call. Settings → General → MCP may run `codex`/`claude`
   `--version` and their fixed `mcp get/add/remove mozaik` commands, or edit OpenCode's global
   config, only to register that server on the user's press (`mcp_clients.rs`). Do not add background command runners, shell integration,
   terminal path/Git indicators, session persistence, SSH management, custom drawing tools,
@@ -294,7 +294,9 @@ These invariants must remain true:
   `src/workspace/Settings.tsx`: Workspace Settings, a search over tabs (General, then one per
   module: Text Editor, IDE, Terminal, File Manager, Tasks, Notes and Calculator) with folding sections;
   each module's shortcuts are in its tab. Changes are a draft until Save; Reset to Default
-  resets the shown settings. Programs chosen in a native dialog apply at once.
+  resets the shown settings. Programs chosen in a native dialog apply at once. General → MCP
+  (`McpSettings.tsx`, `services/mcp.ts`) registers the app-wide `mozaik --mcp` server in coding
+  agents; a module's future MCP tools extend that one server.
 - `src/plugins/ide/`: IDE panels. `codeViews.ts` (a file's other views in editor groups),
   `fileTabs.ts` and `FileTab.tsx` (images and other files that are not text), `agents.ts` and
   `AgentPanel.tsx` (a project's Claude Code, Codex and OpenCode sessions beside the code; minimized, the

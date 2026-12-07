@@ -31,7 +31,7 @@ import {
   TodoTags,
 } from "../plugins/ide/IdeSettings";
 import { TaskIntegrationSettings } from "../plugins/tasks/IntegrationSettings";
-import { TaskMcpSettings } from "../plugins/tasks/McpSettings";
+import { McpSettings } from "./McpSettings";
 import {
   loadSettings,
   saveCMakeSettings,
@@ -1035,6 +1035,17 @@ export function Settings({
         preferences: { ...d.preferences, paletteSize: PALETTE_SIZE.default },
       }),
     },
+    {
+      tab: "general",
+      section: "MCP",
+      label: "Agent clients",
+      description:
+        "Add Mozaik's MCP server to the user configuration of installed coding agents, so they can use Mozaik's tools. Changes apply immediately and only after you press a button.",
+      keywords:
+        "mcp model context protocol codex claude opencode install remove repair agent tools tasks",
+      control: <McpSettings />,
+      wide: true,
+    },
     fontItem(
       "text",
       "textEditor",
@@ -1762,17 +1773,6 @@ export function Settings({
         "Connections apply immediately. Tokens are stored separately in Mozaik's config folder (credentials.json).",
       keywords: "gitlab jira server data center token board remote repository",
       control: <TaskIntegrationSettings />,
-      wide: true,
-    },
-    {
-      tab: "tasks",
-      section: "MCP",
-      label: "Agent clients",
-      description:
-        "Add the Mozaik Tasks MCP server to the user configuration of installed coding agents. Changes apply immediately and only after you press a button.",
-      keywords:
-        "mcp model context protocol codex claude opencode install remove repair agent tasks",
-      control: <TaskMcpSettings />,
       wide: true,
     },
     {

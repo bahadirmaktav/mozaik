@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import {
-  taskMcpBackend,
+  mcpBackend,
   type McpClient,
   type McpClientState,
   type McpClientStatus,
-} from "../../services/taskMcp";
+} from "../services/mcp";
 
 const names: Record<McpClient, string> = {
   codex: "Codex",
@@ -21,7 +21,7 @@ const labels: Record<McpClientState, string> = {
   error: "Could not check",
 };
 
-export function TaskMcpSettings() {
+export function McpSettings() {
   const [clients, setClients] = useState<McpClientStatus[] | null>(null);
   const [busy, setBusy] = useState<McpClient | "all" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -29,7 +29,7 @@ export function TaskMcpSettings() {
   async function refresh() {
     setMessage(null);
     try {
-      setClients(await taskMcpBackend.clients());
+      setClients(await mcpBackend.clients());
     } catch (error) {
       setMessage(cleanError(error));
     }
@@ -43,12 +43,12 @@ export function TaskMcpSettings() {
     setBusy(client);
     setMessage(null);
     try {
-      const next = await taskMcpBackend[action](client);
+      const next = await mcpBackend[action](client);
       setClients(next);
       setMessage(
         action === "install"
-          ? `${names[client]} can use Mozaik Tasks in new sessions.`
-          : `Mozaik Tasks was removed from ${names[client]}.`,
+          ? `${names[client]} can use Mozaik in new sessions.`
+          : `Mozaik was removed from ${names[client]}.`,
       );
     } catch (error) {
       setMessage(cleanError(error));
@@ -69,7 +69,7 @@ export function TaskMcpSettings() {
     const failures: string[] = [];
     for (const client of pending) {
       try {
-        latest = await taskMcpBackend.install(client.client);
+        latest = await mcpBackend.install(client.client);
       } catch (error) {
         failures.push(`${names[client.client]}: ${cleanError(error)}`);
       }
@@ -80,7 +80,7 @@ export function TaskMcpSettings() {
       failures.length
         ? failures.join(" ")
         : pending.length
-          ? "Mozaik Tasks was added to the available agents. Start a new agent session to use it."
+          ? "Mozaik was added to the available agents. Start a new agent session to use it."
           : "No agent needs to be added or repaired.",
     );
   }
@@ -89,8 +89,8 @@ export function TaskMcpSettings() {
     ["not_configured", "stale"].includes(client.state),
   );
   return (
-    <div className="task-mcp-settings">
-      <div className="task-mcp-actions">
+    <div className="mcp-settings">
+      <div className="mcp-actions">
         <button type="button" disabled={!!busy} onClick={() => void refresh()}>
           Refresh
         </button>
@@ -102,16 +102,16 @@ export function TaskMcpSettings() {
           Add to Available Agents
         </button>
       </div>
-      <div className="task-mcp-clients">
+      <div className="mcp-clients">
         {clients === null && !message && <p>Checking installed agents…</p>}
         {clients?.map((client) => {
           const ready = client.state === "configured";
           const addable = ["not_configured", "stale"].includes(client.state);
           return (
-            <div className="task-mcp-client" key={client.client}>
+            <div className="mcp-client" key={client.client}>
               <div>
                 <strong>{names[client.client]}</strong>
-                <span className={`task-mcp-state ${client.state}`}>
+                <span className={`mcp-state ${client.state}`}>
                   {labels[client.state]}
                 </span>
                 <p title={client.executable ?? undefined}>{client.detail}</p>
@@ -137,10 +137,10 @@ export function TaskMcpSettings() {
           );
         })}
       </div>
-      <p className="task-mcp-note">
+      <p className="mcp-note">
         The registration starts this Mozaik executable with <code>--mcp</code>.
-        Mozaik must be running when an agent calls a Tasks tool. Existing agent
-        sessions may need to be restarted.
+        Mozaik must be running when an agent calls one of its tools. Existing
+        agent sessions may need to be restarted.
       </p>
       {message && <p role="status">{message}</p>}
     </div>
