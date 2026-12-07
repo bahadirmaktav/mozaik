@@ -21,17 +21,36 @@ const labels: Record<McpClientState, string> = {
   error: "Could not check",
 };
 
+type Action = "install" | "remove";
+
+/** The client a change is running for; the agents' own commands take a few seconds. */
+interface Working {
+  client: McpClient;
+  action: Action;
+  repair: boolean;
+}
+
+const addable = (state: McpClientState) =>
+  state === "not_configured" || state === "stale";
+
 export function McpSettings() {
   const [clients, setClients] = useState<McpClientStatus[] | null>(null);
-  const [busy, setBusy] = useState<McpClient | "all" | null>(null);
+  const [working, setWorking] = useState<Working | null>(null);
+  /** Add to Available Agents runs: it goes through the agents one by one. */
+  const [addingAll, setAddingAll] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const busy = !!working || addingAll || checking;
 
-  async function refresh() {
-    setMessage(null);
+  async function refresh(quiet = false) {
+    if (!quiet) setMessage(null);
+    setChecking(true);
     try {
       setClients(await mcpBackend.clients());
     } catch (error) {
       setMessage(cleanError(error));
+    } finally {
+      setChecking(false);
     }
   }
 
@@ -39,43 +58,49 @@ export function McpSettings() {
     void refresh();
   }, []);
 
-  async function change(client: McpClient, action: "install" | "remove") {
-    setBusy(client);
+  async function change(client: McpClientStatus, action: Action) {
+    setWorking({
+      client: client.client,
+      action,
+      repair: client.state === "stale",
+    });
     setMessage(null);
     try {
-      const next = await mcpBackend[action](client);
-      setClients(next);
+      setClients(await mcpBackend[action](client.client));
       setMessage(
         action === "install"
-          ? `${names[client]} can use Mozaik in new sessions.`
-          : `Mozaik was removed from ${names[client]}.`,
+          ? `${names[client.client]} can use Mozaik in new sessions.`
+          : `Mozaik was removed from ${names[client.client]}.`,
       );
     } catch (error) {
       setMessage(cleanError(error));
-      await refresh();
+      await refresh(true);
     } finally {
-      setBusy(null);
+      setWorking(null);
     }
   }
 
   async function addAvailable() {
-    const pending =
-      clients?.filter((client) =>
-        ["not_configured", "stale"].includes(client.state),
-      ) ?? [];
-    setBusy("all");
+    const pending = clients?.filter((client) => addable(client.state)) ?? [];
+    setAddingAll(true);
     setMessage(null);
-    let latest = clients ?? [];
     const failures: string[] = [];
     for (const client of pending) {
+      setWorking({
+        client: client.client,
+        action: "install",
+        repair: client.state === "stale",
+      });
       try {
-        latest = await mcpBackend.install(client.client);
+        // Each row shows Ready as soon as its agent is done.
+        setClients(await mcpBackend.install(client.client));
       } catch (error) {
         failures.push(`${names[client.client]}: ${cleanError(error)}`);
       }
     }
-    setClients(latest);
-    setBusy(null);
+    setWorking(null);
+    setAddingAll(false);
+    if (failures.length) await refresh(true);
     setMessage(
       failures.length
         ? failures.join(" ")
@@ -85,52 +110,69 @@ export function McpSettings() {
     );
   }
 
-  const canAddAll = clients?.some((client) =>
-    ["not_configured", "stale"].includes(client.state),
-  );
+  const canAddAll = clients?.some((client) => addable(client.state));
   return (
-    <div className="mcp-settings">
+    <div className="mcp-settings" aria-busy={busy}>
       <div className="mcp-actions">
-        <button type="button" disabled={!!busy} onClick={() => void refresh()}>
-          Refresh
+        <button type="button" disabled={busy} onClick={() => void refresh()}>
+          {checking ? <Progress text="Checking…" /> : "Refresh"}
         </button>
         <button
           type="button"
-          disabled={!!busy || !canAddAll}
+          disabled={busy || !canAddAll}
           onClick={() => void addAvailable()}
         >
-          Add to Available Agents
+          {addingAll ? (
+            <Progress text="Adding to agents…" />
+          ) : (
+            "Add to Available Agents"
+          )}
         </button>
       </div>
       <div className="mcp-clients">
         {clients === null && !message && <p>Checking installed agents…</p>}
         {clients?.map((client) => {
           const ready = client.state === "configured";
-          const addable = ["not_configured", "stale"].includes(client.state);
+          const now = working?.client === client.client ? working : null;
+          const doing = now && progressText(now);
           return (
-            <div className="mcp-client" key={client.client}>
+            <div
+              className={`mcp-client${now ? " working" : ""}`}
+              key={client.client}
+              aria-busy={!!now}
+            >
               <div>
                 <strong>{names[client.client]}</strong>
-                <span className={`mcp-state ${client.state}`}>
-                  {labels[client.state]}
-                </span>
-                <p title={client.executable ?? undefined}>{client.detail}</p>
+                {doing ? (
+                  <span className="mcp-state working">
+                    <Progress text={doing} />
+                  </span>
+                ) : (
+                  <span className={`mcp-state ${client.state}`}>
+                    {labels[client.state]}
+                  </span>
+                )}
+                <p title={client.executable ?? undefined}>
+                  {doing
+                    ? `${names[client.client]} is updating its MCP configuration.`
+                    : client.detail}
+                </p>
               </div>
-              {ready ? (
+              {ready && !now ? (
                 <button
                   type="button"
-                  disabled={!!busy}
-                  onClick={() => void change(client.client, "remove")}
+                  disabled={busy}
+                  onClick={() => void change(client, "remove")}
                 >
                   Remove
                 </button>
               ) : (
                 <button
                   type="button"
-                  disabled={!!busy || !addable}
-                  onClick={() => void change(client.client, "install")}
+                  disabled={busy || !addable(client.state)}
+                  onClick={() => void change(client, "install")}
                 >
-                  {client.state === "stale" ? "Repair" : "Add"}
+                  {doing ?? (client.state === "stale" ? "Repair" : "Add")}
                 </button>
               )}
             </div>
@@ -144,6 +186,21 @@ export function McpSettings() {
       </p>
       {message && <p role="status">{message}</p>}
     </div>
+  );
+}
+
+function progressText({ action, repair }: Working) {
+  if (action === "remove") return "Removing…";
+  return repair ? "Repairing…" : "Adding…";
+}
+
+/** A turning ring before the text (still under reduced motion). */
+function Progress({ text }: { text: string }) {
+  return (
+    <span className="mcp-progress">
+      <span className="mcp-spinner" aria-hidden="true" />
+      {text}
+    </span>
   );
 }
 

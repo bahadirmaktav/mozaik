@@ -6709,6 +6709,39 @@ button.debug-row:hover,
   border-color: var(--success);
   color: var(--success);
 }
+/* An agent whose configuration is being changed: accent border, a turning ring. */
+.mcp-client.working {
+  border-color: var(--accent);
+}
+.mcp-state.working {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.mcp-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mcp-spinner {
+  width: 0.9em;
+  height: 0.9em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: mcp-spin 0.8s linear infinite;
+}
+@keyframes mcp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mcp-spinner {
+    animation: none;
+    border-right-color: currentColor;
+    opacity: 0.6;
+  }
+}
 .mcp-state.stale,
 .mcp-state.conflict,
 .mcp-state.error {
