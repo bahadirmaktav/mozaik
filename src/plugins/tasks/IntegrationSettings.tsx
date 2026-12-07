@@ -3,7 +3,11 @@ import {
   taskGitlabBackend,
   type CloneProtocol,
 } from "../../services/taskGitlab";
-import { taskJiraBackend, type JiraSettings } from "../../services/taskJira";
+import {
+  taskJiraBackend,
+  type JiraSettings,
+  type JiraStatus,
+} from "../../services/taskJira";
 import {
   gitlabConnected,
   jiraConnected,
@@ -61,6 +65,34 @@ export function TaskIntegrationSettings() {
     !!saved.gitlab?.hasToken && sameOrigin(saved.gitlab.origin, gitlabOrigin);
   const jiraKept =
     !!saved.jira?.hasToken && sameOrigin(saved.jira.origin, jiraOrigin);
+  const jiraOn = jiraConnected(saved.jira);
+  const jiraServer = jiraOn ? saved.jira?.origin : null;
+  // JIRA's statuses are read when this section shows a connected JIRA (or a new connection).
+  const [statuses, setStatuses] = useState<JiraStatus[] | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  useEffect(() => {
+    setStatuses(null);
+    setStatusError(null);
+    if (!jiraServer) return;
+    let current = true;
+    taskJiraBackend
+      .statuses()
+      .then((list) => current && setStatuses(list))
+      .catch((error) => current && setStatusError(cleanError(error)));
+    return () => {
+      current = false;
+    };
+  }, [jiraServer]);
+  // A saved name is matched as JIRA matches it (case ignored); one JIRA no longer lists
+  // (or before the list is read) stays offered as it was saved.
+  const startStatus =
+    statuses?.find(
+      (status) => status.name.toLowerCase() === jiraInProgress.toLowerCase(),
+    )?.name ?? jiraInProgress;
+  const savedStatusMissing =
+    !!jiraInProgress &&
+    !statuses?.some((status) => status.name === startStatus);
+  const statusGroups = groupStatuses(statuses ?? []);
   async function run<T>(
     action: () => Promise<T>,
     success: string,
@@ -75,11 +107,7 @@ export function TaskIntegrationSettings() {
       setJiraToken("");
       setEditing(null);
     } catch (error) {
-      setStatus(
-        String(error)
-          .replace(/^Error: /, "")
-          .replace(/\btauri\b/gi, "Mozaik"),
-      );
+      setStatus(cleanError(error));
     } finally {
       setBusy(false);
     }
@@ -156,7 +184,7 @@ export function TaskIntegrationSettings() {
           Save Group
         </button>
       </fieldset>
-      <fieldset>
+      <fieldset className="task-jira-settings">
         <legend>
           JIRA Server / Data Center{" "}
           <ConnectionState
@@ -191,59 +219,103 @@ export function TaskIntegrationSettings() {
         >
           Connect JIRA
         </button>
-        <label>
-          <span>When agent work starts</span>
-          <input
-            aria-label="JIRA In Progress status"
-            placeholder="Do not move in JIRA"
-            value={jiraInProgress}
-            onChange={(event) => setJiraInProgress(event.target.value)}
-          />
-        </label>
-        <label>
-          <span>When agent work is marked Done</span>
-          <Select
-            aria-label="JIRA Done action"
-            value={jiraDoneAction}
-            onChange={(event) =>
-              setJiraDoneAction(
-                event.target.value as JiraSettings["doneAction"],
+        <div
+          className="task-jira-workflow"
+          role="group"
+          aria-labelledby="task-jira-workflow-title"
+        >
+          <h4 id="task-jira-workflow-title">Agent workflow</h4>
+          <p className="task-jira-hint">
+            {jiraOn
+              ? "Applies to JIRA tasks. JIRA is changed only when an agent starts work or you mark its task Done."
+              : "Connect JIRA to choose what agent work changes there."}
+          </p>
+          <label htmlFor="task-jira-start">When agent work starts</label>
+          <div>
+            <Select
+              id="task-jira-start"
+              disabled={!jiraOn}
+              value={startStatus}
+              onChange={(event) => setJiraInProgress(event.target.value)}
+            >
+              <option value="">Leave the issue's status</option>
+              {savedStatusMissing && (
+                <option value={jiraInProgress}>Move to {jiraInProgress}</option>
+              )}
+              {statusGroups.map(([group, list]) => (
+                <optgroup key={group} label={group}>
+                  {list.map((status) => (
+                    <option key={status.name} value={status.name}>
+                      Move to {status.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </Select>
+            <p className="task-jira-hint">
+              {statusError
+                ? `JIRA's statuses could not be read: ${statusError}`
+                : jiraOn && statuses === null
+                  ? "Reading JIRA's statuses…"
+                  : "Moved through the transition the issue's workflow offers to that status."}
+            </p>
+          </div>
+          <label htmlFor="task-jira-done">When the task is marked Done</label>
+          <div>
+            <Select
+              id="task-jira-done"
+              disabled={!jiraOn}
+              value={jiraDoneAction}
+              onChange={(event) =>
+                setJiraDoneAction(
+                  event.target.value as JiraSettings["doneAction"],
+                )
+              }
+            >
+              <option value="none">Do not update JIRA</option>
+              <option value="comment">
+                Add the agent's summary as a comment
+              </option>
+              <option value="worklog">Log work with the agent's summary</option>
+            </Select>
+          </div>
+          {jiraDoneAction === "worklog" && (
+            <>
+              <label htmlFor="task-jira-worklog">Time to log</label>
+              <div>
+                <input
+                  id="task-jira-worklog"
+                  disabled={!jiraOn}
+                  placeholder="1h 30m"
+                  value={jiraWorklogTime}
+                  onChange={(event) => setJiraWorklogTime(event.target.value)}
+                />
+                <p className="task-jira-hint">
+                  JIRA's duration format: weeks, days, hours and minutes, such
+                  as 2h or 1d 4h.
+                </p>
+              </div>
+            </>
+          )}
+          <button
+            type="button"
+            disabled={busy || !jiraOn}
+            onClick={() =>
+              void run(
+                () =>
+                  taskJiraBackend.setWorkflow(
+                    jiraInProgress.trim() || null,
+                    jiraDoneAction,
+                    jiraWorklogTime.trim() || null,
+                  ),
+                "JIRA workflow saved",
+                setJiraSettings,
               )
             }
           >
-            <option value="none">Do not update JIRA</option>
-            <option value="comment">Add the agent summary as a comment</option>
-            <option value="worklog">
-              Add a worklog with the agent summary
-            </option>
-          </Select>
-        </label>
-        {jiraDoneAction === "worklog" && (
-          <input
-            aria-label="JIRA worklog duration"
-            placeholder="Duration, e.g. 1h 30m"
-            value={jiraWorklogTime}
-            onChange={(event) => setJiraWorklogTime(event.target.value)}
-          />
-        )}
-        <button
-          type="button"
-          disabled={busy || !jiraKept}
-          onClick={() =>
-            void run(
-              () =>
-                taskJiraBackend.setWorkflow(
-                  jiraInProgress.trim() || null,
-                  jiraDoneAction,
-                  jiraWorklogTime.trim() || null,
-                ),
-              "JIRA workflow settings saved",
-              setJiraSettings,
-            )
-          }
-        >
-          Save JIRA Workflow
-        </button>
+            Save Workflow
+          </button>
+        </div>
       </fieldset>
       {status && <p role="status">{status}</p>}
     </div>
@@ -302,6 +374,34 @@ function TokenField({
       onChange={(event) => onChange(event.target.value)}
     />
   );
+}
+
+const STATUS_GROUPS: [category: string, label: string][] = [
+  ["indeterminate", "In progress"],
+  ["new", "To do"],
+  ["done", "Done"],
+];
+
+/** The statuses under their JIRA category, in Rust's order; unknown categories last. */
+function groupStatuses(statuses: JiraStatus[]): [string, JiraStatus[]][] {
+  const known = new Set(STATUS_GROUPS.map(([category]) => category));
+  const groups: [string, JiraStatus[]][] = STATUS_GROUPS.map(
+    ([category, label]) => [
+      label,
+      statuses.filter((status) => status.category === category),
+    ],
+  );
+  groups.push([
+    "Other",
+    statuses.filter((status) => !known.has(status.category)),
+  ]);
+  return groups.filter(([, list]) => list.length > 0);
+}
+
+function cleanError(error: unknown) {
+  return String(error)
+    .replace(/^Error: /, "")
+    .replace(/\btauri\b/gi, "Mozaik");
 }
 
 /** Rust keeps an origin without its trailing slash. */

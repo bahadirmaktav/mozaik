@@ -9,8 +9,11 @@ external coding agent add a JIRA issue to Mozaik and start its work.
 - Settings → Tasks keeps three optional JIRA workflow choices in `tasks-jira.json`:
   - an empty **When agent work starts** value does nothing; otherwise Rust reads the issue's
     current status and available transitions, then applies the transition whose destination
-    status (case-insensitive) or ID matches the value;
-  - **When agent work is marked Done** is Nothing, Comment, or Worklog. Comment sends the same
+    status (case-insensitive) or ID matches the value. The value is picked from a list, not
+    typed: while Settings shows a connected JIRA, Rust reads `/rest/api/2/status` (one GET,
+    names once, in-progress statuses first) and the list groups them by JIRA's category. A
+    saved value JIRA no longer lists stays offered as saved;
+  - **When the task is marked Done** is Nothing, Comment, or Worklog. Comment sends the same
     agent session's final summary. Worklog sends that summary and the explicit JIRA duration
     saved beside the setting (for example `1h 30m`, with `adjustEstimate=auto`).
 - These writes run only after an agent state change caused by Start/Schedule/follow-up or the

@@ -6608,6 +6608,47 @@ button.debug-row:hover,
 .task-integration-settings .task-gitlab-group {
   grid-column: 1 / 4;
 }
+/* JIRA: the connection on one row, its agent workflow below as label/control rows. */
+.task-integration-settings fieldset.task-jira-settings {
+  grid-template-columns: minmax(150px, 1fr) minmax(150px, 1fr) auto;
+}
+.task-jira-workflow {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(150px, 200px) minmax(0, 420px);
+  justify-content: start;
+  align-items: start;
+  gap: 8px 16px;
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.task-jira-workflow h4 {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+}
+.task-jira-workflow > .task-jira-hint {
+  grid-column: 1 / -1;
+  margin: -4px 0 2px;
+}
+.task-jira-workflow > label {
+  padding-top: 5px;
+}
+.task-jira-workflow > div {
+  display: grid;
+  gap: 4px;
+}
+.task-jira-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.92em;
+}
+.task-jira-workflow > button {
+  grid-column: 2;
+  justify-self: start;
+}
 /* In the section's name: green once connected. */
 .task-integration-settings .task-connection-state {
   margin-left: 4px;

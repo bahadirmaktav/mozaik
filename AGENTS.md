@@ -69,7 +69,7 @@ These invariants must remain true:
   is the Tasks agent board (`docs/decisions/036-tasks-agent-board.md`): Rust's GitLab and JIRA
   requests (tokens in `credentials.json`, same-origin redirects only) and remote
   tasks' `git clone`/`git push`, only on the user's connect, search, start, publish, retry or
-  Done, and JIRA requests for search, adding and refreshing issues. When explicitly enabled in
+  Done, and JIRA requests for search, adding and refreshing issues, and its status list while Settings shows the connected JIRA section. When explicitly enabled in
   Tasks settings, an agent start may transition its JIRA issue and Done may add the same
   session's final summary as a comment or worklog (`docs/decisions/046-tasks-workflow-and-mcp.md`);
   nothing polls.

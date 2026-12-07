@@ -416,6 +416,56 @@ pub async fn task_jira_set_workflow(
     Ok(workflow_settings(&config, token(&config.origin).is_ok()))
 }
 
+/// A JIRA status the workflow setting can name, with its category (`new`, `indeterminate`,
+/// `done`) so the list shows the in-progress ones first.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct JiraStatus {
+    name: String,
+    category: String,
+}
+
+/// JIRA's statuses once by name (several workflows reuse one), in-progress ones first, then
+/// to do and done, each by name.
+fn parse_statuses(value: &Value) -> Vec<JiraStatus> {
+    let rank = |category: &str| match category {
+        "indeterminate" => 0,
+        "new" => 1,
+        "done" => 2,
+        _ => 3,
+    };
+    let mut statuses: Vec<JiraStatus> = Vec::new();
+    for status in value.as_array().into_iter().flatten() {
+        let name = text(status, "/name").trim().to_owned();
+        if name.is_empty()
+            || statuses
+                .iter()
+                .any(|known| known.name.eq_ignore_ascii_case(&name))
+        {
+            continue;
+        }
+        statuses.push(JiraStatus {
+            name,
+            category: text(status, "/statusCategory/key"),
+        });
+    }
+    statuses.sort_by(|a, b| {
+        rank(&a.category)
+            .cmp(&rank(&b.category))
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    statuses
+}
+
+/// The statuses Settings offers for "When agent work starts": read when Settings shows the
+/// connected JIRA section, never otherwise.
+#[tauri::command]
+pub async fn task_jira_statuses(state: tauri::State<'_, Jira>) -> Result<Vec<JiraStatus>, String> {
+    let config = state.load()?.ok_or("Connect JIRA first")?;
+    let api = Api::new(&config)?;
+    Ok(parse_statuses(&api.get("/rest/api/2/status", &[]).await?))
+}
+
 /// If enabled, moves the issue through a transition whose destination has the configured
 /// status name (or whose transition ID was entered). Re-reads the current status first so a
 /// follow-up turn does not attempt the same transition again.
@@ -875,5 +925,26 @@ mod tests {
         for invalid in ["", "1", "1 hour", "-1h", "1.5h", "1x", "1h 💥"] {
             assert!(!valid_worklog(invalid), "{invalid}");
         }
+    }
+
+    #[test]
+    fn statuses_are_listed_once_with_in_progress_ones_first() {
+        let names = |value| {
+            parse_statuses(&value)
+                .into_iter()
+                .map(|status| status.name)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(json!([
+                {"name":"Done","statusCategory":{"key":"done"}},
+                {"name":"To Do","statusCategory":{"key":"new"}},
+                {"name":"In Progress","statusCategory":{"key":"indeterminate"}},
+                {"name":"in progress","statusCategory":{"key":"indeterminate"}},
+                {"name":"Code Review","statusCategory":{"key":"indeterminate"}},
+                {"name":" "}
+            ])),
+            ["Code Review", "In Progress", "To Do", "Done"]
+        );
     }
 }

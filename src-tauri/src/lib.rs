@@ -328,6 +328,7 @@ pub fn run() {
             task_jira::task_jira_settings,
             task_jira::task_jira_connect,
             task_jira::task_jira_set_workflow,
+            task_jira::task_jira_statuses,
             task_jira::task_jira_refresh,
             task_jira::task_jira_search,
             task_jira::task_jira_add,
