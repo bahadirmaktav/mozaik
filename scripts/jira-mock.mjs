@@ -4,7 +4,7 @@
 //
 //   node scripts/jira-mock.mjs [--port 8089] [--issues 18] [--delay 0]
 //
-// In Mozaik (Settings → Tasks) connect JIRA with origin http://127.0.0.1:8089 and any token
+// Comments and worklogs a Done adds are printed here. In Mozaik (Settings → Tasks) connect JIRA with origin http://127.0.0.1:8089 and any token
 // (the token "bad" is refused with 401). Every issue is the user's; those not Done are open.
 // The search understands only the JQL Mozaik sends: its assigned-issues filter, `text ~`,
 // `issuekey = "KEY"` and `issuekey in (…)` (an unknown key fails the query, as JIRA does).
@@ -116,6 +116,8 @@ const addIssue = (summary, statusId, index = nextNumber, project = "MOZ") => {
     priorityId: String((index % 5) + 1),
     labels: [...labelSets[index % labelSets.length]],
     updated: stamp(),
+    comments: [],
+    worklogs: [],
   });
   return key;
 };
@@ -343,6 +345,49 @@ const routes = [
       issue.statusId = to;
       issue.updated = stamp();
       send(response, 204);
+    },
+  ],
+  [
+    "POST",
+    /^\/rest\/api\/2\/issue\/([A-Z]+-\d+)\/comment$/,
+    async (request, response, [key]) => {
+      const issue = issues.get(key);
+      if (!issue) return notFound(response, `Issue ${key}`);
+      const body = await readBody(request);
+      if (typeof body?.body !== "string" || !body.body.trim()) {
+        return send(response, 400, {
+          errorMessages: [],
+          errors: { comment: "Comment body can not be empty!" },
+        });
+      }
+      issue.comments.push(body.body);
+      console.log(`${key} comment:\n${body.body}`);
+      send(response, 201, {
+        id: String(issue.comments.length),
+        body: body.body,
+      });
+    },
+  ],
+  [
+    "POST",
+    /^\/rest\/api\/2\/issue\/([A-Z]+-\d+)\/worklog$/,
+    async (request, response, [key]) => {
+      const issue = issues.get(key);
+      if (!issue) return notFound(response, `Issue ${key}`);
+      const body = await readBody(request);
+      const time = String(body?.timeSpent ?? "").trim();
+      if (!/^(\d+[wdhm])(\s+\d+[wdhm])*$/.test(time)) {
+        return send(response, 400, {
+          errorMessages: [],
+          errors: { timeLogged: "Invalid time duration entered." },
+        });
+      }
+      issue.worklogs.push({ time, comment: body.comment ?? "" });
+      console.log(`${key} worklog ${time}:\n${body.comment ?? ""}`);
+      send(response, 201, {
+        id: String(issue.worklogs.length),
+        timeSpent: time,
+      });
     },
   ],
   [
