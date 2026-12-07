@@ -2373,6 +2373,65 @@ Merged into `main` for v0.20.0.
 - Checks so far: `npx tsc --noEmit` and `cargo check --all-targets` passed. Vite/Vitest could not
   start their helper process inside the sandbox (`spawn EPERM`). Real JIRA, MCP client,
   WebView2/WebKitGTK and installer checks have not run.
+- Follow-ups the same day: the MCP setting moved to Settings → General (the server belongs to
+  the application, and later modules' tools extend it); Add, Repair, Remove and Add to Available
+  Agents show their progress; **When agent work starts** is picked from JIRA's status list
+  (`/rest/api/2/status`, read while Settings shows the connected JIRA) as "Move to <status>",
+  in JIRA's order. `scripts/jira-mock.mjs` accepts the comment and worklog POSTs.
+
+## v0.24.0 release preparation
+
+- Version 0.24.0 in `package.json`, `src-tauri/Cargo.toml` and `tauri.conf.json` (and the lock
+  files), and in the README's Status. The README's Security section now says Settings →
+  General → MCP registers the server only on the user's press.
+- **What it brings:** a minor release.
+  - Tasks: optional JIRA workflow writes, a transition when agent work starts and a comment
+    or worklog with the agent's final summary on Done
+    ([046](decisions/046-tasks-workflow-and-mcp.md)); JIRA branches default to
+    `mozaik/<key>-<title>` with Turkish letters transliterated; a cancelled schedule gives its
+    form back unchanged and the Scheduled badge shows its time; resizable Description and
+    Prompt; Done keeps an unverifiable worktree and warns.
+  - `mozaik --mcp`, a stdio MCP server with four Tasks tools, and Settings → General → MCP,
+    which adds, repairs or removes it in Codex, Claude Code and OpenCode.
+- **Upgrading from v0.23.0:**
+  - The workflow choices are new, optional fields in `tasks-jira.json`, empty by default:
+    nothing is written to JIRA until the user chooses. v0.23.0 reads the file and ignores them,
+    and drops them when it saves a JIRA connection.
+  - `tasks.json` and `task-schedules.json` are unchanged.
+  - A `mozaik` MCP entry added to an agent points at this executable's path; after the
+    installer moves Mozaik, Settings → General → MCP offers Repair.
+- **Security check.**
+  - **`cargo audit`** (1627 advisories, 526 crates): two new advisories of 2026-12-06 in
+    `serde_json` 1.0.154 (RUSTSEC-2026-0649, `RawValue` from a map skips validation;
+    RUSTSEC-2026-0650, stack overflow when parsing a `Value` from untrusted input). Mozaik
+    parses JIRA, GitLab, SonarQube and MCP stdio JSON into `Value`, so the second one was
+    reachable from a server's or a client's response. `cargo update -p serde_json` moved the
+    lock file to 1.0.157; now no vulnerability. The six allowed warnings are those of v0.21.0.
+  - **`npm audit`:** no vulnerability.
+  - **Dependencies added:** none. The CSP and the capability are unchanged.
+  - **The network:** the JIRA status list (one GET while Settings shows the connected JIRA),
+    and, only when the user enabled them, a transition POST at an agent's start and a comment
+    or worklog POST on Done, all to the configured origin with its token and same-origin
+    redirects. MCP opens no socket.
+  - **Review of the diff since v0.23.0.** It was read for the new process starts and inputs.
+    `mcp_clients.rs` runs only `codex`/`claude` `--version` and the fixed
+    `mcp get/add/remove mozaik` argument vectors on the user's press, the renderer naming
+    only a known client and action, and edits OpenCode's `opencode.json` only when it is
+    plain JSON, atomically, never a `mozaik` entry that is not Mozaik's. `mcp.rs` forwards a
+    tool call with a short-lived token through an app-local folder to the running process,
+    where the normal Tasks and agent commands validate it; the MCP process never receives a
+    JIRA or GitLab token and never edits `tasks.json`. Nothing found.
+- **Checks run for this release (2026-12-07, Windows):**
+  - Rust: tests (200 passed, 1 ignored), Clippy with `-D warnings`, `cargo fmt --check`,
+    `cargo audit` (after the `serde_json` update);
+  - vitest (220), the format check, `npm audit`, the build and the production offline test;
+  - the full Playwright suite: 164 passed, 1 failed, the rust-analyzer outline/inlay hints
+    scenario of `ide-rust.spec.ts` (flaky since v0.20.1; this time `cargo metadata` exited
+    with 101); it then passed three times out of three on its own.
+  - Not done: the installer was not built here. Nothing in this release ran in
+    WebView2/WebKitGTK against a real JIRA or real agents: the workflow writes, the status
+    list, the MCP tools from a client, and the MCP buttons with installed Codex, Claude Code
+    and OpenCode. The mock JIRA server was started for a hand check of the settings.
 
 ## Platform checks still required
 

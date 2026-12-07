@@ -119,6 +119,8 @@ pushes its branch. Nothing polls, and every token stays in
 `mozaik --mcp` starts a stdio MCP server with four Tasks tools: list tasks, add a configured
 JIRA issue, and start local or remote agent work. Keep the desktop app running while using it;
 the MCP process opens no port and forwards each call through Mozaik's normal validation.
+**Settings → General → MCP** registers it in Codex, Claude Code or OpenCode only when you
+press Add (or Repair, Remove) there.
 
 Mozaik only starts programs you ask for: your shell in a Terminal, and in the IDE the tools
 listed above. A PowerShell terminal also runs the prompt file you chose in Settings → Terminal
@@ -135,7 +137,7 @@ Settings, tasks and notes live in your local app data folder.
 
 ## Status
 
-The current release is **v0.23.0**. It's developed and tested on Windows, where the automated
+The current release is **v0.24.0**. It's developed and tested on Windows, where the automated
 tests pass. Linux Wayland builds and several native flows (dialogs, drag and drop, the
 installer) haven't been checked by hand yet, so expect rough edges there. [STATUS](docs/STATUS.md) and [VALIDATION](docs/VALIDATION.md) track
 exactly what has been verified, and [docs/decisions](docs/decisions/) explains why things work
