@@ -116,10 +116,18 @@ fn same_path(left: &str, right: &Path) -> bool {
 }
 
 fn owned(registration: &Registration) -> bool {
-    registration.args == ["--mcp"]
-        && Path::new(&registration.command)
-            .file_stem()
-            .is_some_and(|stem| stem.to_string_lossy().eq_ignore_ascii_case("mozaik"))
+    // Split on both separators: a Windows path in an agent's config is still read on Linux
+    // (and in tests), where `Path` does not take `\` as one.
+    let name = registration
+        .command
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default();
+    let stem = name
+        .strip_suffix(".exe")
+        .or_else(|| name.strip_suffix(".EXE"))
+        .unwrap_or(name);
+    registration.args == ["--mcp"] && stem.eq_ignore_ascii_case("mozaik")
 }
 
 fn classify(registration: Registration, current: &Path) -> (State, String) {
@@ -525,6 +533,14 @@ mod tests {
     fn only_a_mozaik_stdio_registration_is_owned() {
         assert!(owned(&Registration {
             command: "C:\\Apps\\mozaik.exe".into(),
+            args: vec!["--mcp".into()]
+        }));
+        assert!(owned(&Registration {
+            command: "/usr/bin/mozaik".into(),
+            args: vec!["--mcp".into()]
+        }));
+        assert!(!owned(&Registration {
+            command: "C:\\Apps\\mozaik-helper.exe".into(),
             args: vec!["--mcp".into()]
         }));
         assert!(!owned(&Registration {
