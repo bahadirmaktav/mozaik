@@ -64,7 +64,10 @@ export const TASKS_ID = "tasks";
 const DESCRIPTION_DELAY = 600;
 /** One turn of the refresh icon (`.tasks-refresh-button.refreshing` in App.css). */
 const REFRESH_TURN = 800;
-const message = (error: unknown) => String(error).replace(/^Error: /, "");
+const message = (error: unknown) =>
+  String(error)
+    .replace(/^Error: /, "")
+    .replace(/\btauri\b/gi, "Mozaik");
 
 function emit() {
   store.version++;

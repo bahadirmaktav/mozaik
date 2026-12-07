@@ -72,6 +72,7 @@ import {
   type AgentModel,
   type AgentProvider,
   type AgentSchedule,
+  type ScheduledStart,
   type LocalBranches,
   type StartLocalRequest,
   type StartRemoteRequest,
@@ -940,7 +941,7 @@ async function completeAgentTask(task: Task) {
     }
     if (result.warning) window.alert(result.warning);
   } catch (failure) {
-    window.alert(String(failure).replace(/^Error: /, ""));
+    window.alert(failureText(failure));
   }
 }
 
@@ -1924,6 +1925,12 @@ function Connections({ board }: { board: boolean }) {
 
 /** Models per provider, asked once per session: listing Codex's starts its app-server. */
 const agentModels = new Map<AgentProvider, Promise<AgentModel[]>>();
+/** Cancelling replaces the schedule with the form. Keep exactly what that schedule contained
+ * so the remounted form does not lose a typed branch (or any of its other choices). */
+const cancelledScheduleStarts = new Map<
+  string,
+  { at: number; start: ScheduledStart }
+>();
 function loadModels(provider: AgentProvider) {
   let models = agentModels.get(provider);
   if (!models) {
@@ -1935,7 +1942,9 @@ function loadModels(provider: AgentProvider) {
 }
 
 const failureText = (failure: unknown) =>
-  String(failure).replace(/^Error: /, "");
+  String(failure)
+    .replace(/^Error: /, "")
+    .replace(/\btauri\b/gi, "Mozaik");
 
 /** The branch name rule of Settings → Tasks, followed as it changes. */
 function useBranchRule() {
@@ -1979,27 +1988,56 @@ function StartWorkForm({
   const [started, setStarted] = useState(false);
   const { gitlab } = useIntegrations();
   const slug = branchSlug(task);
+  const cancelled = cancelledScheduleStarts.get(task.id);
+  const cancelledRequest = cancelled?.start.request;
+  const cancelledLocal =
+    cancelled?.start.mode === "local" ? cancelled.start.request : null;
+  const cancelledRemote =
+    cancelled?.start.mode === "remote" ? cancelled.start.request : null;
   const keptBranch = kept?.defaults.branch
     ? fillBranch(kept.defaults.branch, slug)
     : null;
   /** What a label kept that waits for its list (models, branches, projects) to load. */
-  const pending = useRef<Partial<AgentDefaults>>({ ...kept?.defaults });
+  const pending = useRef<Partial<AgentDefaults>>({
+    ...kept?.defaults,
+    ...(cancelledRequest && {
+      provider: cancelledRequest.provider,
+      model: cancelledRequest.model ?? undefined,
+      effort: cancelledRequest.effort ?? undefined,
+    }),
+    ...(cancelledLocal && {
+      mode: "local" as const,
+      repository: cancelledLocal.repository,
+      baseRef: cancelledLocal.baseRef,
+      branch: cancelledLocal.branch,
+    }),
+    ...(cancelledRemote && {
+      mode: "remote" as const,
+      projectId: cancelledRemote.projectId,
+      targetBranch: cancelledRemote.targetBranch,
+      branch: cancelledRemote.sourceBranch,
+    }),
+  });
   const [mode, setMode] = useState<"local" | "remote">(
-    kept?.defaults.mode ?? "local",
+    cancelled?.start.mode ?? kept?.defaults.mode ?? "local",
   );
   const [provider, setProvider] = useState<AgentProvider>(
-    kept?.defaults.provider ?? "codex",
+    cancelledRequest?.provider ?? kept?.defaults.provider ?? "codex",
   );
   const [models, setModels] = useState<AgentModel[] | null>(null);
   const [modelsError, setModelsError] = useState<string | null>(null);
   const [model, setModel] = useState("");
   const [effort, setEffort] = useState("");
-  const [repository, setRepository] = useState(kept?.defaults.repository ?? "");
+  const [repository, setRepository] = useState(
+    cancelledLocal?.repository ?? kept?.defaults.repository ?? "",
+  );
   const [branches, setBranches] = useState<LocalBranches | null>(null);
   const [baseRef, setBaseRef] = useState("");
   const defaultBranch = `mozaik/${slug}`;
   const [branch, setBranch] = useState(
-    (kept?.defaults.mode === "local" && keptBranch) || defaultBranch,
+    cancelledLocal?.branch ||
+      (kept?.defaults.mode === "local" && keptBranch) ||
+      defaultBranch,
   );
   // A typed name that is one of the repository's local branches checks that branch out;
   // any other name is a new branch from the base ref.
@@ -2009,7 +2047,9 @@ function StartWorkForm({
   const [remoteBranches, setRemoteBranches] = useState<string[] | null>(null);
   const [targetBranch, setTargetBranch] = useState("");
   const [sourceBranch, setSourceBranch] = useState(
-    (kept?.defaults.mode === "remote" && keptBranch) || defaultBranch,
+    cancelledRemote?.sourceBranch ||
+      (kept?.defaults.mode === "remote" && keptBranch) ||
+      defaultBranch,
   );
   /** The agent is given the prompt at the form's end: made from the task (its title and
    * description; a JIRA task's key, summary and JIRA's description) until the user changes
@@ -2023,7 +2063,9 @@ function StartWorkForm({
     prompt.trim() ? "preview" : "edit",
   );
   /** Empty: Start runs now; otherwise the local date and time it runs at (Schedule). */
-  const [runAt, setRunAt] = useState("");
+  const [runAt, setRunAt] = useState(() =>
+    cancelled ? scheduleInputTime(cancelled.at) : "",
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // A new branch must follow the branch name rule (Rust checks it again on start).
@@ -2211,11 +2253,13 @@ function StartWorkForm({
         if (mode === "local")
           await taskSchedulesBackend.scheduleLocal(local, at);
         else await taskSchedulesBackend.scheduleRemote(remote, at);
+        cancelledScheduleStarts.delete(task.id);
         remember();
         return;
       }
       if (mode === "local") await taskAgentsBackend.startLocal(local);
       else await taskAgentsBackend.startRemote(remote);
+      cancelledScheduleStarts.delete(task.id);
       setStarted(true);
       remember();
     } catch (failure) {
@@ -2627,7 +2671,9 @@ function AgentBadge({ taskId }: { taskId: string }) {
             : `Starts at ${scheduleTime(schedule.at)}`
         }
       >
-        {schedule.error ? "Schedule Failed" : "Scheduled"}
+        {schedule.error
+          ? "Schedule Failed"
+          : `Scheduled · ${scheduleTime(schedule.at)}`}
       </span>
     );
   }
@@ -2647,6 +2693,12 @@ const scheduleTime = (at: number) =>
     dateStyle: "medium",
     timeStyle: "short",
   });
+
+const scheduleInputTime = (at: number) => {
+  const date = new Date(at);
+  const two = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}T${two(date.getHours())}:${two(date.getMinutes())}`;
+};
 
 const providerNames: Record<AgentProvider, string> = {
   codex: "Codex",
@@ -2669,9 +2721,17 @@ function ScheduledStart({ schedule }: { schedule: AgentSchedule }) {
         <button
           type="button"
           disabled={busy}
-          onClick={() =>
-            void act(() => taskSchedulesBackend.cancel(schedule.taskId))
-          }
+          onClick={() => {
+            cancelledScheduleStarts.set(schedule.taskId, {
+              at: schedule.at,
+              start: schedule.start,
+            });
+            void act(() => taskSchedulesBackend.cancel(schedule.taskId)).then(
+              (cancelled) => {
+                if (!cancelled) cancelledScheduleStarts.delete(schedule.taskId);
+              },
+            );
+          }}
         >
           {schedule.error ? "Dismiss" : "Cancel Schedule"}
         </button>

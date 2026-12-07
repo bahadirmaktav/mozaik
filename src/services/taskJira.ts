@@ -4,6 +4,9 @@ import type { Status, TasksDocument } from "./tasks";
 export interface JiraSettings {
   origin: string | null;
   hasToken: boolean;
+  inProgressStatus: string | null;
+  doneAction: "none" | "comment" | "worklog";
+  worklogTime: string | null;
 }
 
 /** One of the user's open assigned issues, as the add form lists it. */
@@ -19,6 +22,16 @@ export const taskJiraBackend = {
   settings: () => native<JiraSettings>("task_jira_settings"),
   connect: (origin: string, token: string) =>
     native<JiraSettings>("task_jira_connect", { origin, token }),
+  setWorkflow: (
+    inProgressStatus: string | null,
+    doneAction: JiraSettings["doneAction"],
+    worklogTime: string | null,
+  ) =>
+    native<JiraSettings>("task_jira_set_workflow", {
+      inProgressStatus,
+      doneAction,
+      worklogTime,
+    }),
   /** The user's open assigned issues matching the text (all of them for an empty one). */
   search: (query: string) =>
     native<JiraSearchResult[]>("task_jira_search", { query }),

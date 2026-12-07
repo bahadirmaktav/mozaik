@@ -624,16 +624,22 @@ impl Sessions {
             let _ = git(&repository, ["worktree", "prune"]);
             return Ok(true);
         }
-        let status = git(
+        let Ok(status) = git(
             &worktree,
             ["status", "--porcelain=v1", "--untracked-files=all"],
-        )?;
+        ) else {
+            // The repository or the worktree's .git link may have been moved or removed by
+            // hand. We cannot prove the folder clean, so preserve it instead of blocking Done
+            // or risking user data.
+            return Ok(false);
+        };
         if !status.stdout.is_empty() {
             return Ok(false);
         }
         let path = worktree.to_string_lossy().into_owned();
-        git(&repository, ["worktree", "remove", &path])?;
-        Ok(true)
+        // A repository that disappeared between status and remove is treated like a dirty
+        // folder: keep the worktree and let Done finish with its cleanup warning.
+        Ok(git(&repository, ["worktree", "remove", &path]).is_ok())
     }
 }
 

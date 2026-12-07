@@ -250,4 +250,25 @@ describe("label agent settings", () => {
     expect(branchTemplate("develop", "fix-the-login", true)).toBe("develop");
     expect(fillBranch("feature/{task}-wip", "next")).toBe("feature/next-wip");
   });
+  it("transliterates Turkish titles and prefixes JIRA branches with the issue key", () => {
+    const local = {
+      ...task("a", [], 1),
+      title: "Çağrı ışığı için ölçüm",
+    };
+    expect(branchSlug(local)).toBe("cagri-isigi-icin-olcum");
+    const jira = {
+      ...local,
+      jira: {
+        origin: "o",
+        key: "MOZ-42",
+        url: "",
+        descriptionMarkdown: "",
+        statusName: "",
+        priorityName: "",
+        updated: "",
+        missing: false,
+      },
+    } as Task;
+    expect(branchSlug(jira)).toBe("MOZ-42-cagri-isigi-icin-olcum");
+  });
 });

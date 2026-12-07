@@ -2134,8 +2134,8 @@ p.task-start-hint {
   gap: 10px;
 }
 .task-group.open:first-child {
-  flex: 1;
-  min-height: min-content;
+  flex: none;
+  min-height: 0;
 }
 .task-group + .task-group {
   margin-top: 8px;
@@ -2309,7 +2309,7 @@ p.task-start-hint {
   outline: none;
 }
 .task-description {
-  flex: 1;
+  flex: none;
   min-height: 140px;
   display: flex;
   flex-direction: column;
@@ -2346,6 +2346,10 @@ p.task-start-hint {
   display: flex;
   flex-direction: column;
 }
+.task-description-box:has(> .task-markdown) {
+  flex: none;
+  min-height: 0;
+}
 /* The text's last lines scroll clear of Edit and Preview at the bottom right. */
 .task-description-box > .task-markdown,
 .task-description-box > .task-preview {
@@ -2361,7 +2365,10 @@ p.task-start-hint {
   background: color-mix(in srgb, var(--canvas) 85%, transparent);
 }
 .task-markdown {
-  resize: none;
+  box-sizing: border-box;
+  flex: none;
+  height: 160px;
+  resize: vertical;
   color: inherit;
   font: 12px var(--font-tasks, ui-monospace, "Cascadia Mono", monospace);
 }
@@ -6593,6 +6600,10 @@ button.debug-row:hover,
 }
 .task-integration-settings legend {
   padding: 0 5px;
+}
+.task-integration-settings fieldset > label {
+  display: grid;
+  gap: 4px;
 }
 .task-integration-settings .task-gitlab-group {
   grid-column: 1 / 4;

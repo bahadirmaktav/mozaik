@@ -34,7 +34,9 @@ task's agent work starts, and to have it start then.
   due after the task was deleted.
 - **In place of the form:** while a task has a schedule (and no session), its Agent section
   shows the scheduled time and the start's settings with **Cancel Schedule**; the card shows a
-  **Scheduled** badge. To change the time or the settings the user cancels and schedules again.
+  **Scheduled** badge with its local date and time. To change the time or settings the user
+  cancels and schedules again; cancelling restores that schedule's complete form request,
+  including a branch name the user typed, rather than rebuilding the form from defaults.
   Windows follow `task-schedules-changed` events.
 
 ## Not done

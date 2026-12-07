@@ -3,7 +3,7 @@ import {
   taskGitlabBackend,
   type CloneProtocol,
 } from "../../services/taskGitlab";
-import { taskJiraBackend } from "../../services/taskJira";
+import { taskJiraBackend, type JiraSettings } from "../../services/taskJira";
 import {
   gitlabConnected,
   jiraConnected,
@@ -27,6 +27,10 @@ export function TaskIntegrationSettings() {
   const [gitlabGroup, setGitlabGroup] = useState("");
   const [jiraOrigin, setJiraOrigin] = useState("");
   const [jiraToken, setJiraToken] = useState("");
+  const [jiraInProgress, setJiraInProgress] = useState("");
+  const [jiraDoneAction, setJiraDoneAction] =
+    useState<JiraSettings["doneAction"]>("none");
+  const [jiraWorklogTime, setJiraWorklogTime] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   /** The token field the user is typing a new token in. */
@@ -46,6 +50,9 @@ export function TaskIntegrationSettings() {
       .settings()
       .then((jira) => {
         if (jira.origin) setJiraOrigin(jira.origin);
+        setJiraInProgress(jira.inProgressStatus ?? "");
+        setJiraDoneAction(jira.doneAction);
+        setJiraWorklogTime(jira.worklogTime ?? "");
       })
       .catch(() => {});
   }, []);
@@ -68,7 +75,11 @@ export function TaskIntegrationSettings() {
       setJiraToken("");
       setEditing(null);
     } catch (error) {
-      setStatus(String(error).replace(/^Error: /, ""));
+      setStatus(
+        String(error)
+          .replace(/^Error: /, "")
+          .replace(/\btauri\b/gi, "Mozaik"),
+      );
     } finally {
       setBusy(false);
     }
@@ -179,6 +190,59 @@ export function TaskIntegrationSettings() {
           }
         >
           Connect JIRA
+        </button>
+        <label>
+          <span>When agent work starts</span>
+          <input
+            aria-label="JIRA In Progress status"
+            placeholder="Do not move in JIRA"
+            value={jiraInProgress}
+            onChange={(event) => setJiraInProgress(event.target.value)}
+          />
+        </label>
+        <label>
+          <span>When agent work is marked Done</span>
+          <Select
+            aria-label="JIRA Done action"
+            value={jiraDoneAction}
+            onChange={(event) =>
+              setJiraDoneAction(
+                event.target.value as JiraSettings["doneAction"],
+              )
+            }
+          >
+            <option value="none">Do not update JIRA</option>
+            <option value="comment">Add the agent summary as a comment</option>
+            <option value="worklog">
+              Add a worklog with the agent summary
+            </option>
+          </Select>
+        </label>
+        {jiraDoneAction === "worklog" && (
+          <input
+            aria-label="JIRA worklog duration"
+            placeholder="Duration, e.g. 1h 30m"
+            value={jiraWorklogTime}
+            onChange={(event) => setJiraWorklogTime(event.target.value)}
+          />
+        )}
+        <button
+          type="button"
+          disabled={busy || !jiraKept}
+          onClick={() =>
+            void run(
+              () =>
+                taskJiraBackend.setWorkflow(
+                  jiraInProgress.trim() || null,
+                  jiraDoneAction,
+                  jiraWorklogTime.trim() || null,
+                ),
+              "JIRA workflow settings saved",
+              setJiraSettings,
+            )
+          }
+        >
+          Save JIRA Workflow
         </button>
       </fieldset>
       {status && <p role="status">{status}</p>}

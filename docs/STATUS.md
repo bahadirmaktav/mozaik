@@ -2353,6 +2353,24 @@ Merged into `main` for v0.20.0.
     saved, a program or installer started from the File Manager, the toasts, the themes'
     swatches, or the Markdown preview's find highlights.
 
+## Tasks workflow, scheduling fixes and MCP (2026-12-07)
+
+- Cancelling a scheduled start restores its exact form request; the card badge includes the
+  scheduled local date/time. JIRA branches default to `mozaik/<key>-<title>` and Turkish letters
+  are transliterated before Git-safe slugging.
+- Description and Prompt textareas resize vertically; folding either details section no longer
+  stretches the other. Done preserves an unverifiable worktree and warns instead of failing on
+  a missing `.git` link.
+- Settings → Tasks can optionally transition JIRA when agent work starts and add the same
+  session's final summary as a comment or fixed-duration worklog on Done ([046](decisions/046-tasks-workflow-and-mcp.md)).
+- `mozaik --mcp` exposes four narrow Tasks tools to list tasks, add a JIRA issue and start local
+  or remote agent work through a running Mozaik process.
+- Upgrades keep `tasks.json` under the unchanged `dev.mozaik.desktop` app-data identifier; the
+  installer/native upgrade scenario remains to be run.
+- Checks so far: `npx tsc --noEmit` and `cargo check --all-targets` passed. Vite/Vitest could not
+  start their helper process inside the sandbox (`spawn EPERM`). Real JIRA, MCP client,
+  WebView2/WebKitGTK and installer checks have not run.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

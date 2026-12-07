@@ -865,6 +865,21 @@ fn move_card(app: &tauri::AppHandle, task_id: &str, state: AgentState) {
         .update(|document| Ok(document.agent_moved(task_id, to)));
     if let Ok((document, true)) = moved {
         let _ = app.emit("tasks-changed", document);
+        if to == crate::tasks::Status::InProgress {
+            let app = app.clone();
+            let task_id = task_id.to_owned();
+            tauri::async_runtime::spawn(async move {
+                if let Err(error) = crate::task_jira::move_to_in_progress(&app, &task_id).await {
+                    let _ = update(&app, &task_id, |session| {
+                        session.add_message(
+                            MessageRole::System,
+                            format!("JIRA was not moved to In Progress: {error}"),
+                        )?;
+                        Ok(())
+                    });
+                }
+            });
+        }
     }
 }
 
@@ -2035,7 +2050,7 @@ pub async fn task_agent_complete(
         let _ = child.kill();
         let _ = child.wait();
     }
-    let result = match current.workspace.clone() {
+    let mut result = match current.workspace.clone() {
         Workspace::Local(workspace) => {
             let removed = app
                 .state::<Sessions>()
@@ -2045,7 +2060,7 @@ pub async fn task_agent_complete(
                 cleanup_required: !removed,
                 workspace_removed: removed,
                 warning: (!removed).then(|| {
-                    "The local worktree has changes and was preserved for manual cleanup.".into()
+                    "The local worktree could not be verified as clean and was preserved for manual cleanup.".into()
                 }),
             }
         }
@@ -2078,6 +2093,26 @@ pub async fn task_agent_complete(
             .state::<Tasks>()
             .update(|document| document.complete_agent_work(&task_id))?;
         let _ = app.emit("tasks-changed", document);
+        if let Some(task) = app
+            .state::<Tasks>()
+            .snapshot()?
+            .tasks
+            .into_iter()
+            .find(|task| task.id == task_id)
+            && let Some(jira) = task.jira
+            && let Err(error) = crate::task_jira::finish(
+                &app,
+                &jira.key,
+                current.result_summary.as_deref().unwrap_or(""),
+            )
+            .await
+        {
+            let jira_warning = format!("The task is Done, but JIRA was not updated: {error}");
+            result.warning = Some(match result.warning.take() {
+                Some(warning) => format!("{warning} {jira_warning}"),
+                None => jira_warning,
+            });
+        }
     }
     Ok(result)
 }

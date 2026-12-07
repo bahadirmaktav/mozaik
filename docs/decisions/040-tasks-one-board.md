@@ -1,5 +1,8 @@
 # 040 — Tasks: one board, JIRA issues added one by one
 
+> The read-only workflow boundary below is extended only by the opt-in agent workflow writes of
+> [046](046-tasks-workflow-and-mcp.md). JIRA-owned task fields remain read only.
+
 Decision [039](039-tasks-jira-board.md) gave Tasks two boards that never mix: a local one and a
 JIRA board that mirrored every issue assigned to the user on a configured JIRA board, with
 JIRA's columns, transitions, edits and Log work. In use this split the work in two. An issue

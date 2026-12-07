@@ -126,13 +126,29 @@ export function taskPrompt(task: Task) {
  * one made from the task. */
 export const agentPrompt = (task: Task) => task.agentPrompt ?? taskPrompt(task);
 
-/** The task's part of a branch name: its title in lower case with dashes, or its id. */
-export const branchSlug = (task: Task) =>
-  task.title
-    .toLowerCase()
+/** ASCII text for a Git branch. Turkish's dotless i does not decompose with NFD, so map the
+ * Turkish alphabet first and then strip the accents from the remaining Latin letters. */
+export const branchText = (value: string) =>
+  value
+    .toLocaleLowerCase("tr")
+    .replace(
+      /[çğıöşü]/g,
+      (letter) => ({ ç: "c", ğ: "g", ı: "i", ö: "o", ş: "s", ü: "u" })[letter]!,
+    )
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 48) || task.id.slice(0, 8);
+    .replace(/^-|-$/g, "");
+
+/** The task's part of a branch name. A JIRA branch starts with its issue key so JIRA and Git
+ * link it from the first push; the title remains readable after transliteration. */
+export const branchSlug = (task: Task) => {
+  const title = branchText(task.title);
+  const prefix = task.jira ? `${task.jira.key}-` : "";
+  return (
+    `${prefix}${title}`.slice(0, 64).replace(/-$/, "") || task.id.slice(0, 8)
+  );
+};
 
 /** The Start work settings a label kept for the task: those of its first label that has some. */
 export function labelAgentDefaults(document: TasksDocument, task: Task) {

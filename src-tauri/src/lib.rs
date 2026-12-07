@@ -12,6 +12,7 @@ mod files;
 mod git;
 mod layouts;
 mod lsp;
+pub mod mcp;
 mod notes;
 mod operations;
 mod panels;
@@ -210,6 +211,7 @@ pub fn run() {
             app.manage(WindowStarts::default());
             app.manage(drawings::storage(app.handle()).map_err(std::io::Error::other)?);
             app.manage(requests::start(app.handle()));
+            app.manage(mcp::start(app.handle()));
             let config = &app.config().app.windows[0];
             // `mozaik -i <path>` opens the first window with an IDE on that folder, and
             // `mozaik -t <file>` (outside a Mozaik terminal) with the file in a Text Editor.
@@ -324,6 +326,7 @@ pub fn run() {
             task_schedules::task_schedule_cancel,
             task_jira::task_jira_settings,
             task_jira::task_jira_connect,
+            task_jira::task_jira_set_workflow,
             task_jira::task_jira_refresh,
             task_jira::task_jira_search,
             task_jira::task_jira_add,
@@ -434,6 +437,7 @@ pub fn run() {
                     .stop_all();
                 file_clipboard::clear_own(app);
                 requests::stop();
+                mcp::stop();
             }
         });
 }

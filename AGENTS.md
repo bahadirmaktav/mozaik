@@ -69,9 +69,10 @@ These invariants must remain true:
   is the Tasks agent board (`docs/decisions/036-tasks-agent-board.md`): Rust's GitLab and JIRA
   requests (tokens in `credentials.json`, same-origin redirects only) and remote
   tasks' `git clone`/`git push`, only on the user's connect, search, start, publish, retry or
-  Done, and the read-only JIRA requests of the user's search and add of an issue and the
-  refresh of the issues on the board (on Refresh or when the panel opens); nothing is written
-  to JIRA (`docs/decisions/040-tasks-one-board.md`); nothing polls.
+  Done, and JIRA requests for search, adding and refreshing issues. When explicitly enabled in
+  Tasks settings, an agent start may transition its JIRA issue and Done may add the same
+  session's final summary as a comment or worklog (`docs/decisions/046-tasks-workflow-and-mcp.md`);
+  nothing polls.
 - Shell execution exists only as user-driven interactive PTY sessions in the Terminal plugin,
   the IDE bottom panel's Terminal view (the same sessions, started in the project folder
   the first time that view is shown) and the IDE's coding agent panels, where the user's press
@@ -121,7 +122,9 @@ These invariants must remain true:
   form lists models through `codex app-server`'s `model/list` or `opencode models`, and a chosen
   repository's branches through `git for-each-ref`); Git
   writes (worktree add/remove, clone, add, commit, push) happen only in those Mozaik-owned task
-  folders, with fixed argument vectors. Do not add background command runners, shell integration,
+  folders, with fixed argument vectors. `mozaik --mcp` exposes only the Tasks tools of decision
+  046 and sends authenticated requests to a running Mozaik process; it opens no port and starts
+  work only on an explicit MCP tool call. Do not add background command runners, shell integration,
   terminal path/Git indicators, session persistence, SSH management, custom drawing tools,
   PlantUML or other external renderers, MSVC debugging, attach-to-process, remote or container
   debugging, several debug sessions, debugger downloads, test frameworks other than CTest's tests,

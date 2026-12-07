@@ -41,6 +41,10 @@ mark a platform passed based on browser unit tests or a successful build alone.
     drag/resize responsiveness and close/disposal changes. No arbitrary numeric pass threshold;
     investigate regressions and resource growth. Repeat installation/removal on a disposable
     machine; preserve user recovery data unless removal was explicitly requested.
+13. Create local and JIRA tasks in the installed previous release, including labels, agent
+    prompts and a schedule. Install the new release over it without removing app data: all
+    tasks and schedules remain byte-valid and visible. Uninstall/reinstall without requesting
+    user-data removal and repeat. Record the app data path and compare `tasks.json`.
 
 ## V0.2 terminal qualification
 
@@ -826,6 +830,17 @@ Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent s
 18. Label settings ([042](decisions/042-tasks-label-agent-settings.md)): start a task with a
     label, then open another task with that label: its Start work form shows the same agent,
     model, effort and repository or project, and a branch in the same folder named for it.
+19. Schedule with a hand-edited branch, cancel it, and verify the full form (especially branch
+    and time) returns unchanged. A JIRA title with `ç, ğ, ı, ö, ş, ü` gets readable ASCII and
+    the default `mozaik/<key>-<title>` branch. The Scheduled badge includes its local time.
+20. Resize Description and Prompt from their lower-right handles. Fold Task and Agent in both
+    orders: the other section begins immediately after the folded heading and no field grows.
+21. Remove or move a clean agent worktree's `.git` link before Done: Done succeeds, preserves
+    the unverifiable folder and warns instead of exposing a raw Git/Tauri error.
+22. With a test JIRA, verify the disabled workflow makes no POST. Enable an In Progress status,
+    then Comment and Worklog completion in turn; inspect transition/comment/worklog once each,
+    including a refused transition. Run `mozaik --mcp` from an MCP client, list tasks, add a JIRA
+    issue, and start local and remote work; stop Mozaik and verify the tools refuse safely.
 
 ## Memory and responsiveness (v0.20.0)
 

@@ -1,6 +1,7 @@
 //! JIRA Server/Data Center: issues the user adds to the Tasks board (decision 040). Rust
 //! searches the user's assigned issues, reads the one picked, and reads the added ones again
-//! on Refresh; nothing is written to JIRA and nothing polls.
+//! on Refresh. Optional workflow writes happen only when the user enables them in Tasks
+//! settings and an agent starts or the user marks its task Done; nothing polls.
 //! The PAT stays in Mozaik's token file (`secrets.rs`) and is never serialized for the renderer.
 use crate::{
     files::atomic_write,
@@ -21,9 +22,31 @@ const REFRESH_BATCH: usize = 100;
 
 /// `tasks-jira.json`; the board ID an older Mozaik kept there is ignored.
 #[derive(Serialize, Deserialize, Clone)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 struct Config {
     origin: String,
+    in_progress_status: Option<String>,
+    done_action: DoneAction,
+    worklog_time: Option<String>,
+}
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            origin: String::new(),
+            in_progress_status: None,
+            done_action: DoneAction::None,
+            worklog_time: None,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DoneAction {
+    #[default]
+    None,
+    Comment,
+    Worklog,
 }
 
 #[derive(Serialize)]
@@ -31,6 +54,9 @@ struct Config {
 pub struct JiraSettings {
     origin: Option<String>,
     has_token: bool,
+    in_progress_status: Option<String>,
+    done_action: DoneAction,
+    worklog_time: Option<String>,
 }
 
 pub struct Jira {
@@ -192,6 +218,42 @@ impl Api {
             serde_json::from_slice(&bytes).map_err(|_| "JIRA returned invalid JSON".into())
         }
     }
+    async fn post(
+        &self,
+        path: &str,
+        query: &[(&str, String)],
+        body: Value,
+    ) -> Result<Value, String> {
+        let mut url =
+            Url::parse(&format!("{}{path}", self.origin)).map_err(|error| error.to_string())?;
+        url.query_pairs_mut()
+            .extend_pairs(query.iter().map(|(key, value)| (*key, value.as_str())));
+        let response = self
+            .client
+            .post(url)
+            .bearer_auth(&self.token)
+            .header("Accept", "application/json")
+            .json(&body)
+            .send()
+            .await
+            .map_err(|error| error.to_string())?;
+        let status = response.status();
+        if status.is_redirection() {
+            return Err("JIRA redirected to another origin; enter that origin directly".into());
+        }
+        let bytes = response.bytes().await.map_err(|error| error.to_string())?;
+        if bytes.len() > MAX_BODY {
+            return Err("JIRA's response is too large".into());
+        }
+        if !status.is_success() {
+            return Err(jira_error(status, &bytes));
+        }
+        if bytes.is_empty() {
+            Ok(Value::Null)
+        } else {
+            serde_json::from_slice(&bytes).map_err(|_| "JIRA returned invalid JSON".into())
+        }
+    }
     /// One page of a JQL search: its issues as JIRA returned them.
     async fn search(&self, jql: &str, fields: &str, max: usize) -> Result<Vec<Value>, String> {
         let page = self
@@ -256,6 +318,15 @@ pub async fn task_jira_settings(app: tauri::AppHandle) -> Result<JiraSettings, S
             has_token: config
                 .as_ref()
                 .is_some_and(|config| token(&config.origin).is_ok()),
+            in_progress_status: config
+                .as_ref()
+                .and_then(|config| config.in_progress_status.clone()),
+            done_action: config
+                .as_ref()
+                .map_or(DoneAction::None, |config| config.done_action),
+            worklog_time: config
+                .as_ref()
+                .and_then(|config| config.worklog_time.clone()),
         })
     })
     .await
@@ -277,13 +348,165 @@ pub async fn task_jira_connect(
     let api = Api::with_token(&origin, token.clone())?;
     api.get("/rest/api/2/myself", &[]).await?;
     crate::secrets::set(SERVICE, &origin, &token)?;
-    state.save(&Config {
+    let previous = state.load()?.unwrap_or_default();
+    let config = Config {
         origin: origin.clone(),
-    })?;
+        ..previous
+    };
+    state.save(&config)?;
     Ok(JiraSettings {
         origin: Some(origin),
         has_token: true,
+        in_progress_status: config.in_progress_status,
+        done_action: config.done_action,
+        worklog_time: config.worklog_time,
     })
+}
+
+fn workflow_settings(config: &Config, has_token: bool) -> JiraSettings {
+    JiraSettings {
+        origin: Some(config.origin.clone()),
+        has_token,
+        in_progress_status: config.in_progress_status.clone(),
+        done_action: config.done_action,
+        worklog_time: config.worklog_time.clone(),
+    }
+}
+
+fn valid_worklog(value: &str) -> bool {
+    let mut parts = value.split_whitespace().peekable();
+    if parts.peek().is_none() {
+        return false;
+    }
+    parts.all(|part| {
+        part.is_ascii()
+            && part.len() >= 2
+            && part[..part.len() - 1].chars().all(|c| c.is_ascii_digit())
+            && matches!(part.as_bytes().last(), Some(b'w' | b'd' | b'h' | b'm'))
+    })
+}
+
+#[tauri::command]
+pub async fn task_jira_set_workflow(
+    state: tauri::State<'_, Jira>,
+    in_progress_status: Option<String>,
+    done_action: DoneAction,
+    worklog_time: Option<String>,
+) -> Result<JiraSettings, String> {
+    let mut config = state.load()?.ok_or("Connect JIRA first")?;
+    let status = in_progress_status
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    if status
+        .as_ref()
+        .is_some_and(|value| value.chars().count() > 100 || value.chars().any(char::is_control))
+    {
+        return Err("The JIRA In Progress status must be at most 100 characters".into());
+    }
+    let time = worklog_time
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    if done_action == DoneAction::Worklog && !time.as_deref().is_some_and(valid_worklog) {
+        return Err("Enter a JIRA worklog duration such as 1h 30m".into());
+    }
+    config.in_progress_status = status;
+    config.done_action = done_action;
+    config.worklog_time = time;
+    state.save(&config)?;
+    Ok(workflow_settings(&config, token(&config.origin).is_ok()))
+}
+
+/// If enabled, moves the issue through a transition whose destination has the configured
+/// status name (or whose transition ID was entered). Re-reads the current status first so a
+/// follow-up turn does not attempt the same transition again.
+pub async fn move_to_in_progress(app: &tauri::AppHandle, task_id: &str) -> Result<(), String> {
+    let Some(config) = app.state::<Jira>().load()? else {
+        return Ok(());
+    };
+    let Some(wanted) = config.in_progress_status.as_deref() else {
+        return Ok(());
+    };
+    let task = app
+        .state::<Tasks>()
+        .snapshot()?
+        .tasks
+        .into_iter()
+        .find(|task| task.id == task_id)
+        .ok_or("That task no longer exists")?;
+    let Some(jira) = task.jira else { return Ok(()) };
+    let key = issue_key(&jira.key)?;
+    let api = Api::new(&config)?;
+    let issue = api
+        .get(
+            &format!("/rest/api/2/issue/{key}"),
+            &[("fields", "status".into())],
+        )
+        .await?;
+    if text(&issue, "/fields/status/name").eq_ignore_ascii_case(wanted) {
+        return Ok(());
+    }
+    let transitions = api
+        .get(&format!("/rest/api/2/issue/{key}/transitions"), &[])
+        .await?;
+    let transition = transitions
+        .get("transitions")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|transition| {
+            text(transition, "/id") == wanted
+                || text(transition, "/to/name").eq_ignore_ascii_case(wanted)
+        })
+        .ok_or_else(|| format!("JIRA offers no transition to {wanted:?} for {key}"))?;
+    let id = text(transition, "/id");
+    api.post(
+        &format!("/rest/api/2/issue/{key}/transitions"),
+        &[],
+        serde_json::json!({"transition":{"id":id}}),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Adds the same agent session's final summary as a comment or worklog when enabled.
+pub async fn finish(app: &tauri::AppHandle, key: &str, summary: &str) -> Result<(), String> {
+    let Some(config) = app.state::<Jira>().load()? else {
+        return Ok(());
+    };
+    if config.done_action == DoneAction::None {
+        return Ok(());
+    }
+    let key = issue_key(key)?;
+    let summary = summary.trim();
+    if summary.is_empty() {
+        return Err("The agent has no final summary to send to JIRA".into());
+    }
+    let api = Api::new(&config)?;
+    match config.done_action {
+        DoneAction::None => {}
+        DoneAction::Comment => {
+            api.post(
+                &format!("/rest/api/2/issue/{key}/comment"),
+                &[],
+                serde_json::json!({"body":summary}),
+            )
+            .await?;
+        }
+        DoneAction::Worklog => {
+            let time = config
+                .worklog_time
+                .as_deref()
+                .filter(|value| valid_worklog(value))
+                .ok_or("Set a valid JIRA worklog duration in Tasks settings")?;
+            api.post(
+                &format!("/rest/api/2/issue/{key}/worklog"),
+                &[("adjustEstimate", "auto".into())],
+                serde_json::json!({"timeSpent":time,"comment":summary}),
+            )
+            .await?;
+        }
+    }
+    Ok(())
 }
 
 /// A string or number field as text; anything else is empty.
@@ -454,13 +677,19 @@ fn save<T>(
 #[tauri::command]
 pub async fn task_jira_add(
     app: tauri::AppHandle,
-    state: tauri::State<'_, Jira>,
-    tasks: tauri::State<'_, Tasks>,
     key: String,
     status: Status,
 ) -> Result<Document, String> {
-    let key = issue_key(&key)?.to_owned();
-    let config = state.load()?.ok_or("JIRA is not connected")?;
+    add_issue(&app, &key, status).await
+}
+
+pub async fn add_issue(
+    app: &tauri::AppHandle,
+    key: &str,
+    status: Status,
+) -> Result<Document, String> {
+    let key = issue_key(key)?.to_owned();
+    let config = app.state::<Jira>().load()?.ok_or("JIRA is not connected")?;
     let api = Api::new(&config)?;
     let value = api
         .get(
@@ -470,7 +699,8 @@ pub async fn task_jira_add(
         .await?;
     let issue = parse_issue(&config.origin, &value)
         .ok_or_else(|| format!("JIRA's answer for {key} is incomplete"))?;
-    let tasks = tasks.inner().clone();
+    let tasks = app.state::<Tasks>().inner().clone();
+    let app = app.clone();
     crate::directory::blocking(move || {
         save(&app, &tasks, move |document| {
             document.add_jira_issue(issue, status)
@@ -631,5 +861,19 @@ mod tests {
             jira_error(StatusCode::UNAUTHORIZED, b""),
             "JIRA refused the token (401)"
         );
+    }
+
+    #[test]
+    fn old_connections_default_to_no_workflow_writes_and_worklog_times_are_strict() {
+        let config: Config =
+            serde_json::from_value(json!({"origin":"https://jira.example.com"})).unwrap();
+        assert_eq!(config.done_action, DoneAction::None);
+        assert_eq!(config.in_progress_status, None);
+        for valid in ["1m", "2h", "1h 30m", "2d 4h"] {
+            assert!(valid_worklog(valid), "{valid}");
+        }
+        for invalid in ["", "1", "1 hour", "-1h", "1.5h", "1x", "1h 💥"] {
+            assert!(!valid_worklog(invalid), "{invalid}");
+        }
     }
 }

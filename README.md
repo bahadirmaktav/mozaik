@@ -110,9 +110,15 @@ Mozaik works offline: no accounts, telemetry, updater or remote assets. There ar
 exceptions, both only when you act: the IDE's SonarQube view sends read-only requests to the
 server you enter when you connect or refresh, and the Tasks board talks to the GitLab or JIRA
 server you entered when you connect, search, start, publish or finish a task, search for or
-add a JIRA issue, or refresh the JIRA tasks (also when the panel opens); nothing is written to
-JIRA (a GitLab task clones and pushes its branch). Nothing polls, and every token stays in
+add a JIRA issue, or refresh the JIRA tasks (also when the panel opens). If you enable the
+workflow choices in Settings → Tasks, starting agent work may transition its issue and Done
+may add the agent's final summary as a JIRA comment or worklog. A GitLab task clones and
+pushes its branch. Nothing polls, and every token stays in
 `credentials.json` in Mozaik's config folder, read only by Mozaik's native side.
+
+`mozaik --mcp` starts a stdio MCP server with four Tasks tools: list tasks, add a configured
+JIRA issue, and start local or remote agent work. Keep the desktop app running while using it;
+the MCP process opens no port and forwards each call through Mozaik's normal validation.
 
 Mozaik only starts programs you ask for: your shell in a Terminal, and in the IDE the tools
 listed above. A PowerShell terminal also runs the prompt file you chose in Settings → Terminal
