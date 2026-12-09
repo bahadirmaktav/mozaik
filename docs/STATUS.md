@@ -2453,6 +2453,44 @@ Merged into `main` for v0.20.0.
   v0.24.0 answered `tasks_list` from Claude Code. The new tools have not been called from a client
   against a running app of this build.
 
+## v0.25.0 release preparation
+
+- Version 0.25.0 in `package.json`, `src-tauri/Cargo.toml` and `tauri.conf.json` (and the lock
+  files), and in the README's Status.
+- **What it brings:** a minor release.
+  - Tasks: Start work refuses a branch that is checked out or equals its base, and a GitLab
+    source equal to its target.
+  - `mozaik --mcp` grows from four tools to eight: five Tasks tools that mirror the panel
+    (list, add local or by JIRA key, edit and move except to Done, start or schedule, cancel a
+    schedule) and three Notes tools (list, read, write).
+- **Upgrading from v0.24.0:** `tasks.json`, `task-schedules.json` and the notes folder are
+  unchanged. Of v0.24.0's tools only `tasks_list` keeps its name; `tasks_add_jira`,
+  `tasks_start_local` and `tasks_start_remote` became `tasks_add` and `tasks_start`. An MCP
+  client sees the new list after it restarts its `mozaik --mcp`. Both the app and `mozaik --mcp` must be this version.
+- **Security check.**
+  - **`cargo audit`** (1630 advisories, 526 crates): no vulnerability. `serde`, `serde_core`
+    and `serde_derive` 1.0.229 had been yanked; `cargo update` moved them to 1.0.230. The six
+    allowed warnings are those of v0.21.0.
+  - **`npm audit`:** no vulnerability.
+  - **Dependencies added:** none. The CSP and the capability are unchanged.
+  - **The network:** nothing new. `tasks_add` with a JIRA key and `tasks_start` with GitLab
+    make the requests the panel's same actions make.
+  - **Review of the diff since v0.24.0.** One new process start: the fixed, read-only
+    `git worktree list --porcelain` in the repository the user chose for a local task. The new
+    MCP tools reach only the existing Tasks, agent, schedule and Notes commands, which validate
+    them: a note path is resolved inside the notes folder and checked as the panel's names
+    are, a new note never replaces an existing name, a replace needs the revision just read,
+    and nothing deletes, renames or moves. Done stays with the user. Nothing found.
+- **Checks run for this release (2026-12-09, Windows):**
+  - Rust: tests (206 passed, 1 ignored), Clippy with `-D warnings`, `cargo fmt --check`,
+    `cargo audit` (after the `serde` update);
+  - vitest (220), the format check, `npm audit`, the build and the production offline test;
+  - the full Playwright suite: 164 passed, 1 failed, the rust-analyzer outline/inlay hints
+    scenario of `ide-rust.spec.ts` (flaky since v0.20.1); it then passed three times out of
+    three on its own.
+  - Not done: the installer was not built here. The new MCP tools were not called from a
+    client against a running app of this build.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

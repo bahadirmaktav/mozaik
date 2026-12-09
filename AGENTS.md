@@ -120,7 +120,8 @@ These invariants must remain true:
   password) in the task's own worktree or cache clone, started by the user's Start work, at
   once or at the time the user scheduled while Mozaik runs (`task_schedules.rs`, decision 041; whose
   form lists models through `codex app-server`'s `model/list` or `opencode models`, and a chosen
-  repository's branches through `git for-each-ref`); Git
+  repository's branches through `git for-each-ref` and its checked-out ones through
+  `git worktree list --porcelain`); Git
   writes (worktree add/remove, clone, add, commit, push) happen only in those Mozaik-owned task
   folders, with fixed argument vectors. `mozaik --mcp` exposes only the Tasks tools of decision
   046 and the Notes tools of decision 009, and sends authenticated requests to a running Mozaik process; it opens no port and starts
