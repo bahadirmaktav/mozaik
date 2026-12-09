@@ -46,10 +46,10 @@ pub struct GitLabSettings {
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
-    id: u64,
+    pub(crate) id: u64,
     name: String,
-    path_with_namespace: String,
-    default_branch: Option<String>,
+    pub(crate) path_with_namespace: String,
+    pub(crate) default_branch: Option<String>,
     web_url: String,
 }
 

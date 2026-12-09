@@ -674,8 +674,8 @@ fn repository_root(repository: &str) -> Result<PathBuf, String> {
 #[derive(Serialize, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalBranches {
-    current: Option<String>,
-    local: Vec<String>,
+    pub(crate) current: Option<String>,
+    pub(crate) local: Vec<String>,
     remote: Vec<String>,
     /// Local branches checked out in one of the repository's worktrees (its own folder
     /// included): Git refuses a second checkout of them.

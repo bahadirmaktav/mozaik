@@ -163,108 +163,294 @@ fn take(folder: &Path, token: &str) -> Vec<(String, BridgeRequest)> {
 }
 
 async fn execute(app: &tauri::AppHandle, request: BridgeRequest) -> Result<Value, String> {
+    let arguments = request.arguments;
     match request.tool.as_str() {
-        "tasks_list" => serde_json::to_value(app.state::<crate::tasks::Tasks>().snapshot()?)
-            .map_err(|error| error.to_string()),
-        "tasks_add_jira" => {
-            let key = request
-                .arguments
-                .get("key")
-                .and_then(Value::as_str)
-                .ok_or("tasks_add_jira requires key")?;
-            let document =
-                crate::task_jira::add_issue(app, key, crate::tasks::Status::Todo).await?;
-            let task = document
-                .tasks
-                .iter()
-                .find(|task| {
-                    task.jira
-                        .as_ref()
-                        .is_some_and(|jira| jira.key.eq_ignore_ascii_case(key))
-                })
-                .ok_or("The JIRA task was not added")?;
-            Ok(json!({"taskId":task.id,"key":task.jira.as_ref().unwrap().key,"title":task.title}))
-        }
-        "tasks_start_local" => {
-            let start = serde_json::from_value(request.arguments)
-                .map_err(|error| format!("Invalid local start: {error}"))?;
-            let session =
-                crate::task_agent_processes::task_agent_start_local(app.clone(), start).await?;
-            serde_json::to_value(session).map_err(|error| error.to_string())
-        }
-        "tasks_start_remote" => {
-            let start = serde_json::from_value(request.arguments)
-                .map_err(|error| format!("Invalid remote start: {error}"))?;
-            let session =
-                crate::task_agent_processes::task_agent_start_remote(app.clone(), start).await?;
-            serde_json::to_value(session).map_err(|error| error.to_string())
-        }
-        "tasks_add_local" => {
-            let add: AddLocal = serde_json::from_value(request.arguments)
-                .map_err(|error| format!("Invalid task: {error}"))?;
-            let patch = serde_json::from_value(json!({
-                "descriptionMarkdown": add.description,
-                "priority": add.priority,
-            }))
-            .map_err(|error| format!("Invalid task: {error}"))?;
-            let id = crate::tasks::add_local(app, add.title, add.labels, patch).await?;
-            Ok(json!({ "taskId": id }))
-        }
-        "tasks_list_gitlab_projects" => {
-            let projects = crate::task_gitlab::task_gitlab_projects(app.state()).await?;
-            serde_json::to_value(projects).map_err(|error| error.to_string())
-        }
-        "tasks_schedule_local" | "tasks_schedule_remote" => {
-            let mut arguments = request.arguments;
-            let at = arguments
-                .as_object_mut()
-                .and_then(|object| object.remove("at"))
-                .and_then(|value| value.as_str().map(str::to_owned))
-                .ok_or("A scheduled start requires at")?;
-            let at = parse_time(&at)?;
-            let schedule = if request.tool == "tasks_schedule_local" {
-                let start = serde_json::from_value(arguments)
-                    .map_err(|error| format!("Invalid local start: {error}"))?;
-                crate::task_schedules::task_schedule_local(app.clone(), start, at).await?
-            } else {
-                let start = serde_json::from_value(arguments)
-                    .map_err(|error| format!("Invalid remote start: {error}"))?;
-                crate::task_schedules::task_schedule_remote(app.clone(), start, at).await?
-            };
-            scheduled(&schedule)
-        }
-        "tasks_list_schedules" => {
-            let schedules = crate::task_schedules::task_schedules(app.clone()).await?;
-            schedules
-                .iter()
-                .map(scheduled)
-                .collect::<Result<Vec<_>, _>>()
-                .map(Value::from)
-        }
+        "tasks_list" => list(app),
+        "tasks_add" => add(app, arguments).await,
+        "tasks_update" => update(app, arguments).await,
+        "tasks_start" => start_work(app, arguments).await,
         "tasks_cancel_schedule" => {
-            let task_id = request
-                .arguments
-                .get("taskId")
-                .and_then(Value::as_str)
-                .ok_or("tasks_cancel_schedule requires taskId")?;
-            uuid::Uuid::parse_str(task_id).map_err(|_| "Invalid task ID")?;
-            crate::task_schedules::task_schedule_cancel(app.clone(), task_id.to_owned()).await?;
+            let task_id = text(&arguments, "taskId")?.ok_or("taskId is required")?;
+            uuid::Uuid::parse_str(&task_id).map_err(|_| "Invalid task ID")?;
+            crate::task_schedules::task_schedule_cancel(app.clone(), task_id.clone()).await?;
             Ok(json!({ "cancelled": task_id }))
         }
         _ => Err("Unknown Mozaik Tasks MCP tool".into()),
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct AddLocal {
-    title: String,
-    #[serde(default)]
-    description: Option<String>,
-    #[serde(default)]
-    priority: Option<String>,
-    #[serde(default)]
-    labels: Vec<String>,
+/// A string argument: absent or `null` is `None`, any other type is refused.
+fn text(arguments: &Value, name: &str) -> Result<Option<String>, String> {
+    match arguments.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(value)) => Ok(Some(value.clone())),
+        Some(_) => Err(format!("{name} must be a string")),
+    }
+}
+
+fn only(arguments: &Value, names: &[&str]) -> Result<(), String> {
+    let object = arguments.as_object().ok_or("Arguments must be an object")?;
+    match object.keys().find(|key| !names.contains(&key.as_str())) {
+        Some(key) => Err(format!("Unknown argument {key}")),
+        None => Ok(()),
+    }
+}
+
+/// The board, the scheduled starts and each task's agent session as the panel shows them:
+/// a session's conversation is left out (its count and the agent's summary stay).
+fn list(app: &tauri::AppHandle) -> Result<Value, String> {
+    let document = app.state::<crate::tasks::Tasks>().snapshot()?;
+    let schedules = app.state::<crate::task_schedules::Schedules>().list()?;
+    let sessions = app.state::<crate::task_agents::Sessions>().list()?;
+    let mut value = serde_json::to_value(document).map_err(|error| error.to_string())?;
+    value["schedules"] = schedules
+        .iter()
+        .map(scheduled)
+        .collect::<Result<Vec<_>, _>>()?
+        .into();
+    value["agentSessions"] = sessions
+        .iter()
+        .map(|session| {
+            let mut value = serde_json::to_value(session).map_err(|error| error.to_string())?;
+            if let Some(object) = value.as_object_mut() {
+                object.remove("messages");
+                object.insert("messageCount".into(), session.messages.len().into());
+                object.insert(
+                    "pendingApprovals".into(),
+                    session
+                        .approvals
+                        .iter()
+                        .filter(|approval| approval.resolved_at.is_none())
+                        .count()
+                        .into(),
+                );
+                object.remove("approvals");
+            }
+            Ok(value)
+        })
+        .collect::<Result<Vec<_>, String>>()?
+        .into();
+    Ok(value)
+}
+
+/// A local task, or a JIRA issue by its key (as the panel's add, whoever it is assigned to),
+/// at the end of To Do.
+async fn add(app: &tauri::AppHandle, arguments: Value) -> Result<Value, String> {
+    only(
+        &arguments,
+        &["title", "description", "priority", "labels", "jiraKey"],
+    )?;
+    if let Some(key) = text(&arguments, "jiraKey")? {
+        if ["title", "description", "priority", "labels"]
+            .iter()
+            .any(|name| arguments.get(*name).is_some_and(|value| !value.is_null()))
+        {
+            return Err("A JIRA task's title, description, priority and labels are JIRA's".into());
+        }
+        let document = crate::task_jira::add_issue(app, &key, crate::tasks::Status::Todo).await?;
+        let task = document
+            .tasks
+            .iter()
+            .find(|task| {
+                task.jira
+                    .as_ref()
+                    .is_some_and(|jira| jira.key.eq_ignore_ascii_case(&key))
+            })
+            .ok_or("The JIRA task was not added")?;
+        return Ok(json!({ "taskId": task.id, "title": task.title }));
+    }
+    let title = text(&arguments, "title")?.ok_or("Give a title or a jiraKey")?;
+    let labels: Vec<String> = match arguments.get("labels") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(value) => {
+            serde_json::from_value(value.clone()).map_err(|_| "labels must be a list of strings")?
+        }
+    };
+    let patch = serde_json::from_value(json!({
+        "descriptionMarkdown": text(&arguments, "description")?,
+        "priority": text(&arguments, "priority")?,
+    }))
+    .map_err(|error| format!("Invalid task: {error}"))?;
+    let id = crate::tasks::add_local(app, title.clone(), labels, patch).await?;
+    Ok(json!({ "taskId": id, "title": title }))
+}
+
+/// Edits a task or moves it between To Do, In Progress and In Review, as its details do.
+/// Done stays the user's in the panel: it removes an agent's worktree or clone.
+async fn update(app: &tauri::AppHandle, arguments: Value) -> Result<Value, String> {
+    only(
+        &arguments,
+        &[
+            "taskId",
+            "title",
+            "description",
+            "priority",
+            "labels",
+            "status",
+        ],
+    )?;
+    let task_id = text(&arguments, "taskId")?.ok_or("taskId is required")?;
+    let status = text(&arguments, "status")?;
+    if status.as_deref() == Some("done") {
+        return Err("Only the user moves a task to Done, in Mozaik's Tasks panel".into());
+    }
+    let document = app.state::<crate::tasks::Tasks>().snapshot()?;
+    let task = document
+        .tasks
+        .iter()
+        .find(|task| task.id == task_id)
+        .ok_or("The task no longer exists")?;
+    if task.status == crate::tasks::Status::Done {
+        return Err("The task is done; only the user changes it, in Mozaik's Tasks panel".into());
+    }
+    let mut patch = serde_json::Map::new();
+    for (from, to) in [
+        ("title", "title"),
+        ("description", "descriptionMarkdown"),
+        ("priority", "priority"),
+        ("status", "status"),
+    ] {
+        if let Some(value) = text(&arguments, from)? {
+            patch.insert(to.into(), value.into());
+        }
+    }
+    if let Some(labels) = arguments.get("labels").filter(|value| !value.is_null()) {
+        patch.insert("labels".into(), labels.clone());
+    }
+    if patch.is_empty() {
+        return Err("Nothing to change".into());
+    }
+    let patch =
+        serde_json::from_value(patch.into()).map_err(|error| format!("Invalid change: {error}"))?;
+    let document =
+        crate::tasks::tasks_update_task(app.clone(), app.state(), task_id.clone(), patch).await?;
+    let task = document
+        .tasks
+        .iter()
+        .find(|task| task.id == task_id)
+        .ok_or("The task no longer exists")?;
+    serde_json::to_value(task).map_err(|error| error.to_string())
+}
+
+/// Start work, now or at `at`, in a local repository or a project of the GitLab group, with
+/// the Start work form's defaults: a typed local branch that exists is worked on, a new one
+/// starts from the base ref (the repository's checked-out branch when none is given); the
+/// merge request targets the project's default branch when none is given.
+async fn start_work(app: &tauri::AppHandle, arguments: Value) -> Result<Value, String> {
+    only(
+        &arguments,
+        &[
+            "taskId", "provider", "prompt", "model", "effort", "at", "local", "gitlab",
+        ],
+    )?;
+    let common = json!({
+        "taskId": text(&arguments, "taskId")?.ok_or("taskId is required")?,
+        "provider": text(&arguments, "provider")?.ok_or("provider is required")?,
+        "prompt": text(&arguments, "prompt")?.ok_or("prompt is required")?,
+        "model": text(&arguments, "model")?,
+        "effort": text(&arguments, "effort")?,
+    });
+    let at = text(&arguments, "at")?
+        .map(|value| parse_time(&value))
+        .transpose()?;
+    let place = |name: &str| {
+        arguments
+            .get(name)
+            .filter(|value| !value.is_null())
+            .cloned()
+    };
+    let schedule = match (place("local"), place("gitlab")) {
+        (Some(local), None) => {
+            only(&local, &["repository", "branch", "baseRef"])?;
+            let repository = text(&local, "repository")?.ok_or("local.repository is required")?;
+            let branch = text(&local, "branch")?
+                .ok_or("local.branch is required")?
+                .trim()
+                .to_owned();
+            let branches =
+                crate::task_agents::task_local_branches(app.clone(), repository.clone()).await?;
+            let existing = branches.local.contains(&branch);
+            // An existing branch is worked on as it is: its base ref only has to differ.
+            let base = match text(&local, "baseRef")? {
+                Some(base) => base,
+                None if existing => branches.current.clone().unwrap_or_else(|| "HEAD".into()),
+                None => branches
+                    .current
+                    .clone()
+                    .ok_or("The repository has no branch checked out; give local.baseRef")?,
+            };
+            let mut request = common.clone();
+            request["repository"] = repository.into();
+            request["branch"] = branch.into();
+            request["baseRef"] = base.into();
+            request["existingBranch"] = existing.into();
+            let request = serde_json::from_value(request)
+                .map_err(|error| format!("Invalid start: {error}"))?;
+            match at {
+                Some(at) => Some(
+                    crate::task_schedules::task_schedule_local(app.clone(), request, at).await?,
+                ),
+                None => {
+                    crate::task_agent_processes::task_agent_start_local(app.clone(), request)
+                        .await?;
+                    None
+                }
+            }
+        }
+        (None, Some(gitlab)) => {
+            only(&gitlab, &["project", "sourceBranch", "targetBranch"])?;
+            let path = text(&gitlab, "project")?.ok_or("gitlab.project is required")?;
+            let projects = crate::task_gitlab::task_gitlab_projects(app.state()).await?;
+            let project = projects
+                .iter()
+                .find(|project| {
+                    project
+                        .path_with_namespace
+                        .eq_ignore_ascii_case(path.trim())
+                })
+                .ok_or_else(|| {
+                    let known: Vec<&str> = projects
+                        .iter()
+                        .take(50)
+                        .map(|project| project.path_with_namespace.as_str())
+                        .collect();
+                    format!(
+                        "GitLab project {path} is not in the group set in Mozaik; its projects: {}",
+                        known.join(", ")
+                    )
+                })?;
+            let target = match text(&gitlab, "targetBranch")? {
+                Some(target) => target,
+                None => project
+                    .default_branch
+                    .clone()
+                    .ok_or("The project has no default branch; give gitlab.targetBranch")?,
+            };
+            let mut request = common.clone();
+            request["projectId"] = project.id.into();
+            request["targetBranch"] = target.into();
+            request["sourceBranch"] = text(&gitlab, "sourceBranch")?
+                .ok_or("gitlab.sourceBranch is required")?
+                .into();
+            let request = serde_json::from_value(request)
+                .map_err(|error| format!("Invalid start: {error}"))?;
+            match at {
+                Some(at) => Some(
+                    crate::task_schedules::task_schedule_remote(app.clone(), request, at).await?,
+                ),
+                None => {
+                    crate::task_agent_processes::task_agent_start_remote(app.clone(), request)
+                        .await?;
+                    None
+                }
+            }
+        }
+        _ => return Err("Give either local or gitlab".into()),
+    };
+    match schedule {
+        Some(schedule) => Ok(json!({ "scheduled": scheduled(&schedule)? })),
+        None => Ok(json!({ "started": common["taskId"] })),
+    }
 }
 
 /// A kept schedule with its time also as an RFC 3339 UTC timestamp, for the agent to read.
@@ -360,78 +546,47 @@ fn parse_time(text: &str) -> Result<u64, String> {
         .map_err(|_| invalid())
 }
 
-const INSTRUCTIONS: &str = "Use these tools to work with the Tasks board of the running Mozaik app: list tasks, add local tasks or JIRA issues by their key, and start or schedule coding agent work on a task in a local repository or a GitLab project. A task gets its own new branch: never its base ref, the merge request's target, or a branch checked out in a worktree.";
-
-fn local_start() -> Value {
-    json!({
-        "taskId":{"type":"string","description":"The task's id from tasks_list or an add tool"},
-        "provider":{"type":"string","enum":["codex","claude","opencode"]},
-        "repository":{"type":"string","description":"Absolute path of the Git repository's root folder"},
-        "baseRef":{"type":"string","description":"Branch or ref the new branch starts from"},
-        "branch":{"type":"string","description":"The task's branch; a new name unless existingBranch"},
-        "existingBranch":{"type":"boolean","description":"true to work on a local branch that exists and is not checked out anywhere"},
-        "prompt":{"type":"string","description":"What the agent is asked to do"},
-        "model":{"type":["string","null"],"description":"null for the provider's default"},
-        "effort":{"type":["string","null"],"description":"null for the default"}
-    })
-}
-
-fn remote_start() -> Value {
-    json!({
-        "taskId":{"type":"string","description":"The task's id from tasks_list or an add tool"},
-        "provider":{"type":"string","enum":["codex","claude","opencode"]},
-        "projectId":{"type":"integer","description":"A project id from tasks_list_gitlab_projects"},
-        "targetBranch":{"type":"string","description":"The merge request's target, usually the project's default branch"},
-        "sourceBranch":{"type":"string","description":"The task's new branch, different from targetBranch"},
-        "prompt":{"type":"string","description":"What the agent is asked to do"},
-        "model":{"type":["string","null"],"description":"null for the provider's default"},
-        "effort":{"type":["string","null"],"description":"null for the default"}
-    })
-}
-
-fn with_time(mut properties: Value) -> Value {
-    properties["at"] = json!({"type":"string","description":"When to start: RFC 3339 with an offset, for example 2026-12-10T09:30:00+03:00; within a year. Mozaik must be running then."});
-    properties
-}
+const INSTRUCTIONS: &str = "Tools for the Tasks board of the running Mozaik app. tasks_list shows the tasks, scheduled starts and agent sessions. tasks_add adds a local task or a JIRA issue by its key. tasks_update edits a task or moves it between todo, in_progress and in_review (Done and deletion stay the user's in the panel). tasks_start starts or schedules a coding agent on a task in a local repository or a GitLab project, on a branch of its own: never its base ref, the merge request's target, or a branch checked out in a worktree.";
 
 fn tools() -> Value {
-    const LOCAL: [&str; 9] = [
-        "taskId",
-        "provider",
-        "repository",
-        "baseRef",
-        "branch",
-        "existingBranch",
-        "prompt",
-        "model",
-        "effort",
-    ];
-    const REMOTE: [&str; 8] = [
-        "taskId",
-        "provider",
-        "projectId",
-        "targetBranch",
-        "sourceBranch",
-        "prompt",
-        "model",
-        "effort",
-    ];
-    let timed = |names: &[&'static str]| {
-        let mut names: Vec<&'static str> = names.to_vec();
-        names.push("at");
-        names
-    };
+    let priority = json!({"type":"string","enum":["low","medium","high"]});
+    let labels = json!({"type":"array","items":{"type":"string"}});
     json!([
-        {"name":"tasks_list","description":"List Mozaik tasks and their current board state.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
-        {"name":"tasks_add_local","description":"Add a local task at the end of Mozaik's To Do column.","inputSchema":{"type":"object","properties":{"title":{"type":"string"},"description":{"type":"string","description":"Markdown"},"priority":{"type":"string","enum":["low","medium","high"]},"labels":{"type":"array","items":{"type":"string"}}},"required":["title"],"additionalProperties":false}},
-        {"name":"tasks_add_jira","description":"Add one JIRA issue to Mozaik's To Do column by its key, as the panel's add does; it need not be assigned to the user. JIRA must already be connected in Mozaik.","inputSchema":{"type":"object","properties":{"key":{"type":"string","description":"JIRA issue key, for example MOZ-42"}},"required":["key"],"additionalProperties":false}},
-        {"name":"tasks_list_gitlab_projects","description":"List the projects of the GitLab group set in Mozaik, with their ids and default branches.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
-        {"name":"tasks_start_local","description":"Start a Mozaik coding agent now for an existing task in a local Git repository.","inputSchema":{"type":"object","properties":local_start(),"required":LOCAL,"additionalProperties":false}},
-        {"name":"tasks_start_remote","description":"Start a Mozaik coding agent now for an existing task in a configured GitLab project.","inputSchema":{"type":"object","properties":remote_start(),"required":REMOTE,"additionalProperties":false}},
-        {"name":"tasks_schedule_local","description":"Schedule a Mozaik coding agent's start for an existing task in a local Git repository. A new time replaces the task's earlier schedule.","inputSchema":{"type":"object","properties":with_time(local_start()),"required":timed(&LOCAL),"additionalProperties":false}},
-        {"name":"tasks_schedule_remote","description":"Schedule a Mozaik coding agent's start for an existing task in a configured GitLab project. A new time replaces the task's earlier schedule.","inputSchema":{"type":"object","properties":with_time(remote_start()),"required":timed(&REMOTE),"additionalProperties":false}},
-        {"name":"tasks_list_schedules","description":"List the scheduled agent starts, with failed ones and their errors.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
-        {"name":"tasks_cancel_schedule","description":"Cancel a task's scheduled start, or clear one that failed.","inputSchema":{"type":"object","properties":{"taskId":{"type":"string"}},"required":["taskId"],"additionalProperties":false}}
+        {"name":"tasks_list","description":"List Mozaik's tasks with their board state, the scheduled agent starts and each task's agent session (state, workspace, summary).","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
+        {"name":"tasks_add","description":"Add a task at the end of Mozaik's To Do column: a local task with a title, or a JIRA issue by its key as the panel adds one (it need not be assigned to the user; JIRA must be connected in Mozaik, and a JIRA task's fields are JIRA's).","inputSchema":{"type":"object","properties":{
+            "title":{"type":"string","description":"A local task's title"},
+            "description":{"type":"string","description":"A local task's Markdown description"},
+            "priority":priority,
+            "labels":labels,
+            "jiraKey":{"type":"string","description":"Instead of a title: a JIRA issue key, for example MOZ-42"}
+        },"additionalProperties":false}},
+        {"name":"tasks_update","description":"Change a task as its details do: title, description, priority and labels of a local task, and the column of any task that is not done. Moving to or out of Done is the user's, in the panel.","inputSchema":{"type":"object","properties":{
+            "taskId":{"type":"string"},
+            "title":{"type":"string"},
+            "description":{"type":"string","description":"Markdown"},
+            "priority":priority,
+            "labels":labels,
+            "status":{"type":"string","enum":["todo","in_progress","in_review"]}
+        },"required":["taskId"],"additionalProperties":false}},
+        {"name":"tasks_start","description":"Start a coding agent on a task now, or schedule it with at, in a local Git repository (a worktree) or a project of the GitLab group set in Mozaik (a clone that pushes and opens one merge request). A new schedule replaces the task's earlier one.","inputSchema":{"type":"object","properties":{
+            "taskId":{"type":"string"},
+            "provider":{"type":"string","enum":["codex","claude","opencode"]},
+            "prompt":{"type":"string","description":"What the agent does: written from the task's title and description, or its saved agentPrompt"},
+            "model":{"type":"string","description":"Omit for the provider's default"},
+            "effort":{"type":"string","description":"Omit for the default"},
+            "at":{"type":"string","description":"Omit to start now; otherwise RFC 3339 with an offset, for example 2026-12-10T09:30:00+03:00, within a year. Mozaik must be running then."},
+            "local":{"type":"object","properties":{
+                "repository":{"type":"string","description":"Absolute path of the repository's root folder"},
+                "branch":{"type":"string","description":"The task's branch: a new name, or an existing local branch that is not checked out anywhere"},
+                "baseRef":{"type":"string","description":"Where a new branch starts; omit for the repository's checked-out branch"}
+            },"required":["repository","branch"],"additionalProperties":false},
+            "gitlab":{"type":"object","properties":{
+                "project":{"type":"string","description":"The project's path, for example team/api"},
+                "sourceBranch":{"type":"string","description":"The task's new branch"},
+                "targetBranch":{"type":"string","description":"Omit for the project's default branch"}
+            },"required":["project","sourceBranch"],"additionalProperties":false}
+        },"required":["taskId","provider","prompt"],"additionalProperties":false}},
+        {"name":"tasks_cancel_schedule","description":"Cancel a task's scheduled agent start, or clear one that failed.","inputSchema":{"type":"object","properties":{"taskId":{"type":"string"}},"required":["taskId"],"additionalProperties":false}}
     ])
 }
 
@@ -567,10 +722,24 @@ mod tests {
     }
 
     #[test]
+    fn arguments_are_named_and_typed() {
+        let arguments = json!({"taskId":"a","model":null,"labels":["x"]});
+        assert_eq!(text(&arguments, "taskId"), Ok(Some("a".into())));
+        assert_eq!(text(&arguments, "model"), Ok(None));
+        assert_eq!(text(&arguments, "effort"), Ok(None));
+        assert!(text(&arguments, "labels").is_err());
+        assert!(only(&arguments, &["taskId", "model", "labels"]).is_ok());
+        assert_eq!(
+            only(&arguments, &["taskId", "model"]),
+            Err("Unknown argument labels".into())
+        );
+    }
+
+    #[test]
     fn every_tool_requires_only_properties_it_declares() {
         let tools = tools();
         let tools = tools.as_array().unwrap();
-        assert_eq!(tools.len(), 10);
+        assert_eq!(tools.len(), 5);
         for tool in tools {
             let schema = &tool["inputSchema"];
             let properties = schema["properties"].as_object().unwrap();

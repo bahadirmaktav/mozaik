@@ -2440,12 +2440,13 @@ Merged into `main` for v0.20.0.
   source branch equal to its target: the form says so and disables Start, and Rust refuses
   them again on start and schedule, MCP calls included
   ([036](decisions/036-tasks-agent-board.md)).
-- `mozaik --mcp` adds `tasks_add_local`, `tasks_list_gitlab_projects`,
-  `tasks_schedule_local`/`tasks_schedule_remote` (RFC 3339 time with an offset),
-  `tasks_list_schedules` and `tasks_cancel_schedule`, each on the existing commands and their
-  checks ([046](decisions/046-tasks-workflow-and-mcp.md)). A v0.23.0 app does not answer
+- `mozaik --mcp` has five tools: `tasks_list` (with schedules and agent sessions),
+  `tasks_add` (local or a JIRA key), `tasks_update` (fields and columns, not Done),
+  `tasks_start` (local or GitLab, now or at an RFC 3339 time with an offset) and
+  `tasks_cancel_schedule`, each on the existing commands and their checks
+  ([046](decisions/046-tasks-workflow-and-mcp.md)). A v0.23.0 app does not answer
   `mozaik --mcp` at all ("Mozaik is not running"): its bridge came with v0.24.0.
-- Checks (2026-12-09, Windows): Rust tests (204 passed, 1 ignored), Clippy, the Rust
+- Checks (2026-12-09, Windows): Rust tests (205 passed, 1 ignored), Clippy, the Rust
   format check, vitest, the build and the Tasks Playwright file (17 passed). The installed
   v0.24.0 answered `tasks_list` from Claude Code. The new tools have not been called from a client
   against a running app of this build.
