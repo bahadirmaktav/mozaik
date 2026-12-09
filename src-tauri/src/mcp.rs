@@ -210,16 +210,6 @@ async fn execute(app: &tauri::AppHandle, request: BridgeRequest) -> Result<Value
             let id = crate::tasks::add_local(app, add.title, add.labels, patch).await?;
             Ok(json!({ "taskId": id }))
         }
-        "tasks_search_jira" => {
-            let query = request
-                .arguments
-                .get("query")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            let results = crate::task_jira::task_jira_search(app.state(), query).await?;
-            serde_json::to_value(results).map_err(|error| error.to_string())
-        }
         "tasks_list_gitlab_projects" => {
             let projects = crate::task_gitlab::task_gitlab_projects(app.state()).await?;
             serde_json::to_value(projects).map_err(|error| error.to_string())
@@ -370,7 +360,7 @@ fn parse_time(text: &str) -> Result<u64, String> {
         .map_err(|_| invalid())
 }
 
-const INSTRUCTIONS: &str = "Use these tools to work with the Tasks board of the running Mozaik app: list tasks, add local tasks or the user's JIRA issues (search JIRA first when no key is given), and start or schedule coding agent work on a task in a local repository or a GitLab project. A task gets its own new branch: never its base ref, the merge request's target, or a branch checked out in a worktree.";
+const INSTRUCTIONS: &str = "Use these tools to work with the Tasks board of the running Mozaik app: list tasks, add local tasks or JIRA issues by their key, and start or schedule coding agent work on a task in a local repository or a GitLab project. A task gets its own new branch: never its base ref, the merge request's target, or a branch checked out in a worktree.";
 
 fn local_start() -> Value {
     json!({
@@ -434,8 +424,7 @@ fn tools() -> Value {
     json!([
         {"name":"tasks_list","description":"List Mozaik tasks and their current board state.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
         {"name":"tasks_add_local","description":"Add a local task at the end of Mozaik's To Do column.","inputSchema":{"type":"object","properties":{"title":{"type":"string"},"description":{"type":"string","description":"Markdown"},"priority":{"type":"string","enum":["low","medium","high"]},"labels":{"type":"array","items":{"type":"string"}}},"required":["title"],"additionalProperties":false}},
-        {"name":"tasks_search_jira","description":"Search the open JIRA issues assigned to the user (text, or an issue key). JIRA must already be connected in Mozaik.","inputSchema":{"type":"object","properties":{"query":{"type":"string","description":"Empty for all of them, newest first"}},"required":["query"],"additionalProperties":false}},
-        {"name":"tasks_add_jira","description":"Add one JIRA issue to Mozaik's To Do column. JIRA must already be connected in Mozaik.","inputSchema":{"type":"object","properties":{"key":{"type":"string","description":"JIRA issue key, for example MOZ-42"}},"required":["key"],"additionalProperties":false}},
+        {"name":"tasks_add_jira","description":"Add one JIRA issue to Mozaik's To Do column by its key, as the panel's add does; it need not be assigned to the user. JIRA must already be connected in Mozaik.","inputSchema":{"type":"object","properties":{"key":{"type":"string","description":"JIRA issue key, for example MOZ-42"}},"required":["key"],"additionalProperties":false}},
         {"name":"tasks_list_gitlab_projects","description":"List the projects of the GitLab group set in Mozaik, with their ids and default branches.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
         {"name":"tasks_start_local","description":"Start a Mozaik coding agent now for an existing task in a local Git repository.","inputSchema":{"type":"object","properties":local_start(),"required":LOCAL,"additionalProperties":false}},
         {"name":"tasks_start_remote","description":"Start a Mozaik coding agent now for an existing task in a configured GitLab project.","inputSchema":{"type":"object","properties":remote_start(),"required":REMOTE,"additionalProperties":false}},
@@ -581,7 +570,7 @@ mod tests {
     fn every_tool_requires_only_properties_it_declares() {
         let tools = tools();
         let tools = tools.as_array().unwrap();
-        assert_eq!(tools.len(), 11);
+        assert_eq!(tools.len(), 10);
         for tool in tools {
             let schema = &tool["inputSchema"];
             let properties = schema["properties"].as_object().unwrap();

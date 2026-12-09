@@ -2440,7 +2440,7 @@ Merged into `main` for v0.20.0.
   source branch equal to its target: the form says so and disables Start, and Rust refuses
   them again on start and schedule, MCP calls included
   ([036](decisions/036-tasks-agent-board.md)).
-- `mozaik --mcp` adds `tasks_add_local`, `tasks_search_jira`, `tasks_list_gitlab_projects`,
+- `mozaik --mcp` adds `tasks_add_local`, `tasks_list_gitlab_projects`,
   `tasks_schedule_local`/`tasks_schedule_remote` (RFC 3339 time with an offset),
   `tasks_list_schedules` and `tasks_cancel_schedule`, each on the existing commands and their
   checks ([046](decisions/046-tasks-workflow-and-mcp.md)). A v0.23.0 app does not answer

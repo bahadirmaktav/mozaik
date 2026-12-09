@@ -22,8 +22,8 @@ external coding agent add a JIRA issue to Mozaik and start its work.
 - Title, description, priority and labels remain JIRA-owned and read only in Mozaik.
 - `mozaik --mcp` is a stdio MCP server in the existing executable. It exposes only
   the Tasks tools: `tasks_list`, `tasks_add_local` (a local task at the end of To Do, with
-  an optional description, priority and labels), `tasks_search_jira` (the same search of the
-  user's open assigned issues as the add dialog), `tasks_add_jira`,
+  an optional description, priority and labels), `tasks_add_jira` (an issue by its key, as the
+  panel adds one; it need not be assigned to the user),
   `tasks_list_gitlab_projects` (the group's projects, as the Start work form reads them),
   `tasks_start_local`, `tasks_start_remote`, `tasks_schedule_local` and
   `tasks_schedule_remote` (the Start work form's Schedule: the same checks and
