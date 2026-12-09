@@ -732,10 +732,15 @@ fn fit_description(text: String) -> String {
 }
 /// UTC timestamp in RFC 3339 form, without a date-time dependency.
 pub(crate) fn now() -> String {
-    let seconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    rfc3339(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0),
+    )
+}
+/// Seconds since the Unix epoch as a UTC timestamp in RFC 3339 form.
+pub(crate) fn rfc3339(seconds: u64) -> String {
     let (days, rest) = ((seconds / 86_400) as i64, seconds % 86_400);
     // Civil-from-days (Howard Hinnant).
     let z = days + 719_468;
@@ -882,6 +887,27 @@ async fn change<T: Send + 'static>(
         let (document, _) = tasks.update(work)?;
         let _ = app.emit("tasks-changed", &document);
         Ok(document)
+    })
+    .await
+}
+/// Adds a local task at the end of To Do, with its description and priority in the same save
+/// (the MCP tool's add; the panel creates a task and edits it in place).
+pub(crate) async fn add_local(
+    app: &tauri::AppHandle,
+    title: String,
+    labels: Vec<String>,
+    patch: TaskPatch,
+) -> Result<String, String> {
+    let tasks = app.state::<Tasks>().inner().clone();
+    let app = app.clone();
+    blocking(move || {
+        let (document, id) = tasks.update(move |d| {
+            let id = d.create_task(&labels, Status::Todo, &title)?;
+            d.update_task(&id, patch)?;
+            Ok(id)
+        })?;
+        let _ = app.emit("tasks-changed", &document);
+        Ok(id)
     })
     .await
 }

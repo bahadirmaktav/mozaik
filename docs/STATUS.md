@@ -2433,6 +2433,23 @@ Merged into `main` for v0.20.0.
     list, the MCP tools from a client, and the MCP buttons with installed Codex, Claude Code
     and OpenCode. The mock JIRA server was started for a hand check of the settings.
 
+## After v0.24.0
+
+- Start work refuses a task branch that is checked out in a worktree (the repository's own
+  folder included; `git worktree add` failed there), one named as its base ref, and a GitLab
+  source branch equal to its target: the form says so and disables Start, and Rust refuses
+  them again on start and schedule, MCP calls included
+  ([036](decisions/036-tasks-agent-board.md)).
+- `mozaik --mcp` adds `tasks_add_local`, `tasks_search_jira`, `tasks_list_gitlab_projects`,
+  `tasks_schedule_local`/`tasks_schedule_remote` (RFC 3339 time with an offset),
+  `tasks_list_schedules` and `tasks_cancel_schedule`, each on the existing commands and their
+  checks ([046](decisions/046-tasks-workflow-and-mcp.md)). A v0.23.0 app does not answer
+  `mozaik --mcp` at all ("Mozaik is not running"): its bridge came with v0.24.0.
+- Checks (2026-12-09, Windows): Rust tests (204 passed, 1 ignored), Clippy, the Rust
+  format check, vitest, the build and the Tasks Playwright file (17 passed). The installed
+  v0.24.0 answered `tasks_list` from Claude Code. The new tools have not been called from a client
+  against a running app of this build.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,
