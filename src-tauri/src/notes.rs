@@ -249,6 +249,98 @@ pub fn create(root: &Path, group: &str, title: &str) -> Result<String, String> {
         .map_err(exists_error("note", &title))?;
     Ok(relative(root, &file))
 }
+/// The MCP tool's write: `path` names a note by its groups and title (`.md` optional).
+/// A missing note is created, with any missing groups, and never replaces a file; an existing
+/// one gets `text` at its end (`append`) or is replaced only at the `revision` it was read at.
+/// The panel's own rules apply: names, the folder bounds, revision checks, atomic saves.
+pub fn put(
+    root: &Path,
+    path: &str,
+    text: &str,
+    revision: Option<&str>,
+    append: bool,
+) -> Result<(String, FileData), String> {
+    // Checked before anything is created, so a refused text leaves no empty note behind.
+    if text.chars().count() > MAX_CONTENT {
+        return Err(format!("A note can have at most {MAX_CONTENT} characters"));
+    }
+    let path = path.trim().trim_matches('/');
+    let stem = if is_note(path) {
+        &path[..path.len() - 3]
+    } else {
+        path
+    };
+    let (group, title) = stem.rsplit_once('/').unwrap_or(("", stem));
+    let title = check_title(title)?;
+    let note = if group.is_empty() {
+        format!("{title}.md")
+    } else {
+        format!("{group}/{title}.md")
+    };
+    let file = resolve(root, &note)?;
+    if file.exists() {
+        let current = read(root, &note)?;
+        let text = if append {
+            if revision.is_some_and(|revision| revision != current.revision) {
+                return Err(format!("The note {note} changed since it was read"));
+            }
+            let mut joined = current.text.clone();
+            if !joined.is_empty() {
+                while !joined.ends_with("\n\n") {
+                    joined.push('\n');
+                }
+            }
+            joined.push_str(text);
+            joined
+        } else {
+            if revision.is_none() {
+                return Err(format!(
+                    "The note {note} exists: read it first and pass its revision, or append"
+                ));
+            }
+            text.to_owned()
+        };
+        let saved = write(
+            root,
+            &note,
+            text,
+            revision.unwrap_or(&current.revision).to_owned(),
+            current.bom,
+            current.ending,
+            Some(current.encoding),
+        )?;
+        return Ok((note, saved));
+    }
+    if revision.is_some() {
+        return Err(format!("The note {note} no longer exists"));
+    }
+    let mut parent = String::new();
+    for name in group.split('/').filter(|name| !name.is_empty()) {
+        let name = check_group_name(name)?;
+        let child = if parent.is_empty() {
+            name.clone()
+        } else {
+            format!("{parent}/{name}")
+        };
+        if !resolve(root, &child)?.exists() {
+            create_group(root, &parent, &name)?;
+        }
+        group_dir(root, &child)?;
+        parent = child;
+    }
+    let created = create(root, &parent, &title)?;
+    let empty = read(root, &created)?;
+    let saved = write(
+        root,
+        &created,
+        text.to_owned(),
+        empty.revision,
+        false,
+        empty.ending,
+        None,
+    )?;
+    Ok((created, saved))
+}
 pub fn create_group(root: &Path, parent: &str, name: &str) -> Result<String, String> {
     let name = check_group_name(name)?;
     let directory = group_dir(root, parent)?.join(&name);
@@ -328,7 +420,7 @@ fn folder(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     crate::preferences::notes_folder(app)?.ok_or_else(|| NO_FOLDER.into())
 }
 /// Runs `work` in the notes folder off the main thread.
-async fn in_folder<T: Send + 'static>(
+pub(crate) async fn in_folder<T: Send + 'static>(
     app: tauri::AppHandle,
     work: impl FnOnce(&Path) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
@@ -431,6 +523,33 @@ mod tests {
             listing.groups,
             listing.notes.into_iter().map(|n| n.path).collect(),
         )
+    }
+
+    #[test]
+    fn put_creates_appends_and_replaces_only_at_the_read_revision() {
+        let (_dir, root) = folder();
+        // A new note with its missing groups; the title is the file name.
+        let (path, _) = put(&root, "Rust/Async/Pinning", "# Pinning\n", None, false).unwrap();
+        assert_eq!(path, "Rust/Async/Pinning.md");
+        assert_eq!(paths(&root).0, ["Rust", "Rust/Async"]);
+        // Appending adds a blank line first; the same path with .md is the same note.
+        put(&root, "Rust/Async/Pinning.md", "More.", None, true).unwrap();
+        let note = read(&root, &path).unwrap();
+        assert_eq!(note.text, "# Pinning\n\nMore.");
+        // A replace needs the revision it was read at, and a stale one is refused.
+        assert!(put(&root, &path, "New", None, false).is_err());
+        put(&root, &path, "New", Some(&note.revision), false).unwrap();
+        assert!(put(&root, &path, "Again", Some(&note.revision), false).is_err());
+        assert_eq!(read(&root, &path).unwrap().text, "New");
+        // A revision for a note that does not exist is refused, as are paths out of the folder.
+        assert!(put(&root, "Rust/Other", "x", Some(&note.revision), false).is_err());
+        for wrong in ["../Escape", ".hidden/Note", "Rust/.Note", ""] {
+            assert!(put(&root, wrong, "x", None, false).is_err(), "{wrong}");
+        }
+        // A text that is too long creates nothing.
+        let long = "x".repeat(MAX_CONTENT + 1);
+        assert!(put(&root, "Long/Note", &long, None, false).is_err());
+        assert!(!root.join("Long").exists());
     }
 
     #[test]

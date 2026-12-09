@@ -1,4 +1,4 @@
-//! A narrow stdio MCP bridge for the Tasks module. `mozaik --mcp` speaks MCP to an agent and
+//! A narrow stdio MCP bridge for the Tasks and Notes modules. `mozaik --mcp` speaks MCP to an agent and
 //! exchanges authenticated files with one running Mozaik process; only the app process reads
 //! tasks, talks to JIRA, or starts an agent. No port or renderer permission is opened.
 use notify::{RecursiveMode, Watcher};
@@ -175,8 +175,59 @@ async fn execute(app: &tauri::AppHandle, request: BridgeRequest) -> Result<Value
             crate::task_schedules::task_schedule_cancel(app.clone(), task_id.clone()).await?;
             Ok(json!({ "cancelled": task_id }))
         }
-        _ => Err("Unknown Mozaik Tasks MCP tool".into()),
+        "notes_list" => {
+            only(&arguments, &[])?;
+            let listing = crate::notes::in_folder(app.clone(), crate::notes::scan).await?;
+            Ok(json!({
+                "groups": listing.groups,
+                "notes": listing.notes,
+                "truncated": listing.truncated,
+            }))
+        }
+        "notes_read" => {
+            only(&arguments, &["path"])?;
+            let path = note_path(&text(&arguments, "path")?.ok_or("path is required")?);
+            let read = path.clone();
+            let note =
+                crate::notes::in_folder(app.clone(), move |root| crate::notes::read(root, &read))
+                    .await?;
+            Ok(note_value(&path, &note))
+        }
+        "notes_write" => {
+            only(&arguments, &["path", "text", "revision", "append"])?;
+            let path = text(&arguments, "path")?.ok_or("path is required")?;
+            let body = text(&arguments, "text")?.ok_or("text is required")?;
+            let revision = text(&arguments, "revision")?;
+            let append = match arguments.get("append") {
+                None | Some(Value::Null) => false,
+                Some(Value::Bool(value)) => *value,
+                Some(_) => return Err("append must be a boolean".into()),
+            };
+            let (path, note) = crate::notes::in_folder(app.clone(), move |root| {
+                crate::notes::put(root, &path, &body, revision.as_deref(), append)
+            })
+            .await?;
+            let mut value = note_value(&path, &note);
+            value.as_object_mut().map(|object| object.remove("text"));
+            Ok(value)
+        }
+        _ => Err("Unknown Mozaik MCP tool".into()),
     }
+}
+
+/// A note's path relative to the notes folder, `.md` added when the title is given alone.
+fn note_path(path: &str) -> String {
+    let path = path.trim().trim_matches('/');
+    if path.len() > 3 && path[path.len() - 3..].eq_ignore_ascii_case(".md") {
+        path.to_owned()
+    } else {
+        format!("{path}.md")
+    }
+}
+
+/// What an agent needs of a note: where it is, its text and the revision a replace names.
+fn note_value(path: &str, note: &crate::files::FileData) -> Value {
+    json!({ "path": path, "text": note.text, "revision": note.revision })
 }
 
 /// A string argument: absent or `null` is `None`, any other type is refused.
@@ -546,7 +597,7 @@ fn parse_time(text: &str) -> Result<u64, String> {
         .map_err(|_| invalid())
 }
 
-const INSTRUCTIONS: &str = "Tools for the Tasks board of the running Mozaik app. tasks_list shows the tasks, scheduled starts and agent sessions. tasks_add adds a local task or a JIRA issue by its key. tasks_update edits a task or moves it between todo, in_progress and in_review (Done and deletion stay the user's in the panel). tasks_start starts or schedules a coding agent on a task in a local repository or a GitLab project, on a branch of its own: never its base ref, the merge request's target, or a branch checked out in a worktree.";
+const INSTRUCTIONS: &str = "Tools of the running Mozaik app. Notes: notes are Markdown files of the notes folder the user chose, named by their title, in groups (subfolders); notes_list shows them, notes_read reads one, notes_write adds a note (creating its groups), appends to one, or replaces one read before. Tasks: tasks_list shows the tasks, scheduled starts and agent sessions. tasks_add adds a local task or a JIRA issue by its key. tasks_update edits a task or moves it between todo, in_progress and in_review (Done and deletion stay the user's in the panel). tasks_start starts or schedules a coding agent on a task in a local repository or a GitLab project, on a branch of its own: never its base ref, the merge request's target, or a branch checked out in a worktree.";
 
 fn tools() -> Value {
     let priority = json!({"type":"string","enum":["low","medium","high"]});
@@ -586,7 +637,15 @@ fn tools() -> Value {
                 "targetBranch":{"type":"string","description":"Omit for the project's default branch"}
             },"required":["project","sourceBranch"],"additionalProperties":false}
         },"required":["taskId","provider","prompt"],"additionalProperties":false}},
-        {"name":"tasks_cancel_schedule","description":"Cancel a task's scheduled agent start, or clear one that failed.","inputSchema":{"type":"object","properties":{"taskId":{"type":"string"}},"required":["taskId"],"additionalProperties":false}}
+        {"name":"tasks_cancel_schedule","description":"Cancel a task's scheduled agent start, or clear one that failed.","inputSchema":{"type":"object","properties":{"taskId":{"type":"string"}},"required":["taskId"],"additionalProperties":false}},
+        {"name":"notes_list","description":"List the groups and notes of Mozaik's notes folder: each note's path (groups/Title.md), title and modification time.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
+        {"name":"notes_read","description":"Read a note's Markdown text and its revision.","inputSchema":{"type":"object","properties":{"path":{"type":"string","description":"The note's path from notes_list, for example Rust/Async/Pinning.md"}},"required":["path"],"additionalProperties":false}},
+        {"name":"notes_write","description":"Write a Markdown note. A new path creates the note and any missing groups, never replacing a file. For an existing note, append adds the text at its end; otherwise the whole text is replaced, only with the revision notes_read gave.","inputSchema":{"type":"object","properties":{
+            "path":{"type":"string","description":"Groups and title, for example Rust/Async/Pinning (.md optional); the title is the file name"},
+            "text":{"type":"string","description":"Markdown"},
+            "append":{"type":"boolean","description":"Add the text after a blank line at the note's end"},
+            "revision":{"type":"string","description":"For a replace: the revision from notes_read"}
+        },"required":["path","text"],"additionalProperties":false}}
     ])
 }
 
@@ -739,7 +798,7 @@ mod tests {
     fn every_tool_requires_only_properties_it_declares() {
         let tools = tools();
         let tools = tools.as_array().unwrap();
-        assert_eq!(tools.len(), 5);
+        assert_eq!(tools.len(), 8);
         for tool in tools {
             let schema = &tool["inputSchema"];
             let properties = schema["properties"].as_object().unwrap();

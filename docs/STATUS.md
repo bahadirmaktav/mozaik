@@ -2444,9 +2444,11 @@ Merged into `main` for v0.20.0.
   `tasks_add` (local or a JIRA key), `tasks_update` (fields and columns, not Done),
   `tasks_start` (local or GitLab, now or at an RFC 3339 time with an offset) and
   `tasks_cancel_schedule`, each on the existing commands and their checks
-  ([046](decisions/046-tasks-workflow-and-mcp.md)). A v0.23.0 app does not answer
+  ([046](decisions/046-tasks-workflow-and-mcp.md)), and three Notes tools: `notes_list`,
+  `notes_read` and `notes_write` (create with groups, append, or replace at a read revision;
+  [009](decisions/009-notes.md)). A v0.23.0 app does not answer
   `mozaik --mcp` at all ("Mozaik is not running"): its bridge came with v0.24.0.
-- Checks (2026-12-09, Windows): Rust tests (205 passed, 1 ignored), Clippy, the Rust
+- Checks (2026-12-09, Windows): Rust tests (206 passed, 1 ignored), Clippy, the Rust
   format check, vitest, the build and the Tasks Playwright file (17 passed). The installed
   v0.24.0 answered `tasks_list` from Claude Code. The new tools have not been called from a client
   against a running app of this build.

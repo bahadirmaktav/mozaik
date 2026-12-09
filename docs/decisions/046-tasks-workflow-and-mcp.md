@@ -40,7 +40,8 @@ external coding agent add a JIRA issue to Mozaik and start its work.
 
   Each JIRA or GitLab request is one tool call's, as a search or start in the panel is the
   user's; nothing polls. A short-lived
-  token and a watched app-local folder forward each explicit call to one running Mozaik
+  The same server has the Notes tools of decision 009.
+  A short-lived token and a watched app-local folder forward each explicit call to one running Mozaik
   process, where the normal Tasks/JIRA/agent validation and storage code runs. It opens no
   socket, gives the renderer no permission, and refuses action when Mozaik is not running.
   The stdio endpoint supports both the modern `2026-07-28` `server/discover` flow and the

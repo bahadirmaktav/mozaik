@@ -71,6 +71,23 @@ shows the notes of a folder the user chooses and adds nothing of another applica
 - Closing the panel or the window waits for pending saves (`settle`); only a failed save
   leads to the Save / Discard / Cancel question.
 
+## MCP
+
+`mozaik --mcp` (decision 046) has three Notes tools, so an agent can file what the user works
+on into the notes without permission to write the folder itself, under the panel's rules:
+
+- `notes_list`: the groups and notes the panel lists (paths, titles, modification times).
+- `notes_read`: a note's text and its revision.
+- `notes_write` (`notes.rs`'s `put`): a new path creates the note and its missing groups,
+  never replacing a file; an existing note gets the text appended after a blank line, or is
+  replaced only with the revision it was read at. Names, folder bounds, the size limit
+  (checked before anything is created), the note's encoding and line ending, and atomic saves
+  are the panel's. The folder watch shows the change in an open panel; a note with unsaved
+  text there waits for Reload or Overwrite as for any other program's change.
+
+Renaming, moving and the Trash stay the panel's (the Trash asks first), and there is no search
+tool: the names are listed and the agent reads the notes it needs.
+
 ## Not verified
 
 Browser tests use an in-memory notes folder. The native dialog, real files and watcher, Trash,

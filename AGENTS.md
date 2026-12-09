@@ -123,7 +123,7 @@ These invariants must remain true:
   repository's branches through `git for-each-ref`); Git
   writes (worktree add/remove, clone, add, commit, push) happen only in those Mozaik-owned task
   folders, with fixed argument vectors. `mozaik --mcp` exposes only the Tasks tools of decision
-  046 and sends authenticated requests to a running Mozaik process; it opens no port and starts
+  046 and the Notes tools of decision 009, and sends authenticated requests to a running Mozaik process; it opens no port and starts
   work only on an explicit MCP tool call. Settings → General → MCP may run `codex`/`claude`
   `--version` and their fixed `mcp get/add/remove mozaik` commands, or edit OpenCode's global
   config, only to register that server on the user's press (`mcp_clients.rs`). Do not add background command runners, shell integration,

@@ -116,9 +116,10 @@ may add the agent's final summary as a JIRA comment or worklog. A GitLab task cl
 pushes its branch. Nothing polls, and every token stays in
 `credentials.json` in Mozaik's config folder, read only by Mozaik's native side.
 
-`mozaik --mcp` starts a stdio MCP server with five Tasks tools: list the board, add a local
+`mozaik --mcp` starts a stdio MCP server with five Tasks tools (list the board, add a local
 task or a JIRA issue by its key, edit a task or move it (not to Done), start or schedule agent
-work on a task, and cancel a schedule. Keep the desktop app running while using it;
+work on a task, and cancel a schedule) and three Notes tools (list the notes, read one, and
+add, append to or replace one, never deleting). Keep the desktop app running while using it;
 the MCP process opens no port and forwards each call through Mozaik's normal validation.
 **Settings → General → MCP** registers it in Codex, Claude Code or OpenCode only when you
 press Add (or Repair, Remove) there.
