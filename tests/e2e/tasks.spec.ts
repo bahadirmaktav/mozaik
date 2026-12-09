@@ -745,8 +745,9 @@ test("a local task's repository is typed or browsed to in the palette", async ({
     };
     agents.localBranches = async (repository: string) => ({
       current: repository === "/work/api" ? "develop" : null,
-      local: ["develop", "main"],
+      local: ["develop", "feature/x", "main"],
       remote: [],
+      checkedOut: ["develop"],
     });
   });
   await page
@@ -802,11 +803,25 @@ test("a local task's repository is typed or browsed to in the palette", async ({
   await expect(hint).toHaveText("New branch from main.");
   await branch.click();
   const branches = form.getByRole("listbox").getByRole("option");
-  await expect(branches).toHaveText(["develop", "main"]);
-  await branches.nth(0).click();
-  await expect(branch).toHaveValue("develop");
+  await expect(branches).toHaveText(["develop", "feature/x", "main"]);
+  await branches.nth(1).click();
+  await expect(branch).toHaveValue("feature/x");
   await expect(hint).toContainText("Existing branch");
   await expect(form.getByLabel("Base ref")).toBeDisabled();
+  // A task never works on a branch checked out in a worktree, nor on the one it starts from.
+  const startButton = form.getByRole("button", { name: "Start", exact: true });
+  const refused = form.getByRole("alert");
+  await branch.fill("develop");
+  await expect(refused).toHaveText(
+    "develop is checked out in another worktree; give the task a new branch.",
+  );
+  await expect(hint).toHaveCount(0);
+  await expect(startButton).toBeDisabled();
+  await branch.fill("main");
+  await expect(refused).toHaveText(
+    "The branch must differ from the base ref; give the task a new branch.",
+  );
+  await expect(startButton).toBeDisabled();
   await branch.fill("mozaik/alpha-2");
   await expect(hint).toHaveText("New branch from main.");
   await expect(form.getByLabel("Base ref")).toBeEnabled();
@@ -1062,6 +1077,14 @@ test("a label keeps Start work's settings for its next tasks", async ({
   await form.getByLabel("Workspace").selectOption("remote");
   await expect(form.getByLabel("Target branch")).toHaveValue("develop");
   await form.getByLabel("Target branch").selectOption("release");
+  // A merge request needs a source branch other than its target.
+  await form.getByLabel("Source branch").fill("release");
+  await expect(form.getByRole("alert")).toHaveText(
+    "The source branch must differ from the target branch; give the task a new branch.",
+  );
+  await expect(
+    form.getByRole("button", { name: "Start", exact: true }),
+  ).toBeDisabled();
   await form.getByLabel("Source branch").fill("feature/beta");
   await form.getByRole("button", { name: "Start", exact: true }).click();
   await expect(form).toHaveCount(0);

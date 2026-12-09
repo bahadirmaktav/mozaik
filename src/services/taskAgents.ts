@@ -108,6 +108,8 @@ export interface LocalBranches {
   current: string | null;
   local: string[];
   remote: string[];
+  /** Local branches checked out in one of the repository's worktrees. */
+  checkedOut: string[];
 }
 export interface AgentCompletionResult {
   completed: boolean;

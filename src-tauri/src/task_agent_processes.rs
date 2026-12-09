@@ -27,7 +27,7 @@ pub struct StartLocalRequest {
     pub(crate) task_id: String,
     pub(crate) provider: Provider,
     pub(crate) repository: String,
-    base_ref: String,
+    pub(crate) base_ref: String,
     pub(crate) branch: String,
     pub(crate) existing_branch: bool,
     pub(crate) prompt: String,
@@ -43,7 +43,7 @@ pub struct StartRemoteRequest {
     pub(crate) task_id: String,
     pub(crate) provider: Provider,
     project_id: u64,
-    target_branch: String,
+    pub(crate) target_branch: String,
     pub(crate) source_branch: String,
     pub(crate) prompt: String,
     #[serde(default)]
@@ -1616,6 +1616,11 @@ pub async fn task_agent_start_remote(
     if request.prompt.trim().is_empty() {
         return Err("The agent prompt cannot be empty".into());
     }
+    crate::task_agents::check_distinct_branches(
+        &request.target_branch,
+        &request.source_branch,
+        crate::task_agents::SAME_REMOTE_BRANCH,
+    )?;
     crate::preferences::check_task_branch(&app, request.source_branch.trim())?;
     if app.state::<Sessions>().load(&request.task_id)?.is_some() {
         return Err("That task already has an agent session".into());

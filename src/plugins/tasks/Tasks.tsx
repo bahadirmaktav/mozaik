@@ -2079,6 +2079,21 @@ function StartWorkForm({
   const ruleRefuses =
     !!branchRule && !!newBranch && !followsRule(branchRule, newBranch);
   const gitlabReady = gitlabConnected(gitlab) && !!gitlab?.group;
+  // A task works on a branch of its own: not the one it starts from (or, in GitLab, the one
+  // its merge request targets), and not one Git already has checked out in a worktree (the
+  // repository's own folder included). Rust refuses both again on start.
+  const branchConflict =
+    mode === "local"
+      ? !branches || !branch.trim()
+        ? null
+        : branches.checkedOut.includes(branch.trim())
+          ? `${branch.trim()} is checked out in another worktree; give the task a new branch.`
+          : branch.trim() === baseRef
+            ? "The branch must differ from the base ref; give the task a new branch."
+            : null
+      : targetBranch && sourceBranch.trim() === targetBranch
+        ? "The source branch must differ from the target branch; give the task a new branch."
+        : null;
 
   useEffect(() => {
     let live = true;
@@ -2473,7 +2488,7 @@ function StartWorkForm({
               />
             </div>
           </div>
-          {branches && branch.trim() && (
+          {branches && branch.trim() && !branchConflict && (
             <span className="task-start-hint" role="note">
               {existingBranch
                 ? "Existing branch: the agent works on it; Base ref is not used."
@@ -2615,6 +2630,11 @@ function StartWorkForm({
           Tasks: <code>{branchRule}</code>
         </p>
       )}
+      {branchConflict && (
+        <p className="tasks-error" role="alert">
+          {branchConflict}
+        </p>
+      )}
       {error && (
         <p className="tasks-error" role="alert">
           {error}
@@ -2635,6 +2655,7 @@ function StartWorkForm({
           disabled={
             busy ||
             ruleRefuses ||
+            !!branchConflict ||
             !prompt.trim() ||
             (mode === "local"
               ? !repository ||

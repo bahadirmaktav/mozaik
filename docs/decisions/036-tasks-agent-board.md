@@ -138,7 +138,11 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   branch is preselected) and a branch: its field lists the local branches (all when it opens,
   filtered once the user types); a name that is one of them works on that branch (Base ref is
   then not used), any other name is a new branch from the base ref, as the hint under the field
-  says (no separate checkbox). Mozaik adds a worktree
+  says (no separate checkbox). The branch is the task's own: one already checked out in a
+  worktree (`git worktree list --porcelain`; the repository's own folder included, where Git
+  would refuse a second checkout) or one named as the base ref is refused, in the form and again
+  in Rust on start or schedule, with a request for a new branch; Mozaik never forces a second
+  checkout of a branch. Mozaik adds a worktree
   under app data (`task-agents/worktrees/<task id>`) with fixed `git` argument vectors; the
   main checkout, its branch and its staged or unstaged changes are untouched. The agent works
   only there. In Review, **Open in IDE** opens the project folder in a new IDE window (the
@@ -177,7 +181,8 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
 - Start asks for no connection: it lists the projects of the settings' group and its subgroups
   (`/groups/{group}/projects`, unarchived, paged), picked in the command palette, which
   searches them, and, without a group, points to Settings. It
-  offers the chosen project's branches with its default as target, proposes a source branch (checked with `git check-ref-format`)
+  offers the chosen project's branches with its default as target, proposes a source branch (checked with `git check-ref-format`, and refused when it is the
+  target branch: a merge request needs two branches)
   and says that successful turns commit and push. Start is refused without Git
   `user.name`/`user.email`; Mozaik never changes Git config.
 - **Commit messages** are the agent's: every agent is told (with its autonomy instruction)

@@ -511,6 +511,7 @@ impl Sessions {
         let repository = repository_root(repository)?;
         check_ref(base_ref, "base ref")?;
         check_ref(branch, "branch")?;
+        check_distinct_branches(base_ref, branch, SAME_LOCAL_BRANCH)?;
         git(&repository, ["check-ref-format", "--branch", branch])?;
         // Each successful turn is committed in the worktree, under the user's own identity.
         let configured = |key: &str| {
@@ -545,6 +546,15 @@ impl Sessions {
                 "That branch already exists; pick it from the list to work on it"
             }
             .into());
+        }
+        if existing_branch
+            && let Some((_, folder)) = checked_out(&repository)?
+                .into_iter()
+                .find(|(name, _)| name == branch)
+        {
+            return Err(format!(
+                "{branch} is checked out in {folder}; give the task a new branch"
+            ));
         }
         let parent = target.parent().ok_or("Invalid managed worktree path")?;
         fs::create_dir_all(parent).map_err(|error| {
@@ -667,6 +677,50 @@ pub struct LocalBranches {
     current: Option<String>,
     local: Vec<String>,
     remote: Vec<String>,
+    /// Local branches checked out in one of the repository's worktrees (its own folder
+    /// included): Git refuses a second checkout of them.
+    checked_out: Vec<String>,
+}
+
+/// The branches in `git worktree list --porcelain`, each with its worktree's folder.
+fn worktree_branches(porcelain: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    let mut folder = None;
+    for line in porcelain.lines() {
+        if let Some(path) = line.strip_prefix("worktree ") {
+            folder = Some(path.to_owned());
+        } else if let Some(name) = line.strip_prefix("branch refs/heads/")
+            && let Some(folder) = &folder
+        {
+            found.push((name.to_owned(), folder.clone()));
+        }
+    }
+    found
+}
+
+fn checked_out(repository: &Path) -> Result<Vec<(String, String)>, String> {
+    Ok(worktree_branches(&text(&git(
+        repository,
+        ["worktree", "list", "--porcelain"],
+    )?)?))
+}
+
+pub(crate) const SAME_LOCAL_BRANCH: &str =
+    "The branch must differ from the base ref; give the task a new branch";
+pub(crate) const SAME_REMOTE_BRANCH: &str =
+    "The source branch must differ from the target branch; give the task a new branch";
+
+/// A task works on its own branch: never the one it starts from, nor (in GitLab) the one its
+/// merge request targets.
+pub(crate) fn check_distinct_branches(
+    start: &str,
+    branch: &str,
+    message: &str,
+) -> Result<(), String> {
+    if start.trim() == branch.trim() {
+        return Err(message.into());
+    }
+    Ok(())
 }
 
 /// Splits `git for-each-ref --format=%(refname)` into local and remote-tracking branch names;
@@ -781,10 +835,15 @@ pub async fn task_local_branches(
             .ok()
             .and_then(|output| text(&output).ok())
             .filter(|name| !name.is_empty());
+        let checked_out = checked_out(&root)?
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
         Ok(LocalBranches {
             current,
             local,
             remote,
+            checked_out,
         })
     })
     .await
@@ -986,6 +1045,38 @@ refs/remotes/origin
         );
         assert_eq!(local, ["main", "feature/x"]);
         assert_eq!(remote, ["origin/main"]);
+    }
+
+    #[test]
+    fn worktree_branches_name_each_checked_out_branch_with_its_folder() {
+        let found = worktree_branches(
+            "worktree C:/repo
+HEAD 1111111111111111111111111111111111111111
+branch refs/heads/develop
+
+worktree C:/tasks/a
+HEAD 2222222222222222222222222222222222222222
+detached
+
+worktree C:/tasks/b
+HEAD 3333333333333333333333333333333333333333
+branch refs/heads/mozaik/b
+locked
+",
+        );
+        assert_eq!(
+            found,
+            [
+                ("develop".to_owned(), "C:/repo".to_owned()),
+                ("mozaik/b".to_owned(), "C:/tasks/b".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_task_branch_must_differ_from_the_branch_it_starts_from() {
+        assert!(check_distinct_branches("develop", " develop ", SAME_LOCAL_BRANCH).is_err());
+        assert!(check_distinct_branches("develop", "mozaik/a", SAME_LOCAL_BRANCH).is_ok());
     }
 
     #[test]

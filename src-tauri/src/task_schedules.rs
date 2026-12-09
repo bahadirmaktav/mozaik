@@ -216,6 +216,11 @@ fn schedule(app: &tauri::AppHandle, at: u64, start: ScheduledStart) -> Result<Sc
                 &crate::task_agents::task_folders(app),
                 std::path::Path::new(&request.repository),
             )?;
+            crate::task_agents::check_distinct_branches(
+                &request.base_ref,
+                &request.branch,
+                crate::task_agents::SAME_LOCAL_BRANCH,
+            )?;
             if !request.existing_branch {
                 crate::preferences::check_task_branch(app, request.branch.trim())?;
             }
@@ -224,6 +229,11 @@ fn schedule(app: &tauri::AppHandle, at: u64, start: ScheduledStart) -> Result<Sc
             if request.prompt.trim().is_empty() {
                 return Err("The agent prompt cannot be empty".into());
             }
+            crate::task_agents::check_distinct_branches(
+                &request.target_branch,
+                &request.source_branch,
+                crate::task_agents::SAME_REMOTE_BRANCH,
+            )?;
             crate::preferences::check_task_branch(app, request.source_branch.trim())?;
         }
     }
