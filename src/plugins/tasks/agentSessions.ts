@@ -20,6 +20,7 @@ const labels: Record<AgentState, string> = {
   failed: "Failed",
   cancelled: "Cancelled",
   interrupted: "Interrupted",
+  closed: "Closed",
 };
 
 let sessions = new Map<string, AgentSession>();
@@ -40,6 +41,8 @@ const applySchedules = (items: AgentSchedule[]) => {
   schedules = new Map(items.map((item) => [item.taskId, item]));
   emit();
 };
+/** The first read of the sessions, which the board waits for before it reads merge requests. */
+let loaded: Promise<void> | null = null;
 export async function refreshAgentSessions() {
   if (!isTauri()) return;
   apply(await taskAgentsBackend.sessions());
@@ -50,7 +53,7 @@ export function initializeTaskAgentEvents() {
   if (started) return;
   started = true;
   if (!isTauri()) return;
-  void refreshAgentSessions();
+  loaded = refreshAgentSessions().catch(() => {});
   void listen<AgentSession>("task-agent-changed", ({ payload }) => {
     sessions.set(payload.taskId, payload);
     emit();
@@ -125,4 +128,30 @@ export function useAgentAttention() {
   return useSyncExternalStore(subscribe, attentionSnapshot);
 }
 export const agentSessionFor = (taskId: string) => sessions.get(taskId) ?? null;
+export const agentScheduleFor = (taskId: string) =>
+  schedules.get(taskId) ?? null;
+/** The task's merge request, when its work is remote and GitLab opened one. */
+export function mergeRequestOf(session: AgentSession | null) {
+  if (session?.workspace.mode !== "remote") return null;
+  const { mergeRequestIid, mergeRequestUrl, mergeRequestState } =
+    session.workspace.workspace;
+  return mergeRequestIid
+    ? { iid: mergeRequestIid, url: mergeRequestUrl, state: mergeRequestState }
+    : null;
+}
+/** GitLab merged the task's merge request: only Finish is left. */
+export const mergedRequest = (session: AgentSession | null) =>
+  mergeRequestOf(session)?.state === "merged";
+/** Reads the merge requests of these tasks' sessions from GitLab again, once each, after the
+ * sessions were read (the board does it for its In Review tasks as it opens; nothing polls).
+ * The changed sessions come back through `task-agent-changed`. */
+export async function refreshMergeRequests(taskIds: string[]) {
+  initializeTaskAgentEvents();
+  await loaded;
+  for (const taskId of taskIds) {
+    const session = sessions.get(taskId) ?? null;
+    if (!mergeRequestOf(session) || session!.state === "closed") continue;
+    await taskAgentsBackend.refreshMergeRequest(taskId).catch(() => {});
+  }
+}
 export const agentStateLabel = (state: AgentState) => labels[state];

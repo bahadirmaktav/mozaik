@@ -12,13 +12,16 @@ export type AgentState =
   | "publish_failed"
   | "failed"
   | "cancelled"
-  | "interrupted";
+  | "interrupted"
+  /** The task is Done and the session ended; nothing continues it. */
+  | "closed";
 
 export interface LocalWorkspace {
   repository: string;
   worktree: string;
   baseRef: string;
   branch: string;
+  baseSha?: string | null;
 }
 
 export interface RemoteWorkspace {
@@ -31,7 +34,9 @@ export interface RemoteWorkspace {
   pushedSha: string | null;
   mergeRequestIid: number | null;
   mergeRequestUrl: string | null;
+  /** GitLab's last known state: `opened`, `merged`, `closed` or `locked`. */
   mergeRequestState: string | null;
+  baseSha?: string | null;
 }
 
 export type AgentWorkspace =
@@ -71,6 +76,8 @@ export interface AgentSession {
   cleanupRequired?: boolean;
   /** What the agent is doing right now, while it runs. */
   activity?: string | null;
+  /** Done asked the agent for its JIRA report; the session closes when that turn ends. */
+  closing?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -115,6 +122,8 @@ export interface AgentCompletionResult {
   completed: boolean;
   cleanupRequired: boolean;
   workspaceRemoved: boolean;
+  /** The agent writes the JIRA report; the session closes after it. */
+  reporting: boolean;
   warning: string | null;
 }
 
@@ -143,11 +152,12 @@ export const taskAgentsBackend = {
   followUp: (taskId: string, text: string) =>
     native<AgentSession>("task_agent_follow_up", { taskId, text }),
   stop: (taskId: string) => native<AgentSession>("task_agent_stop", { taskId }),
-  complete: (taskId: string, forceUnmerged = false) =>
-    native<AgentCompletionResult>("task_agent_complete", {
-      taskId,
-      forceUnmerged,
-    }),
+  /** Finish (or a move to Done): never held back by the merge request's state. */
+  complete: (taskId: string) =>
+    native<AgentCompletionResult>("task_agent_complete", { taskId }),
+  /** Reads the merge request's state from GitLab again. */
+  refreshMergeRequest: (taskId: string) =>
+    native<AgentSession>("task_agent_refresh_merge_request", { taskId }),
   retryPublish: (taskId: string) =>
     native<AgentSession>("task_agent_retry_publish", { taskId }),
   resolveApproval: (taskId: string, approvalId: string, allow: boolean) =>

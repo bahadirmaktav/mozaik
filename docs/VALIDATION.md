@@ -789,7 +789,16 @@ Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent s
    clone over SSH and HTTPS, a turn without changes shows No changes, a turn with changes
    commits, pushes and opens one non-draft merge request; a follow-up adds a commit to it. Make
    the API fail after a push: Publish Failed, Retry opens or links the merge request once.
-6. Done with an unmerged merge request asks first; an unpushed or dirty clone is kept.
+6. ([047](decisions/047-tasks-one-merge-request-and-finish.md)) Push a commit to the task
+   branch from another clone, then send an instruction: the session says the commit was pulled,
+   the agent mentions it, and the turn's push succeeds onto the same merge request. Close the
+   merge request on GitLab, send another: it is pushed, no second merge request opens. Merge it
+   on GitLab: the card shows MR Merged after opening the board or the details (or Refresh), the
+   instruction box and Continue are gone, and Rust refuses a follow-up. Make both sides commit:
+   the instruction is refused with nothing changed. Finish (and a drop on Done) of an unmerged
+   task asks nothing; an unpushed or dirty clone is kept with Cleanup Required; the session is
+   Closed. Drag a task with agent work to other columns: refused with a notice. Set Start work
+   choices on a new task, drag it from To Do to In Progress: the agent starts with them.
 7. JIRA Server/Data Center ([040](decisions/040-tasks-one-board.md)): connect with the origin
    and a token only. A column's + → JIRA lists your open assigned issues; typing searches
    them (words, an issue key in any case); one already on the board cannot be added again;
@@ -838,7 +847,9 @@ Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent s
 21. Remove or move a clean agent worktree's `.git` link before Done: Done succeeds, preserves
     the unverifiable folder and warns instead of exposing a raw Git/Tauri error.
 22. With a test JIRA, verify the disabled workflow makes no POST. Enable an In Progress status,
-    then Comment and Worklog completion in turn; inspect transition/comment/worklog once each,
+    then Comment, Worklog and both in turn: on Done the session shows the report prompt, the
+    agent changes no file, and its answer is added once as each chosen kind (047); stop the
+    report turn and verify nothing is posted; inspect transition/comment/worklog once each,
     including a refused transition. Run `mozaik --mcp` from an MCP client, list tasks, add a JIRA
     issue, and start local and remote work; stop Mozaik and verify the tools refuse safely.
 

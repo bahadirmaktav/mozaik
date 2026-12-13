@@ -56,7 +56,9 @@ JIRA's fields are only shown, and the agent's work moves the card.
     publish retried) moves it from To Do or In Progress to In Review.
   - Done stays the user's: an agent never moves a card into or out of Done. Dropping agent work
     on Done still runs the completion checks and cleanup of decision
-    [036](036-tasks-agent-board.md) first.
+    [036](036-tasks-agent-board.md) first. Since [047](047-tasks-one-merge-request-and-finish.md)
+    a card with agent work is moved by hand only from In Review to Done (or Finish), and a Done
+    task's session is closed.
   - Rust makes the move where the session's state changes (`task_agent_processes.rs`, `update`
     and the two starts), so it happens whether or not the panel is open. It is the end of that
     column. A failed save leaves the agent work as it was.

@@ -298,6 +298,8 @@ pub struct CompletionResult {
     completed: bool,
     cleanup_required: bool,
     workspace_removed: bool,
+    /// The agent writes the JIRA report; its session closes when that turn ends.
+    reporting: bool,
     warning: Option<String>,
 }
 
@@ -927,6 +929,17 @@ fn interrupted(app: &tauri::AppHandle, task_id: &str, running: &Running) {
         note.push_str("\n\n");
         note.push_str(&errors);
     }
+    if app
+        .state::<Sessions>()
+        .load(task_id)
+        .ok()
+        .flatten()
+        .is_some_and(|session| session.closing)
+    {
+        note.push_str("\n\nJIRA was not updated.");
+        let _ = close_session(app, task_id, Some(note));
+        return;
+    }
     let _ = update(app, task_id, |session| {
         if !matches!(
             session.state,
@@ -987,6 +1000,16 @@ fn error_tail(child: &mut Child) -> Arc<Mutex<String>> {
 /// the provider again on the saved conversation (`resume_session`).
 fn complete_turn(app: &tauri::AppHandle, task_id: &str, ok: bool, summary: String) {
     let _ = end_process(app, task_id);
+    if app
+        .state::<Sessions>()
+        .load(task_id)
+        .ok()
+        .flatten()
+        .is_some_and(|session| session.closing)
+    {
+        finish_report(app, task_id, ok, &summary);
+        return;
+    }
     if !ok {
         let _ = update(app, task_id, |session| {
             session.end_turn_approvals()?;
@@ -1046,12 +1069,15 @@ fn complete_turn(app: &tauri::AppHandle, task_id: &str, ok: bool, summary: Strin
             }
             session.workspace = Workspace::Remote(workspace);
             match published {
-                Ok(changed) => {
-                    if !changed {
+                Ok(published) => {
+                    if !published.committed {
                         session.add_message(
                             MessageRole::System,
                             "The agent completed without repository changes.".into(),
                         )?;
+                    }
+                    if let Some(note) = published.note {
+                        session.add_message(MessageRole::System, note)?;
                     }
                     session.transition(AgentState::Review)
                 }
@@ -1083,6 +1109,134 @@ fn complete_turn(app: &tauri::AppHandle, task_id: &str, ok: bool, summary: Strin
             session.transition(AgentState::Review)
         });
     }
+}
+
+/// The end of the turn Done started (decision 047): the agent's answer is the report that
+/// goes to the JIRA issue, then the session closes. A failed turn sends nothing.
+fn finish_report(app: &tauri::AppHandle, task_id: &str, ok: bool, answer: &str) {
+    let key = app
+        .state::<Tasks>()
+        .snapshot()
+        .ok()
+        .and_then(|document| document.tasks.into_iter().find(|task| task.id == task_id))
+        .and_then(|task| task.jira)
+        .map(|jira| jira.key);
+    let report = crate::task_agents::without_commit_block(answer);
+    let note = match (ok, key) {
+        (false, _) => "The agent's report turn failed; JIRA was not updated.".to_owned(),
+        (true, None) => "The task is no longer a JIRA task; the report was not sent.".to_owned(),
+        (true, Some(key)) => {
+            match tauri::async_runtime::block_on(crate::task_jira::send_report(app, &key, &report))
+            {
+                Ok(what) => format!("Added the report to {key} in JIRA as {what}."),
+                Err(error) => format!("JIRA was not updated: {error}"),
+            }
+        }
+    };
+    let _ = update(app, task_id, |session| session.end_turn_approvals());
+    let _ = close_session(app, task_id, Some(note));
+}
+
+/// Ends a Done task's session: its folder goes when it is clean (and, for a clone, pushed),
+/// otherwise it stays with Cleanup Required; then the session is Closed and nothing
+/// continues it. Returns whether the folder was removed, and why not.
+fn close_session(
+    app: &tauri::AppHandle,
+    task_id: &str,
+    note: Option<String>,
+) -> Result<(bool, Option<String>), String> {
+    let session = app
+        .state::<Sessions>()
+        .load(task_id)?
+        .ok_or("That task has no agent session")?;
+    let (removed, warning) = match &session.workspace {
+        Workspace::Local(workspace) => {
+            let removed = app.state::<Sessions>().cleanup_local_workspace(workspace)?;
+            (
+                removed,
+                (!removed).then(|| {
+                    "The local worktree could not be verified as clean and was preserved for manual cleanup.".to_owned()
+                }),
+            )
+        }
+        Workspace::Remote(workspace) => {
+            let cleanup = app
+                .state::<GitLab>()
+                .remove_clean_clone(task_id, workspace)?;
+            (cleanup.removed, cleanup.warning)
+        }
+    };
+    update(app, task_id, |session| {
+        if let Some(note) = note {
+            session.add_message(MessageRole::System, note)?;
+        }
+        session.closing = false;
+        session.cleanup_required = !removed;
+        session.transition(AgentState::Closed)
+    })?;
+    Ok((removed, warning))
+}
+
+/// The task's branch is pulled (`--ff-only`) before an instruction and on Done, so work pushed
+/// from elsewhere is there: a clone's from GitLab, a local worktree's from its upstream if it
+/// has one. Returns where it came from and what came.
+fn pull_task_branch(
+    workspace: &Workspace,
+) -> Result<Option<(String, crate::task_agents::Pulled)>, String> {
+    use crate::task_agents::{pull_ff_only, upstream};
+    match workspace {
+        Workspace::Remote(workspace) => pull_ff_only(
+            std::path::Path::new(&workspace.cache_path),
+            "origin",
+            &workspace.source_branch,
+            Some(crate::task_gitlab::GIT_PROTOCOLS),
+        )
+        .map(|pulled| pulled.map(|pulled| (format!("origin/{}", workspace.source_branch), pulled))),
+        Workspace::Local(workspace) => {
+            let folder = std::path::Path::new(&workspace.worktree);
+            let Some((remote, branch)) = upstream(folder, &workspace.branch) else {
+                return Ok(None);
+            };
+            pull_ff_only(folder, &remote, &branch, None)
+                .map(|pulled| pulled.map(|pulled| (format!("{remote}/{branch}"), pulled)))
+        }
+    }
+}
+
+/// What Done asks of a JIRA task's agent: read the work, write the report, change nothing.
+fn report_prompt(key: &str, workspace: &Workspace, report: crate::task_jira::Report) -> String {
+    let (branch, base, request) = match workspace {
+        Workspace::Local(workspace) => (
+            workspace.branch.clone(),
+            workspace
+                .base_sha
+                .clone()
+                .unwrap_or_else(|| workspace.base_ref.clone()),
+            String::new(),
+        ),
+        Workspace::Remote(workspace) => (
+            workspace.source_branch.clone(),
+            workspace
+                .base_sha
+                .clone()
+                .unwrap_or_else(|| format!("origin/{}", workspace.target_branch)),
+            match &workspace.merge_request_url {
+                Some(url) => format!(
+                    ", and its merge request {url} ({}, into {})",
+                    workspace
+                        .merge_request_state
+                        .as_deref()
+                        .unwrap_or("state unknown"),
+                    workspace.target_branch
+                ),
+                None => String::new(),
+            },
+        ),
+    };
+    format!(
+        "The user marked this task Done. Do not change any files in this turn.\n\nReview the work done for JIRA issue {key}: the commits on branch {branch} since {base} (`git log {base}..HEAD`, `git diff {base} HEAD`){request}, including commits made outside this session. Then write {what} for {key} that tells the people following the issue what was done: the changes and why, how they were checked, and anything left open. Write it in JIRA wiki markup (h3. headings, * bullets, {{{{monospace}}}}), without a commit block, and answer with that text only.",
+        what = report.what()
+    )
 }
 
 /// A step's line, cut to a readable length.
@@ -1791,11 +1945,41 @@ fn follow_up(app: &tauri::AppHandle, task_id: &str, text: &str) -> Result<Sessio
         .state::<Sessions>()
         .load(task_id)?
         .ok_or("That task has no agent session")?;
+    if current.state == AgentState::Closed || current.closing {
+        return Err("The task is Done; its agent session is closed".into());
+    }
     if !matches!(
         current.state,
         AgentState::Review | AgentState::Interrupted | AgentState::Cancelled
     ) {
         return Err("Instructions can be sent once the agent's turn has ended".into());
+    }
+    let done = app
+        .state::<Tasks>()
+        .snapshot()?
+        .tasks
+        .iter()
+        .any(|task| task.id == task_id && task.status == crate::tasks::Status::Done);
+    if done {
+        return Err("The task is Done; its agent session is closed".into());
+    }
+    // A merged merge request ends the work: only Finish is left (decision 047). Its state is
+    // read now; when GitLab cannot be reached the last known state counts.
+    let mut current = current;
+    if let Workspace::Remote(workspace) = &mut current.workspace
+        && tauri::async_runtime::block_on(app.state::<GitLab>().refresh_merge_request(workspace))
+            .unwrap_or(false)
+    {
+        let state = workspace.merge_request_state.clone();
+        let _ = update(app, task_id, |session| {
+            if let Workspace::Remote(saved) = &mut session.workspace {
+                saved.merge_request_state = state;
+            }
+            Ok(())
+        });
+    }
+    if matches!(&current.workspace, Workspace::Remote(workspace) if workspace.merged()) {
+        return Err("The merge request was merged; finish the task instead".into());
     }
     // An interrupted or stopped session's process ended: it is started again, never written to.
     if matches!(
@@ -1804,6 +1988,26 @@ fn follow_up(app: &tauri::AppHandle, task_id: &str, text: &str) -> Result<Sessio
     ) {
         end_process(app, task_id)?;
     }
+    // Work pushed from elsewhere comes first, and the agent is told about it.
+    let sent = match pull_task_branch(&current.workspace)? {
+        Some((source, pulled)) => {
+            let count = pulled.log.lines().count();
+            let _ = update(app, task_id, |session| {
+                session.add_message(
+                    MessageRole::System,
+                    format!(
+                        "Pulled {count} commit{} from {source}:\n{}",
+                        if count == 1 { "" } else { "s" },
+                        pulled.log
+                    ),
+                )
+            });
+            pulled.prompt(&source, text)
+        }
+        None => text.to_owned(),
+    };
+    let shown = text;
+    let text = sent.as_str();
     let running = app
         .state::<AgentProcesses>()
         .running
@@ -1812,7 +2016,7 @@ fn follow_up(app: &tauri::AppHandle, task_id: &str, text: &str) -> Result<Sessio
         .get(task_id)
         .cloned();
     let Some(running) = running else {
-        return resume_session(app, &current, text);
+        return resume_session(app, &current, text, shown);
     };
     match running.provider {
         Provider::Codex => {
@@ -1840,17 +2044,20 @@ fn follow_up(app: &tauri::AppHandle, task_id: &str, text: &str) -> Result<Sessio
             )?,
     }
     update(app, task_id, |session| {
-        session.add_message(MessageRole::User, text.into())?;
+        session.add_message(MessageRole::User, shown.into())?;
         session.transition(AgentState::Running)
     })
 }
 
 /// Starts the session's provider again on its saved conversation with the next instruction.
 /// The model and effort are the conversation's own (Codex keeps them with the thread).
+/// `shown` is what the session keeps as the user's message (the instruction without what
+/// Mozaik added to it).
 fn resume_session(
     app: &tauri::AppHandle,
     current: &Session,
     text: &str,
+    shown: &str,
 ) -> Result<Session, String> {
     let conversation = current
         .provider_session_id
@@ -1913,7 +2120,7 @@ fn resume_session(
         .insert(current.task_id.clone(), running.clone());
     // Running before the reader starts, so a quick turn's end finds the session running.
     let session = update(app, &current.task_id, |session| {
-        session.add_message(MessageRole::User, text.into())?;
+        session.add_message(MessageRole::User, shown.into())?;
         session.transition(AgentState::Running)
     })?;
     let task_id = current.task_id.clone();
@@ -2022,104 +2229,176 @@ fn stop(app: &tauri::AppHandle, task_id: &str) -> Result<Session, String> {
         child.kill().map_err(|error| error.to_string())?;
         let _ = child.wait();
     }
+    // Stopping the report Done asked for closes the session without it.
+    if app
+        .state::<Sessions>()
+        .load(task_id)?
+        .is_some_and(|session| session.closing)
+    {
+        close_session(
+            app,
+            task_id,
+            Some("Stopped before the report was written; JIRA was not updated.".into()),
+        )?;
+        return app
+            .state::<Sessions>()
+            .load(task_id)?
+            .map(Session::into_view)
+            .ok_or_else(|| "That task has no agent session".into());
+    }
     update(app, task_id, |session| {
         session.transition(AgentState::Cancelled)
     })
 }
 
+/// Finish, or a move to Done, of a task with agent work (decision 047). Nothing about the
+/// merge request holds it back: the agent's process ends, the task branch is pulled
+/// (`--ff-only`), the merge request's state is read for the card, and the task is Done. A
+/// JIRA task whose settings ask for a report has its agent write it in one more turn, sent to
+/// JIRA when that turn ends; then (or at once without a report) the session closes and its
+/// folder goes if it is clean and pushed.
 #[tauri::command]
 pub async fn task_agent_complete(
     app: tauri::AppHandle,
     task_id: String,
-    force_unmerged: bool,
 ) -> Result<CompletionResult, String> {
     let current = app
         .state::<Sessions>()
         .load(&task_id)?
         .ok_or("That task has no agent session")?;
+    if current.state == AgentState::Closed || current.closing {
+        return Err("The task is Done already".into());
+    }
     if !matches!(
         current.state,
-        AgentState::Review | AgentState::Failed | AgentState::Cancelled | AgentState::Interrupted
+        AgentState::Review
+            | AgentState::PublishFailed
+            | AgentState::Failed
+            | AgentState::Cancelled
+            | AgentState::Interrupted
     ) {
-        return Err("Stop the agent before completing the task".into());
+        return Err("Stop the agent before finishing the task".into());
     }
-    let running = app
-        .state::<AgentProcesses>()
-        .running
-        .lock()
-        .map_err(|_| "Agent processes are unavailable")?
-        .remove(&task_id);
-    if let Some(running) = running
-        && let Ok(mut child) = running.child.lock()
-    {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    let mut result = match current.workspace.clone() {
-        Workspace::Local(workspace) => {
-            let removed = app
-                .state::<Sessions>()
-                .cleanup_local_workspace(&workspace)?;
-            CompletionResult {
-                completed: true,
-                cleanup_required: !removed,
-                workspace_removed: removed,
-                warning: (!removed).then(|| {
-                    "The local worktree could not be verified as clean and was preserved for manual cleanup.".into()
-                }),
-            }
-        }
-        Workspace::Remote(mut workspace) => {
-            let cleanup = app
-                .state::<GitLab>()
-                .complete_remote(&task_id, &mut workspace, force_unmerged)
-                .await?;
+    end_process(&app, &task_id)?;
+    let mut warnings = Vec::new();
+    let workspace = current.workspace.clone();
+    match blocking(move || pull_task_branch(&workspace)).await {
+        Ok(Some((source, pulled))) => {
+            let count = pulled.log.lines().count();
             update(&app, &task_id, |session| {
-                session.workspace = Workspace::Remote(workspace);
-                Ok(())
+                session.add_message(
+                    MessageRole::System,
+                    format!(
+                        "Pulled {count} commit{} from {source}:\n{}",
+                        if count == 1 { "" } else { "s" },
+                        pulled.log
+                    ),
+                )
             })?;
-            let completed = cleanup.warning.as_deref()
-                != Some("The GitLab merge request has not been merged.")
-                || force_unmerged;
-            CompletionResult {
-                completed,
-                cleanup_required: cleanup.cleanup_required,
-                workspace_removed: cleanup.removed,
-                warning: cleanup.warning,
-            }
         }
-    };
-    if result.completed {
-        update(&app, &task_id, |session| {
-            session.cleanup_required = result.cleanup_required;
-            Ok(())
-        })?;
-        let (document, _) = app
-            .state::<Tasks>()
-            .update(|document| document.complete_agent_work(&task_id))?;
-        let _ = app.emit("tasks-changed", document);
-        if let Some(task) = app
-            .state::<Tasks>()
-            .snapshot()?
-            .tasks
-            .into_iter()
-            .find(|task| task.id == task_id)
-            && let Some(jira) = task.jira
-            && let Err(error) = crate::task_jira::finish(
-                &app,
-                &jira.key,
-                current.result_summary.as_deref().unwrap_or(""),
-            )
+        Ok(None) => {}
+        Err(error) => warnings.push(error),
+    }
+    if let Workspace::Remote(mut workspace) = current.workspace.clone() {
+        match app
+            .state::<GitLab>()
+            .refresh_merge_request(&mut workspace)
             .await
         {
-            let jira_warning = format!("The task is Done, but JIRA was not updated: {error}");
-            result.warning = Some(match result.warning.take() {
-                Some(warning) => format!("{warning} {jira_warning}"),
-                None => jira_warning,
-            });
+            Ok(true) => {
+                update(&app, &task_id, |session| {
+                    if let Workspace::Remote(saved) = &mut session.workspace {
+                        saved.merge_request_state = workspace.merge_request_state;
+                        saved.merge_request_url = workspace.merge_request_url;
+                    }
+                    Ok(())
+                })?;
+            }
+            Ok(false) => {}
+            Err(error) => warnings.push(format!(
+                "The merge request's state could not be read: {error}"
+            )),
         }
     }
-    Ok(result)
+    let (document, _) = app
+        .state::<Tasks>()
+        .update(|document| document.complete_agent_work(&task_id))?;
+    let _ = app.emit("tasks-changed", &document);
+    let report = document
+        .tasks
+        .iter()
+        .find(|task| task.id == task_id)
+        .and_then(|task| task.jira.as_ref())
+        .and_then(|jira| Some((jira.key.clone(), crate::task_jira::report_wanted(&app)?)));
+    if let Some((key, report)) = report {
+        let session = update(&app, &task_id, |session| {
+            session.closing = true;
+            Ok(())
+        })?;
+        let prompt = report_prompt(&key, &session.workspace, report);
+        let shown = format!("Write the report for {key} in JIRA ({}).", report.what());
+        let started = {
+            let app = app.clone();
+            let session = app
+                .state::<Sessions>()
+                .load(&task_id)?
+                .ok_or("That task has no agent session")?;
+            blocking(move || resume_session(&app, &session, &prompt, &shown)).await
+        };
+        match started {
+            Ok(_) => {
+                return Ok(CompletionResult {
+                    completed: true,
+                    cleanup_required: false,
+                    workspace_removed: false,
+                    reporting: true,
+                    warning: joined(warnings),
+                });
+            }
+            Err(error) => warnings.push(format!(
+                "The agent could not write the report, so JIRA was not updated: {error}"
+            )),
+        }
+    }
+    let (removed, warning) = close_session(&app, &task_id, None)?;
+    warnings.extend(warning);
+    Ok(CompletionResult {
+        completed: true,
+        cleanup_required: !removed,
+        workspace_removed: removed,
+        reporting: false,
+        warning: joined(warnings),
+    })
+}
+
+fn joined(warnings: Vec<String>) -> Option<String> {
+    (!warnings.is_empty()).then(|| warnings.join(" "))
+}
+
+/// Reads the state of a remote task's merge request again: when its details open, on the
+/// board's opening for tasks in In Review, and on the user's Refresh; never on a timer.
+#[tauri::command]
+pub async fn task_agent_refresh_merge_request(
+    app: tauri::AppHandle,
+    task_id: String,
+) -> Result<Session, String> {
+    let current = app
+        .state::<Sessions>()
+        .load(&task_id)?
+        .ok_or("That task has no agent session")?;
+    let Workspace::Remote(mut workspace) = current.workspace else {
+        return Err("Local work has no merge request".into());
+    };
+    app.state::<GitLab>()
+        .refresh_merge_request(&mut workspace)
+        .await?;
+    update(&app, &task_id, |session| {
+        if let Workspace::Remote(saved) = &mut session.workspace {
+            saved.merge_request_state = workspace.merge_request_state;
+            saved.merge_request_url = workspace.merge_request_url;
+        }
+        Ok(())
+    })
 }
 
 #[tauri::command]

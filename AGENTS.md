@@ -68,11 +68,12 @@ These invariants must remain true:
   written on the server; the renderer's CSP stays closed to the network. The other exception
   is the Tasks agent board (`docs/decisions/036-tasks-agent-board.md`): Rust's GitLab and JIRA
   requests (tokens in `credentials.json`, same-origin redirects only) and remote
-  tasks' `git clone`/`git push`, only on the user's connect, search, start, publish, retry or
-  Done, and JIRA requests for search, adding and refreshing issues, and its status list while Settings shows the connected JIRA section. When explicitly enabled in
-  Tasks settings, an agent start may transition its JIRA issue and Done may add the same
-  session's final summary as a comment or worklog (`docs/decisions/046-tasks-workflow-and-mcp.md`);
-  nothing polls.
+  tasks' `git clone`/`git push` and the task branch's `--ff-only` pull before an instruction
+  and on Done (`docs/decisions/047-tasks-one-merge-request-and-finish.md`), only on the user's
+  connect, search, start, publish, retry, instruction, merge request refresh or Done, and JIRA requests for search, adding and refreshing issues, and its status list while Settings shows the connected JIRA section. When explicitly enabled in
+  Tasks settings, an agent start may transition its JIRA issue and Done may have the same
+  session's agent write a report of the work, added as a comment, a worklog or both
+  (`docs/decisions/046-tasks-workflow-and-mcp.md`, `047`); nothing polls.
 - Shell execution exists only as user-driven interactive PTY sessions in the Terminal plugin,
   the IDE bottom panel's Terminal view (the same sessions, started in the project folder
   the first time that view is shown) and the IDE's coding agent panels, where the user's press
@@ -122,7 +123,8 @@ These invariants must remain true:
   form lists models through `codex app-server`'s `model/list` or `opencode models`, and a chosen
   repository's branches through `git for-each-ref` and its checked-out ones through
   `git worktree list --porcelain`); Git
-  writes (worktree add/remove, clone, add, commit, push) happen only in those Mozaik-owned task
+  writes (worktree add/remove, clone, add, commit, push, and a fetch with `merge --ff-only`)
+  happen only in those Mozaik-owned task
   folders, with fixed argument vectors. `mozaik --mcp` exposes only the Tasks tools of decision
   046 and the Notes tools of decision 009, and sends authenticated requests to a running Mozaik process; it opens no port and starts
   work only on an explicit MCP tool call. Settings → General → MCP may run `codex`/`claude`
@@ -185,9 +187,12 @@ These invariants must remain true:
   `tasks.json`, and keep search, other filters, due dates, reminders, subtasks, task context
   menus, sync and SQLite out of scope (see `docs/decisions/005-tasks.md`). From 900 px it is a
   Kanban board whose tasks can be handed to one coding agent session each, in a local worktree
-  or a GitLab clone that publishes one merge request; agent work moves its card to In Progress
-  and In Review, only the user moves a task into or out of Done, and dirty or unpushed task
-  folders are never removed (`docs/decisions/036-tasks-agent-board.md`). A new task is local or
+  or a GitLab clone that publishes one merge request and never opens another; agent work moves
+  its card to In Progress and In Review, the user moves it by hand only from In Review to Done
+  (Finish), whatever its merge request's state, a Done task's session is closed, and dirty or
+  unpushed task folders are never removed (`docs/decisions/036-tasks-agent-board.md`, `047`).
+  A task without agent work moves freely, and To Do → In Progress starts its agent with the
+  Start work choices kept for it. A new task is local or
   one of the user's assigned JIRA issues, picked by searching; a JIRA task's title,
   description, priority and labels are JIRA's and read only, Start work's prompt is made from
   the task and the user may edit it, and its column is Mozaik's alone (`docs/decisions/040-tasks-one-board.md`).

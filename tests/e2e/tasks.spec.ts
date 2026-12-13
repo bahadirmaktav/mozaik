@@ -898,6 +898,76 @@ async function installIntegrationFakes(page: Page) {
   });
 }
 
+test("a task keeps its Start work choices and a move to In Progress starts the agent with them", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".titlebar")).toBeVisible();
+  await installFakeBackend(page, true);
+  await installIntegrationFakes(page);
+  await openTasks(page);
+  await page
+    .locator(".task-row", { hasText: "Alpha" })
+    .getByRole("button")
+    .click();
+  const form = page.getByRole("region", { name: "Start work" });
+  await form.getByLabel("Workspace").selectOption("remote");
+  await expect(form.getByLabel("Target branch")).toHaveValue("develop");
+  // The choices the user made are kept with the task (not with a label).
+  await expect
+    .poll(
+      async () =>
+        (await fake(page)).tasks.find((t: any) => t.id === "Alpha").agentStart,
+    )
+    .toMatchObject({
+      mode: "remote",
+      provider: "codex",
+      projectId: 1,
+      targetBranch: "develop",
+    });
+  await page.getByRole("button", { name: "Close task details" }).click();
+  await expect(page.locator(".task-detail")).toHaveCount(0);
+  // Dragged from To Do to In Progress, the card starts its agent with those choices.
+  const handle = page
+    .locator(".task-row", { hasText: "Alpha" })
+    .locator(".task-handle");
+  const box = (await handle.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 10, box.y + box.height / 2, {
+    steps: 3,
+  });
+  await expect(page.locator(".task-ghost")).toContainText("Alpha");
+  const delta = (await page
+    .locator(".tasks-section .task-row", { hasText: "Delta" })
+    .boundingBox())!;
+  await page.mouse.move(delta.x + 40, delta.y + delta.height - 3, {
+    steps: 6,
+  });
+  await page.mouse.up();
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__integrations.started))
+    .toMatchObject({
+      taskId: "Alpha",
+      provider: "codex",
+      projectId: 1,
+      targetBranch: "develop",
+      sourceBranch: expect.stringContaining("alpha"),
+    });
+  // The start moves the card (Rust does, as the agent runs); the drop alone did not.
+  expect(
+    (await fake(page)).tasks.find((t: any) => t.id === "Alpha").status,
+  ).toBe("todo");
+  // Opened again, the form says whose choices these are.
+  await page
+    .locator(".task-row", { hasText: "Alpha" })
+    .getByRole("button")
+    .click();
+  await expect(form.getByRole("note").first()).toHaveText(
+    "This task's choices: moving it to In Progress starts the agent with them.",
+  );
+});
+
 test("Start work with a time schedules the start instead of starting it", async ({
   page,
 }) => {

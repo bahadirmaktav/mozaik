@@ -3,7 +3,7 @@ import {
   taskGitlabBackend,
   type CloneProtocol,
 } from "../../services/taskGitlab";
-import { taskJiraBackend, type JiraSettings } from "../../services/taskJira";
+import { taskJiraBackend } from "../../services/taskJira";
 import {
   gitlabConnected,
   jiraConnected,
@@ -28,8 +28,8 @@ export function TaskIntegrationSettings() {
   const [jiraOrigin, setJiraOrigin] = useState("");
   const [jiraToken, setJiraToken] = useState("");
   const [jiraInProgress, setJiraInProgress] = useState("");
-  const [jiraDoneAction, setJiraDoneAction] =
-    useState<JiraSettings["doneAction"]>("none");
+  const [jiraDoneComment, setJiraDoneComment] = useState(false);
+  const [jiraDoneWorklog, setJiraDoneWorklog] = useState(false);
   const [jiraWorklogTime, setJiraWorklogTime] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -51,7 +51,8 @@ export function TaskIntegrationSettings() {
       .then((jira) => {
         if (jira.origin) setJiraOrigin(jira.origin);
         setJiraInProgress(jira.inProgressStatus ?? "");
-        setJiraDoneAction(jira.doneAction);
+        setJiraDoneComment(!!jira.doneComment);
+        setJiraDoneWorklog(!!jira.doneWorklog);
         setJiraWorklogTime(jira.worklogTime ?? "");
       })
       .catch(() => {});
@@ -250,26 +251,33 @@ export function TaskIntegrationSettings() {
                   : "Moved through the transition the issue's workflow offers to that status."}
             </p>
           </div>
-          <label htmlFor="task-jira-done">When the task is marked Done</label>
-          <div>
-            <Select
-              id="task-jira-done"
-              disabled={!jiraOn}
-              value={jiraDoneAction}
-              onChange={(event) =>
-                setJiraDoneAction(
-                  event.target.value as JiraSettings["doneAction"],
-                )
-              }
-            >
-              <option value="none">Do not update JIRA</option>
-              <option value="comment">
-                Add the agent's summary as a comment
-              </option>
-              <option value="worklog">Log work with the agent's summary</option>
-            </Select>
+          <span id="task-jira-done">When the task is marked Done</span>
+          <div role="group" aria-labelledby="task-jira-done">
+            <label className="task-jira-check">
+              <input
+                type="checkbox"
+                disabled={!jiraOn}
+                checked={jiraDoneComment}
+                onChange={(event) => setJiraDoneComment(event.target.checked)}
+              />
+              Add a comment
+            </label>
+            <label className="task-jira-check">
+              <input
+                type="checkbox"
+                disabled={!jiraOn}
+                checked={jiraDoneWorklog}
+                onChange={(event) => setJiraDoneWorklog(event.target.checked)}
+              />
+              Log work
+            </label>
+            <p className="task-jira-hint">
+              {jiraDoneComment || jiraDoneWorklog
+                ? "On Done the task's agent reviews its changes and merge request in its own session and writes what was done; Mozaik adds that text to the issue, then the session closes."
+                : "JIRA is not changed when the task is marked Done."}
+            </p>
           </div>
-          {jiraDoneAction === "worklog" && (
+          {jiraDoneWorklog && (
             <>
               <label htmlFor="task-jira-worklog">Time to log</label>
               <div>
@@ -295,7 +303,8 @@ export function TaskIntegrationSettings() {
                 () =>
                   taskJiraBackend.setWorkflow(
                     jiraInProgress.trim() || null,
-                    jiraDoneAction,
+                    jiraDoneComment,
+                    jiraDoneWorklog,
                     jiraWorklogTime.trim() || null,
                   ),
                 "JIRA workflow saved",

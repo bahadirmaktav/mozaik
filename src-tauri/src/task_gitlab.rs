@@ -55,7 +55,6 @@ pub struct Project {
 
 pub struct RemoteCleanup {
     pub removed: bool,
-    pub cleanup_required: bool,
     pub warning: Option<String>,
 }
 
@@ -435,7 +434,7 @@ pub async fn task_gitlab_branches(
 
 /// The transports a task clone may use: the clone URL comes from the GitLab server's answer,
 /// and Git's other transports (`ext::`, `file://`, helpers) could run or read local things.
-const GIT_PROTOCOLS: &str = "https:http:ssh";
+pub(crate) const GIT_PROTOCOLS: &str = "https:http:ssh";
 
 /// The clone URL GitLab returned, if it has the chosen protocol's form.
 fn checked_clone_url(url: &str, protocol: CloneProtocol) -> Result<&str, String> {
@@ -548,6 +547,9 @@ impl GitLab {
             let _ = fs::remove_dir_all(&path);
             return Err(error);
         }
+        let base_sha = git(&path, &["rev-parse", "HEAD"])
+            .ok()
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned());
         Ok(RemoteWorkspace {
             gitlab_origin: config.origin,
             project_id,
@@ -563,42 +565,32 @@ impl GitLab {
             merge_request_iid: None,
             merge_request_url: None,
             merge_request_state: None,
+            base_sha,
         })
     }
 
-    pub async fn complete_remote(
+    /// Reads the state of the task's one merge request again (`opened`, `merged`, `closed`,
+    /// `locked`): on the user's actions and a turn's end only, never on a timer. `Ok(false)`:
+    /// the task has no merge request yet.
+    pub async fn refresh_merge_request(
         &self,
-        task_id: &str,
         workspace: &mut RemoteWorkspace,
-        force_unmerged: bool,
-    ) -> Result<RemoteCleanup, String> {
-        let mut warning = None;
-        if let Some(iid) = workspace.merge_request_iid {
-            let api = Api::new(&self.load()?.ok_or("GitLab is not configured")?)?;
-            let mr = api
-                .get(
-                    &format!("projects/{}/merge_requests/{iid}", workspace.project_id),
-                    &[],
-                )
-                .await?;
-            workspace.merge_request_state =
-                mr.get("state").and_then(Value::as_str).map(str::to_owned);
-            if workspace.merge_request_state.as_deref() != Some("merged") {
-                warning = Some("The GitLab merge request has not been merged.".into());
-                if !force_unmerged {
-                    return Ok(RemoteCleanup {
-                        removed: false,
-                        cleanup_required: false,
-                        warning,
-                    });
-                }
-            }
+    ) -> Result<bool, String> {
+        let Some(iid) = workspace.merge_request_iid else {
+            return Ok(false);
+        };
+        let api = Api::new(&self.load()?.ok_or("GitLab is not configured")?)?;
+        let mr = api
+            .get(
+                &format!("projects/{}/merge_requests/{iid}", workspace.project_id),
+                &[],
+            )
+            .await?;
+        workspace.merge_request_state = mr.get("state").and_then(Value::as_str).map(str::to_owned);
+        if let Some(url) = mr.get("web_url").and_then(Value::as_str) {
+            workspace.merge_request_url = Some(url.to_owned());
         }
-        let cleanup = self.remove_clean_clone(task_id, workspace)?;
-        Ok(RemoteCleanup {
-            warning: cleanup.warning.or(warning),
-            ..cleanup
-        })
+        Ok(true)
     }
 
     /// Removes a remote task's clone when its tree is clean and its last commit pushed;
@@ -616,7 +608,6 @@ impl GitLab {
         if !path.exists() {
             return Ok(RemoteCleanup {
                 removed: true,
-                cleanup_required: false,
                 warning,
             });
         }
@@ -629,7 +620,6 @@ impl GitLab {
         {
             return Ok(RemoteCleanup {
                 removed: false,
-                cleanup_required: true,
                 warning: Some("The task clone has uncommitted changes and was preserved.".into()),
             });
         }
@@ -643,7 +633,6 @@ impl GitLab {
             if upstream.as_deref() != Some(&head) {
                 return Ok(RemoteCleanup {
                     removed: false,
-                    cleanup_required: true,
                     warning: Some("The task branch is not fully pushed and was preserved.".into()),
                 });
             }
@@ -653,35 +642,73 @@ impl GitLab {
             .map_err(|error| format!("Task clone was not removed: {error}"))?;
         Ok(RemoteCleanup {
             removed: true,
-            cleanup_required: false,
             warning,
         })
     }
 }
 
+/// What a turn's publish did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Published {
+    /// The turn's changes were committed.
+    pub committed: bool,
+    /// Something the session's messages should say (a commit kept unpushed).
+    pub note: Option<String>,
+}
+
+/// Publishes a turn: commits its changes, pushes the task branch and keeps the task's one
+/// merge request (decision 047). The first publish with commits takes the branch's open
+/// merge request or opens one; every later publish only pushes to it and never opens
+/// another, whatever GitLab says of it. A merged one takes no more pushes: the commit stays
+/// in the clone.
 pub async fn publish(
     state: &GitLab,
     workspace: &mut RemoteWorkspace,
     title: &str,
     message: &str,
     description: &str,
-) -> Result<bool, String> {
-    let path = Path::new(&workspace.cache_path);
+) -> Result<Published, String> {
+    let folder = workspace.cache_path.clone();
+    let path = Path::new(&folder);
     let status = git(path, &["status", "--porcelain=v1", "--untracked-files=all"])?;
-    if !status.stdout.is_empty() {
+    let committed = !status.stdout.is_empty();
+    if committed {
         git(path, &["add", "--all"])?;
         git(path, &["commit", "-m", message])?;
+    }
+    let has_request = state.refresh_merge_request(workspace).await?;
+    if workspace.merged() {
+        return Ok(Published {
+            committed,
+            note: committed.then(|| {
+                "The merge request was merged, so this commit was not pushed; it stays in the task's clone.".into()
+            }),
+        });
+    }
+    let head = String::from_utf8_lossy(&git(path, &["rev-parse", "HEAD"])?.stdout)
+        .trim()
+        .to_owned();
+    let has_work = committed
+        || workspace.pushed_sha.is_some()
+        || workspace
+            .base_sha
+            .as_deref()
+            .is_some_and(|base| base != head);
+    if !has_work {
+        return Ok(Published::default());
+    }
+    if workspace.pushed_sha.as_deref() != Some(head.as_str()) {
         git(
             path,
             &["push", "--set-upstream", "origin", &workspace.source_branch],
         )?;
-        workspace.pushed_sha = Some(
-            String::from_utf8_lossy(&git(path, &["rev-parse", "HEAD"])?.stdout)
-                .trim()
-                .to_owned(),
-        );
-    } else if workspace.pushed_sha.is_none() {
-        return Ok(false);
+        workspace.pushed_sha = Some(head);
+    }
+    if has_request {
+        return Ok(Published {
+            committed,
+            note: None,
+        });
     }
     let api = Api::new(&state.load()?.ok_or("GitLab is not configured")?)?;
     let open = api
@@ -713,7 +740,10 @@ pub async fn publish(
     workspace.merge_request_iid = mr.get("iid").and_then(Value::as_u64);
     workspace.merge_request_url = mr.get("web_url").and_then(Value::as_str).map(str::to_owned);
     workspace.merge_request_state = mr.get("state").and_then(Value::as_str).map(str::to_owned);
-    Ok(true)
+    Ok(Published {
+        committed,
+        note: None,
+    })
 }
 
 #[cfg(test)]

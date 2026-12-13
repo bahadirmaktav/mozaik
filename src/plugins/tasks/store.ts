@@ -13,6 +13,7 @@ import { defaultCollapsed, isCollapsed, type Collapsed } from "./model";
 import { agentSessionFor } from "./agentSessions";
 import { taskAgentsBackend } from "../../services/taskAgents";
 import { taskJiraBackend } from "../../services/taskJira";
+import { report } from "../contract/workspace";
 
 export type Screen = { kind: "list" } | { kind: "task"; id: string };
 export interface TasksView {
@@ -33,8 +34,6 @@ interface Store {
   loading: boolean;
   /** The file could not be read; nothing can be changed until it is fixed. */
   loadError: string | null;
-  /** The last change that failed to save. */
-  error: string | null;
   views: Map<string, TasksView>;
   /** A JIRA refresh is running, and when the last one succeeded (this session). */
   jiraRefreshing: boolean;
@@ -49,7 +48,6 @@ const store: Store = import.meta.hot?.data.tasksStore ?? {
   document: null,
   loading: false,
   loadError: null,
-  error: null,
   views: new Map(),
   jiraRefreshing: false,
   jiraRefreshedAt: null,
@@ -124,11 +122,10 @@ export async function attempt(request: () => Promise<TasksDocument>) {
     return message(error);
   }
 }
-/** Like `attempt`, but reports a failure above the list. */
+/** Like `attempt`, but reports a failure as the workspace's notice (bottom right). */
 async function run(request: () => Promise<TasksDocument>) {
   const error = await attempt(request);
-  store.error = error;
-  emit();
+  if (error !== null) report(error);
   return error === null;
 }
 export const tasks = {
@@ -193,10 +190,6 @@ export const tasks = {
       }
       return document;
     }),
-  dismissError() {
-    store.error = null;
-    emit();
-  },
 };
 
 const key = (task: string, field: DraftField) => `${task}:${field}`;
@@ -287,7 +280,6 @@ export function disposeInstance(id: string) {
   // Closing was confirmed: remaining drafts were explicitly discarded.
   for (const draft of drafts.values()) clearTimeout(draft.timer);
   drafts.clear();
-  store.error = null;
   if (isTauri()) void tasksBackend.releasePanel().catch(() => {});
   emit();
 }
@@ -327,7 +319,6 @@ export function useTasks(id: string) {
     document: store.document,
     loading: store.loading,
     loadError: store.loadError,
-    error: store.error,
     view: views.get(id) ?? null,
   };
 }

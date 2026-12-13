@@ -24,6 +24,7 @@ const MAX_TITLE: usize = 500;
 const MAX_DESCRIPTION: usize = 100_000;
 /// Room for a JIRA description and the task's lines around it.
 const MAX_PROMPT: usize = 2 * MAX_DESCRIPTION;
+const AGENT_MOVES: &str = "A task with agent work moves with its agent: Finish (or a move to Done) takes it from In Review";
 
 /// The board's columns, in order.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,6 +92,10 @@ pub struct Task {
     /// offers one made from the task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_prompt: Option<String>,
+    /// The Start work choices the user made in the task's details, its branch as named
+    /// there: a move from To Do to In Progress starts the agent with them (decision 047).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_start: Option<AgentDefaults>,
 }
 /// The tasks a panel shows: all, those without a label, or those with one label.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
@@ -181,12 +186,15 @@ pub struct TaskPatch {
     /// `null` forgets the user's prompt; absent leaves it.
     #[serde(default, deserialize_with = "present")]
     agent_prompt: Option<Option<String>>,
+    /// `null` forgets the task's Start work choices; absent leaves them.
+    #[serde(default, deserialize_with = "present")]
+    agent_start: Option<Option<AgentDefaults>>,
 }
 /// A field that was sent, even as `null`.
-fn present<'de, D: serde::Deserializer<'de>>(
+fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,
-) -> Result<Option<Option<String>>, D::Error> {
-    Option::<String>::deserialize(deserializer).map(Some)
+) -> Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(deserializer).map(Some)
 }
 
 fn check_label(label: &str) -> Result<String, String> {
@@ -440,6 +448,7 @@ impl Document {
             updated_at: now,
             jira: None,
             agent_prompt: None,
+            agent_start: None,
         });
         Ok(id)
     }
@@ -479,6 +488,7 @@ impl Document {
             updated_at: now,
             jira: None,
             agent_prompt: None,
+            agent_start: None,
         });
         put_issue(self.tasks.last_mut().expect("pushed"), issue);
         Ok(id)
@@ -545,6 +555,9 @@ impl Document {
                 "An agent prompt can have at most {MAX_PROMPT} characters"
             ));
         }
+        if let Some(Some(start)) = &patch.agent_start {
+            start.validate()?;
+        }
         let key = patch.status.map(|s| self.next_key(s));
         let task = self.task(id)?;
         if let Some(title) = title {
@@ -555,6 +568,9 @@ impl Document {
         }
         if let Some(prompt) = patch.agent_prompt {
             task.agent_prompt = prompt;
+        }
+        if let Some(start) = patch.agent_start {
+            task.agent_start = start;
         }
         if let Some(priority) = patch.priority {
             task.priority = priority;
@@ -669,6 +685,21 @@ impl Document {
         }
         moves
     }
+    /// A task with agent work changes column only with its agent (a start or an instruction
+    /// to In Progress, a turn's end to In Review) and with the user's Finish or Done from In
+    /// Review, which `task_agent_complete` does (decision 047); the user only reorders it.
+    /// A task without agent work moves freely.
+    pub(crate) fn check_manual_move(
+        &mut self,
+        id: &str,
+        status: Status,
+        agent_work: bool,
+    ) -> Result<(), String> {
+        if agent_work && self.task(id)?.status != status {
+            return Err(AGENT_MOVES.into());
+        }
+        Ok(())
+    }
     /// Done after the agent's completion checks passed.
     pub(crate) fn complete_agent_work(&mut self, id: &str) -> Result<(), String> {
         let key = self.next_key(Status::Done);
@@ -777,7 +808,7 @@ impl Tasks {
         self.file.with_file_name(format!("tasks-v{version}.json"))
     }
     /// Whether a task has an agent session (`task_agents.rs` keeps them beside this file).
-    fn has_agent_work(&self, id: &str) -> bool {
+    pub(crate) fn has_agent_work(&self, id: &str) -> bool {
         uuid::Uuid::parse_str(id).is_ok()
             && self
                 .file
@@ -936,7 +967,14 @@ pub async fn tasks_update_task(
     id: String,
     patch: TaskPatch,
 ) -> Result<Document, String> {
-    change(app, &tasks, move |d| d.update_task(&id, patch)).await
+    let agent_work = tasks.has_agent_work(&id);
+    change(app, &tasks, move |d| {
+        if let Some(status) = patch.status {
+            d.check_manual_move(&id, status, agent_work)?;
+        }
+        d.update_task(&id, patch)
+    })
+    .await
 }
 #[tauri::command]
 pub async fn tasks_move_task(
@@ -947,7 +985,9 @@ pub async fn tasks_move_task(
     before: Option<String>,
     after: Option<String>,
 ) -> Result<Document, String> {
+    let agent_work = tasks.has_agent_work(&id);
     change(app, &tasks, move |d| {
+        d.check_manual_move(&id, status, agent_work)?;
         d.move_task(&id, status, before.as_deref(), after.as_deref())
     })
     .await
@@ -1700,5 +1740,81 @@ mod tests {
                 .iter()
                 .all(|t| t.created_at.len() == 20 && t.updated_at >= t.created_at)
         }
+    }
+    #[test]
+    fn agent_work_only_reorders_by_hand_and_a_task_keeps_its_start_choices() {
+        let (_dir, tasks) = store();
+        let (document, _) = tasks
+            .update(|d| {
+                d.create_task(&[], Status::Todo, "agent")?;
+                d.create_task(&[], Status::Todo, "plain")?;
+                d.create_task(&[], Status::Todo, "other")
+            })
+            .unwrap();
+        let (agent, plain, other) = (
+            id(&document, "agent"),
+            id(&document, "plain"),
+            id(&document, "other"),
+        );
+        // A task with agent work: no column change by hand, in any direction.
+        for status in [Status::InProgress, Status::InReview, Status::Done] {
+            let t = agent.clone();
+            let error = tasks
+                .update(move |d| d.check_manual_move(&t, status, true))
+                .unwrap_err();
+            assert_eq!(error, AGENT_MOVES);
+        }
+        // Reordering within its column stays the user's, as every move of a plain task.
+        let (t, o) = (agent.clone(), other.clone());
+        tasks
+            .update(move |d| {
+                d.check_manual_move(&t, Status::Todo, true)?;
+                d.move_task(&t, Status::Todo, Some(&o), None)
+            })
+            .unwrap();
+        let t = plain.clone();
+        tasks
+            .update(move |d| {
+                d.check_manual_move(&t, Status::Done, false)?;
+                d.move_task(&t, Status::Done, None, None)
+            })
+            .unwrap();
+        // The details' Start work choices are kept with the task, and `null` forgets them.
+        let patch = |json: &str| serde_json::from_str::<TaskPatch>(json).unwrap();
+        let t = agent.clone();
+        let (document, _) = tasks
+            .update(move |d| {
+                d.update_task(
+                    &t,
+                    patch(
+                        r#"{"agentStart":{"mode":"remote","provider":"claude","projectId":7,"targetBranch":"main","branch":"mozaik/agent"}}"#,
+                    ),
+                )
+            })
+            .unwrap();
+        let start = task(&document, &agent).agent_start.clone().unwrap();
+        assert_eq!(
+            (
+                start.mode.as_str(),
+                start.project_id,
+                start.branch.as_deref()
+            ),
+            ("remote", Some(7), Some("mozaik/agent"))
+        );
+        let t = agent.clone();
+        let error = tasks
+            .update(move |d| {
+                d.update_task(
+                    &t,
+                    patch(r#"{"agentStart":{"mode":"ssh","provider":"claude"}}"#),
+                )
+            })
+            .unwrap_err();
+        assert_eq!(error, "Unknown agent settings");
+        let t = agent.clone();
+        let (document, _) = tasks
+            .update(move |d| d.update_task(&t, patch(r#"{"agentStart":null}"#)))
+            .unwrap();
+        assert_eq!(task(&document, &agent).agent_start, None);
     }
 }

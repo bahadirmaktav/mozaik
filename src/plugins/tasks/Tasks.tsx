@@ -56,13 +56,17 @@ import { Markdown } from "../../components/Markdown";
 import { Select } from "./Select";
 import { DateTimeField } from "./DateTimeField";
 import {
+  agentScheduleFor,
   agentSessionFor,
   agentStateLabel,
+  mergedRequest,
+  mergeRequestOf,
+  refreshMergeRequests,
   useAgentAttention,
   useAgentSchedule,
   useAgentSession,
 } from "./agentSessions";
-import { browseFolder, pick } from "../contract/workspace";
+import { browseFolder, pick, report } from "../contract/workspace";
 import { baseName, plainPath } from "../../lib/paths";
 import { windowBackend } from "../../services/windows";
 import { preferencesBackend } from "../../services/preferences";
@@ -199,13 +203,7 @@ const sectionsOf = (grouped: Record<Status, Task[]>) =>
   }));
 
 export default function TasksPanel({ instanceId, focused }: ViewProps) {
-  const {
-    document: doc,
-    loading,
-    loadError,
-    error,
-    view,
-  } = useTasks(instanceId);
+  const { document: doc, loading, loadError, view } = useTasks(instanceId);
   const root = useRef<HTMLDivElement>(null);
   const [prompt, setPrompt] = useState<Prompt>(null);
   const opener = useRef<Element | null>(null);
@@ -298,14 +296,6 @@ export default function TasksPanel({ instanceId, focused }: ViewProps) {
         <div className="tasks-notice" role="alert">
           <span>{loadError}</span>
           <button onClick={() => void refresh()}>Retry</button>
-        </div>
-      )}
-      {error && (
-        <div className="tasks-notice" role="alert">
-          <span>{error}</span>
-          <button aria-label="Dismiss message" onClick={tasks.dismissError}>
-            ×
-          </button>
         </div>
       )}
       <ListScreen
@@ -489,6 +479,13 @@ function ListScreen({
   useEffect(() => {
     if (jiraOn && hasJira) void tasks.jiraRefresh();
   }, [jiraOn]);
+  // The merge requests of the tasks in In Review are read again as the board opens (a merge
+  // on GitLab shows on the card); nothing polls.
+  useEffect(() => {
+    void refreshMergeRequests(
+      doc.tasks.filter((t) => t.status === "in_review").map((t) => t.id),
+    );
+  }, []);
   const [picker, setPicker] = useState<{ x: number; y: number } | null>(null);
   const [adding, setAdding] = useState<{
     status: Status;
@@ -607,7 +604,6 @@ function ListScreen({
     cancelDrag();
     if (!d.started || !d.target) return;
     const target = sectionOf(d.target.section),
-      from = sectionOf(d.from),
       task = doc.tasks.find((t) => t.id === d.id);
     if (!target || !task) return;
     const group = target.tasks,
@@ -618,17 +614,10 @@ function ListScreen({
       group.findIndex((t) => t.id === d.id) === index
     )
       return;
-    // Dropping agent work on Done goes through the same checks and cleanup as its menu.
-    const session =
-      target.status === "done" &&
-      from?.status !== "done" &&
-      agentSessionFor(d.id);
-    if (session) {
-      void completeAgentTask(task);
-      return;
-    }
     const { before, after } = anchors(rest, index);
-    void tasks.move(d.id, target.status, before, after);
+    void changeColumn(doc, task, target.status, () =>
+      tasks.move(d.id, target.status, before, after),
+    );
   }
   function rowKey(event: KeyboardEvent<HTMLButtonElement>, task: Task) {
     const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
@@ -928,20 +917,125 @@ function ListScreen({
   );
 }
 
-/** Done for a task with an agent session: Rust checks the session stopped, removes a clean
- * worktree or pushed clone (keeps dirty or unpushed data as Cleanup Required) and moves the
- * task; an unmerged merge request needs the user's explicit choice. */
+/** Finish, or a move to Done, of a task with agent work (decision 047): never held back by
+ * the merge request. Rust pulls the task branch, reads the merge request, moves the task to
+ * Done, and either has the agent write the JIRA report (the session closes when it is sent)
+ * or closes the session at once; a folder with unpushed or uncommitted work is kept. What
+ * went wrong is the workspace's notice. */
 async function completeAgentTask(task: Task) {
   try {
-    let result = await taskAgentsBackend.complete(task.id);
-    if (!result.completed && result.warning) {
-      if (!window.confirm(`${result.warning} Mark the task Done anyway?`))
-        return;
-      result = await taskAgentsBackend.complete(task.id, true);
-    }
-    if (result.warning) window.alert(result.warning);
+    const result = await taskAgentsBackend.complete(task.id);
+    if (result.warning) report(result.warning);
   } catch (failure) {
-    window.alert(failureText(failure));
+    report(failureText(failure));
+  }
+}
+
+/** What a move by hand that only the agent makes says (Rust refuses it too). */
+const agentMoveRefusal =
+  "A task with agent work moves with its agent: Finish (or a move to Done) takes it from In Review.";
+
+/**
+ * A task moved to another column by hand, on the board or with its Status (decision 047).
+ * A task with agent work only goes from In Review to Done (Finish); its other moves are its
+ * agent's. A task without agent work moves freely, but To Do → In Progress starts its agent
+ * when Start work choices were kept for it. `move` places it (or changes its status).
+ */
+async function changeColumn(
+  doc: TasksDocument,
+  task: Task,
+  status: Status,
+  move: () => Promise<unknown>,
+) {
+  if (status === task.status) {
+    await move();
+    return;
+  }
+  if (agentSessionFor(task.id)) {
+    if (task.status === "in_review" && status === "done")
+      await completeAgentTask(task);
+    else report(agentMoveRefusal);
+    return;
+  }
+  if (
+    task.status === "todo" &&
+    status === "in_progress" &&
+    (await startKept(doc, task)) !== "none"
+  )
+    return;
+  await move();
+}
+
+/**
+ * Start work with the choices kept for the task: those made in its details, or else those
+ * its label kept, which the details offer too; the prompt as the details show it. "none":
+ * nothing was kept, so the card just moves. A start that cannot run is reported and the card
+ * stays in To Do. A start waiting for its time is replaced by this one.
+ */
+async function startKept(
+  doc: TasksDocument,
+  task: Task,
+): Promise<"none" | "started" | "failed"> {
+  const slug = branchSlug(task);
+  const label = task.agentStart ? null : labelAgentDefaults(doc, task);
+  const kept: AgentDefaults | null =
+    task.agentStart ??
+    (label && {
+      ...label.defaults,
+      branch: label.defaults.branch
+        ? fillBranch(label.defaults.branch, slug)
+        : undefined,
+    });
+  if (!kept) return "none";
+  const branch = kept.branch?.trim() || `mozaik/${slug}`;
+  const picked = { model: kept.model ?? null, effort: kept.effort ?? null };
+  try {
+    if (draftOf(task.id, "agentPrompt")) await commit(task.id, "agentPrompt");
+    const prompt = agentPrompt(
+      doc.tasks.find((item) => item.id === task.id) ?? task,
+    );
+    const replaceSchedule = async () => {
+      if (agentScheduleFor(task.id)) await taskSchedulesBackend.cancel(task.id);
+    };
+    if (kept.mode === "local") {
+      if (!kept.repository)
+        throw new Error("Choose the repository in the task's details first");
+      const branches = await taskAgentsBackend.localBranches(kept.repository);
+      const existingBranch = branches.local.includes(branch);
+      const baseRef = kept.baseRef || branches.current || "";
+      if (!existingBranch && !baseRef)
+        throw new Error("Choose the base ref in the task's details first");
+      await replaceSchedule();
+      await taskAgentsBackend.startLocal({
+        taskId: task.id,
+        provider: kept.provider,
+        repository: kept.repository,
+        baseRef,
+        branch,
+        existingBranch,
+        prompt,
+        ...picked,
+      });
+    } else {
+      if (!kept.projectId || !kept.targetBranch)
+        throw new Error(
+          "Choose the project and target branch in the task's details first",
+        );
+      await replaceSchedule();
+      await taskAgentsBackend.startRemote({
+        taskId: task.id,
+        provider: kept.provider,
+        projectId: kept.projectId,
+        targetBranch: kept.targetBranch,
+        sourceBranch: branch,
+        prompt,
+        ...picked,
+      });
+    }
+    return "started";
+  } catch (failure) {
+    report(`Start work: ${failureText(failure)}`);
+    return "failed";
   }
 }
 
@@ -1214,11 +1308,9 @@ function TaskDetail({
     void leave();
   });
   async function changeStatus(status: Status) {
-    if (status !== "done" || task.status === "done" || !agentSession) {
-      await tasks.update(task.id, { status });
-      return;
-    }
-    await completeAgentTask(task);
+    await changeColumn(doc, task, status, () =>
+      tasks.update(task.id, { status }),
+    );
   }
   const saving = !!(title?.saving || description?.saving);
   const state = saving
@@ -1371,7 +1463,17 @@ function TaskDetail({
                     }
                   >
                     {statuses.map((s) => (
-                      <option key={s} value={s}>
+                      <option
+                        key={s}
+                        value={s}
+                        // Agent work changes column with its agent; the user only
+                        // finishes it from In Review.
+                        disabled={
+                          !!agentSession &&
+                          s !== task.status &&
+                          !(task.status === "in_review" && s === "done")
+                        }
+                      >
                         {statusLabel[s]}
                       </option>
                     ))}
@@ -1534,17 +1636,14 @@ function TaskDetail({
           {!closedGroups.has("agent") && (
             <>
               {agentSession ? (
-                <AgentWork
-                  session={agentSession}
-                  done={task.status === "done"}
-                />
+                <AgentWork session={agentSession} task={task} />
               ) : agentSchedule ? (
                 <ScheduledStart schedule={agentSchedule} />
               ) : (
                 <StartWorkForm
                   key={task.id}
                   task={task}
-                  kept={labelAgentDefaults(doc, task)}
+                  kept={task.agentStart ? null : labelAgentDefaults(doc, task)}
                 />
               )}
             </>
@@ -1601,31 +1700,50 @@ function cancelQuestion(session: AgentSessionData) {
   return `End this agent session and start the work again? ${kept} A folder with uncommitted or unpushed changes is kept and the session stays.`;
 }
 
+/** GitLab's merge request states as the card and the details name them. */
+const mergeRequestStates: Record<string, string> = {
+  opened: "Open",
+  merged: "Merged",
+  closed: "Closed",
+  locked: "Locked",
+};
+const mergeRequestLabel = (state: string | null) =>
+  state ? (mergeRequestStates[state] ?? state) : "Unknown";
+
 /** The state and the buttons that act on the session's work. */
 function AgentActions({
   session,
-  done,
+  task,
   busy,
   act,
 }: {
   session: AgentSessionData;
-  done: boolean;
+  task: Task;
   busy: boolean;
   act: (action: () => Promise<unknown>) => Promise<boolean>;
 }) {
+  const done = task.status === "done";
+  const merged = mergedRequest(session);
   const resumable =
-    !done && (session.state === "cancelled" || session.state === "interrupted");
-  const mr =
-    session.workspace.mode === "remote"
-      ? session.workspace.workspace.mergeRequestUrl
-      : null;
+    !done &&
+    !merged &&
+    (session.state === "cancelled" || session.state === "interrupted");
+  const mr = mergeRequestOf(session);
   const local =
     session.workspace.mode === "local" ? session.workspace.workspace : null;
+  // Finish is the same as a move to Done: from In Review, whatever the merge request says.
+  const finishable =
+    task.status === "in_review" &&
+    !session.closing &&
+    !activeStates.includes(session.state) &&
+    session.state !== "closed";
   return (
     <header>
       <strong>{session.provider}</strong>
       <span className={`task-agent-state state-${session.state}`}>
-        {agentStateLabel(session.state)}
+        {session.closing
+          ? "Writing JIRA Report"
+          : agentStateLabel(session.state)}
         {noChanges(session) ? " · No changes" : ""}
       </span>
       {session.cleanupRequired && (
@@ -1633,19 +1751,47 @@ function AgentActions({
           Cleanup Required
         </span>
       )}
+      {mr && (
+        <span
+          className={`task-mr-state mr-${mr.state ?? "unknown"}`}
+          title={`Merge request !${mr.iid}: ${mergeRequestLabel(mr.state)} on GitLab, as last read`}
+        >
+          MR !{mr.iid} · {mergeRequestLabel(mr.state)}
+        </span>
+      )}
       <span className="task-agent-actions">
         {mr && (
-          <button
-            disabled={busy}
-            title={mr}
-            onClick={() =>
-              void act(() => taskAgentsBackend.openMergeRequest(session.taskId))
-            }
-          >
-            Open merge request
-          </button>
+          <>
+            <button
+              type="button"
+              className="task-mr-refresh"
+              disabled={busy}
+              aria-label="Read the merge request's state again"
+              title="Read the merge request's state from GitLab again"
+              onClick={() =>
+                void act(() =>
+                  taskAgentsBackend.refreshMergeRequest(session.taskId),
+                )
+              }
+            >
+              <RefreshIcon />
+            </button>
+            {mr.url && (
+              <button
+                disabled={busy}
+                title={mr.url}
+                onClick={() =>
+                  void act(() =>
+                    taskAgentsBackend.openMergeRequest(session.taskId),
+                  )
+                }
+              >
+                Open merge request
+              </button>
+            )}
+          </>
         )}
-        {session.state === "review" && local && (
+        {session.state === "review" && !done && local && (
           <>
             {/* The task branch is merged in the project's own checkout. */}
             <button
@@ -1666,7 +1812,7 @@ function AgentActions({
             </button>
           </>
         )}
-        {session.state === "publish_failed" && (
+        {session.state === "publish_failed" && !done && (
           <button
             disabled={busy}
             onClick={() =>
@@ -1711,6 +1857,21 @@ function AgentActions({
             Stop agent
           </button>
         )}
+        {finishable && (
+          <button
+            className="primary"
+            disabled={busy}
+            title="Mark the task Done: pull its branch, write the JIRA report if Tasks settings ask for one, then close the session"
+            onClick={() =>
+              void act(async () => {
+                const result = await taskAgentsBackend.complete(session.taskId);
+                if (result.warning) report(result.warning);
+              })
+            }
+          >
+            Finish
+          </button>
+        )}
       </span>
     </header>
   );
@@ -1718,17 +1879,30 @@ function AgentActions({
 
 /** The task's agent in its details: its latest output (not the whole conversation), what it
  * waits for (an approval, answered here) and, in Review or once stopped, the next
- * instruction, which continues the same session. */
+ * instruction, which continues the same session. A merged merge request or Done ends that. */
 function AgentWork({
   session,
-  done,
+  task,
 }: {
   session: AgentSessionData;
-  done: boolean;
+  task: Task;
 }) {
+  const done = task.status === "done";
+  const merged = mergedRequest(session);
   const working = session.state === "running" || session.state === "starting";
   const [text, setText] = useState("");
   const { busy, error, act } = useAgentAction();
+  // The merge request's state is read again as the details open (a merge on GitLab shows).
+  useEffect(() => {
+    if (
+      !done &&
+      mergeRequestOf(session) &&
+      !activeStates.includes(session.state)
+    )
+      void taskAgentsBackend
+        .refreshMergeRequest(session.taskId)
+        .catch(() => {});
+  }, [session.taskId]);
   // The agent's last message stays; under it only the newest step or note after it.
   const newest = [...session.messages].reverse();
   const agentAt = newest.findIndex((message) => message.role === "agent");
@@ -1737,9 +1911,12 @@ function AgentWork({
     (message) => message.role === "step" || message.role === "system",
   );
   const canSend =
-    session.state === "review" ||
-    (!done &&
-      (session.state === "cancelled" || session.state === "interrupted"));
+    !done &&
+    !merged &&
+    !session.closing &&
+    (session.state === "review" ||
+      session.state === "cancelled" ||
+      session.state === "interrupted");
   async function send() {
     if (!canSend || busy || !text.trim()) return;
     if (await act(() => taskAgentsBackend.followUp(session.taskId, text)))
@@ -1747,7 +1924,7 @@ function AgentWork({
   }
   return (
     <section className="task-agent-work" aria-label="Agent work">
-      <AgentActions session={session} done={done} busy={busy} act={act} />
+      <AgentActions session={session} task={task} busy={busy} act={act} />
       <div className="task-agent-output" role="status" aria-live="polite">
         {lastAgent && (
           <div className="task-agent-message role-agent">
@@ -1810,7 +1987,7 @@ function AgentWork({
             </div>
           ))}
       </div>
-      {session.publishError && (
+      {session.publishError && session.state === "publish_failed" && (
         <p className="tasks-error">{session.publishError}</p>
       )}
       {error && (
@@ -1830,11 +2007,17 @@ function AgentWork({
             aria-label="Message to the agent"
             disabled={!canSend}
             placeholder={
-              canSend
-                ? "Reply to the agent or ask for another change"
-                : activeStates.includes(session.state)
-                  ? "The agent is working; you can write when its turn ends"
-                  : "This session has ended"
+              session.closing
+                ? "The agent writes the JIRA report; the session closes after it"
+                : done || session.state === "closed"
+                  ? "The task is Done; this session is closed"
+                  : merged
+                    ? "The merge request was merged: Finish the task"
+                    : canSend
+                      ? "Reply to the agent or ask for another change"
+                      : activeStates.includes(session.state)
+                        ? "The agent is working; you can write when its turn ends"
+                        : "This session has ended"
             }
             value={text}
             onChange={(event) => setText(event.target.value)}
@@ -1994,12 +2177,25 @@ function StartWorkForm({
     cancelled?.start.mode === "local" ? cancelled.start.request : null;
   const cancelledRemote =
     cancelled?.start.mode === "remote" ? cancelled.start.request : null;
-  const keptBranch = kept?.defaults.branch
-    ? fillBranch(kept.defaults.branch, slug)
-    : null;
+  /** The choices made here before, kept with the task; else those a label kept. */
+  const saved = task.agentStart;
+  const initial = saved ?? kept?.defaults;
+  const keptBranch = saved
+    ? (saved.branch ?? null)
+    : kept?.defaults.branch
+      ? fillBranch(kept.defaults.branch, slug)
+      : null;
+  /** The user changed a choice here: from then on the form's choices are kept with the task. */
+  const touched = useRef(false);
+  const touch =
+    <T,>(set: (value: T) => void) =>
+    (value: T) => {
+      touched.current = true;
+      set(value);
+    };
   /** What a label kept that waits for its list (models, branches, projects) to load. */
   const pending = useRef<Partial<AgentDefaults>>({
-    ...kept?.defaults,
+    ...initial,
     ...(cancelledRequest && {
       provider: cancelledRequest.provider,
       model: cancelledRequest.model ?? undefined,
@@ -2019,24 +2215,24 @@ function StartWorkForm({
     }),
   });
   const [mode, setMode] = useState<"local" | "remote">(
-    cancelled?.start.mode ?? kept?.defaults.mode ?? "local",
+    cancelled?.start.mode ?? initial?.mode ?? "local",
   );
   const [provider, setProvider] = useState<AgentProvider>(
-    cancelledRequest?.provider ?? kept?.defaults.provider ?? "codex",
+    cancelledRequest?.provider ?? initial?.provider ?? "codex",
   );
   const [models, setModels] = useState<AgentModel[] | null>(null);
   const [modelsError, setModelsError] = useState<string | null>(null);
   const [model, setModel] = useState("");
   const [effort, setEffort] = useState("");
   const [repository, setRepository] = useState(
-    cancelledLocal?.repository ?? kept?.defaults.repository ?? "",
+    cancelledLocal?.repository ?? initial?.repository ?? "",
   );
   const [branches, setBranches] = useState<LocalBranches | null>(null);
   const [baseRef, setBaseRef] = useState("");
   const defaultBranch = `mozaik/${slug}`;
   const [branch, setBranch] = useState(
     cancelledLocal?.branch ||
-      (kept?.defaults.mode === "local" && keptBranch) ||
+      (initial?.mode === "local" && keptBranch) ||
       defaultBranch,
   );
   // A typed name that is one of the repository's local branches checks that branch out;
@@ -2048,7 +2244,7 @@ function StartWorkForm({
   const [targetBranch, setTargetBranch] = useState("");
   const [sourceBranch, setSourceBranch] = useState(
     cancelledRemote?.sourceBranch ||
-      (kept?.defaults.mode === "remote" && keptBranch) ||
+      (initial?.mode === "remote" && keptBranch) ||
       defaultBranch,
   );
   /** The agent is given the prompt at the form's end: made from the task (its title and
@@ -2215,6 +2411,46 @@ function StartWorkForm({
     };
   }, [projectId, projects]);
 
+  // The choices made here stay with the task: a move from To Do to In Progress starts the
+  // agent with them (decision 047). Only after the user changed one; lists that load and
+  // fill a field do not count.
+  useEffect(() => {
+    if (!touched.current) return;
+    const chosen: AgentDefaults = {
+      mode,
+      provider,
+      ...(model ? { model } : {}),
+      ...(effort ? { effort } : {}),
+      ...(mode === "local"
+        ? {
+            ...(repository ? { repository } : {}),
+            ...(baseRef ? { baseRef } : {}),
+            ...(branch.trim() ? { branch: branch.trim() } : {}),
+          }
+        : {
+            ...(projectId ? { projectId } : {}),
+            ...(targetBranch ? { targetBranch } : {}),
+            ...(sourceBranch.trim() ? { branch: sourceBranch.trim() } : {}),
+          }),
+    };
+    const timer = window.setTimeout(() => {
+      if (JSON.stringify(chosen) !== JSON.stringify(task.agentStart))
+        void tasks.update(task.id, { agentStart: chosen });
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [
+    mode,
+    provider,
+    model,
+    effort,
+    repository,
+    baseRef,
+    branch,
+    projectId,
+    targetBranch,
+    sourceBranch,
+  ]);
+
   async function start() {
     setBusy(true);
     setError(null);
@@ -2315,6 +2551,7 @@ function StartWorkForm({
       choice === BROWSE ? await browseFolder("Choose Repository") : choice;
     if (!path) return;
     setError(null);
+    touched.current = true;
     setRepository(path);
   }
   /** The group may hold many projects: they are picked in the palette, which searches them. */
@@ -2331,6 +2568,7 @@ function StartWorkForm({
     );
     if (!choice) return;
     setError(null);
+    touched.current = true;
     setProjectId(Number(choice));
   }
   const defaultModel = models?.find((item) => item.isDefault);
@@ -2345,6 +2583,12 @@ function StartWorkForm({
   }
   return (
     <div className="task-start-form" role="region" aria-label="Start work">
+      {saved && (
+        <p className="task-start-hint" role="note">
+          This task's choices: moving it to In Progress starts the agent with
+          them.
+        </p>
+      )}
       {kept && (
         <p className="task-start-hint" role="note">
           The settings of the label{" "}
@@ -2361,7 +2605,9 @@ function StartWorkForm({
         <span>Workspace</span>
         <Select
           value={mode}
-          onChange={(event) => setMode(event.target.value as typeof mode)}
+          onChange={(event) =>
+            touch(setMode)(event.target.value as typeof mode)
+          }
         >
           <option value="local">Local Repository</option>
           <option value="remote">Remote Repository</option>
@@ -2373,7 +2619,7 @@ function StartWorkForm({
           <Select
             value={provider}
             onChange={(event) =>
-              setProvider(event.target.value as AgentProvider)
+              touch(setProvider)(event.target.value as AgentProvider)
             }
           >
             <option value="codex">Codex</option>
@@ -2387,7 +2633,7 @@ function StartWorkForm({
             value={model}
             disabled={!models}
             title={modelsError ?? undefined}
-            onChange={(event) => setModel(event.target.value)}
+            onChange={(event) => touch(setModel)(event.target.value)}
           >
             <option value="">
               {models
@@ -2411,7 +2657,7 @@ function StartWorkForm({
                 ? "OpenCode takes its effort from its own configuration"
                 : undefined
             }
-            onChange={(event) => setEffort(event.target.value)}
+            onChange={(event) => touch(setEffort)(event.target.value)}
           >
             <option value="">
               {`Default${defaultEffort ? ` (${defaultEffort})` : ""}`}
@@ -2448,7 +2694,7 @@ function StartWorkForm({
               <Select
                 value={baseRef}
                 disabled={!branches || existingBranch}
-                onChange={(event) => setBaseRef(event.target.value)}
+                onChange={(event) => touch(setBaseRef)(event.target.value)}
               >
                 {!branches && (
                   <option value="">
@@ -2484,7 +2730,7 @@ function StartWorkForm({
                 value={branch}
                 branches={branches?.local ?? []}
                 current={branches?.current ?? null}
-                onChange={setBranch}
+                onChange={touch(setBranch)}
               />
             </div>
           </div>
@@ -2536,7 +2782,7 @@ function StartWorkForm({
             <Select
               value={targetBranch}
               disabled={!remoteBranches?.length}
-              onChange={(event) => setTargetBranch(event.target.value)}
+              onChange={(event) => touch(setTargetBranch)(event.target.value)}
             >
               {!remoteBranches?.length && (
                 <option value="">
@@ -2558,7 +2804,7 @@ function StartWorkForm({
             <span>Source branch</span>
             <input
               value={sourceBranch}
-              onChange={(event) => setSourceBranch(event.target.value)}
+              onChange={(event) => touch(setSourceBranch)(event.target.value)}
             />
           </label>
         </>
@@ -2699,13 +2945,26 @@ function AgentBadge({ taskId }: { taskId: string }) {
     );
   }
   if (!session) return null;
+  const mr = mergeRequestOf(session);
   return (
-    <span
-      className={`task-agent-state state-${session.state}`}
-      title={`${session.provider}: ${agentStateLabel(session.state)}`}
-    >
-      {agentStateLabel(session.state)}
-    </span>
+    <>
+      <span
+        className={`task-agent-state state-${session.state}`}
+        title={`${session.provider}: ${agentStateLabel(session.state)}`}
+      >
+        {session.closing
+          ? "Writing JIRA Report"
+          : agentStateLabel(session.state)}
+      </span>
+      {mr && (
+        <span
+          className={`task-mr-state mr-${mr.state ?? "unknown"}`}
+          title={`Merge request !${mr.iid}: ${mergeRequestLabel(mr.state)} on GitLab, as last read`}
+        >
+          MR {mergeRequestLabel(mr.state)}
+        </span>
+      )}
+    </>
   );
 }
 

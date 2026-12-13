@@ -597,7 +597,7 @@ fn parse_time(text: &str) -> Result<u64, String> {
         .map_err(|_| invalid())
 }
 
-const INSTRUCTIONS: &str = "Tools of the running Mozaik app. Notes: notes are Markdown files of the notes folder the user chose, named by their title, in groups (subfolders); notes_list shows them, notes_read reads one, notes_write adds a note (creating its groups), appends to one, or replaces one read before. Tasks: tasks_list shows the tasks, scheduled starts and agent sessions. tasks_add adds a local task or a JIRA issue by its key. tasks_update edits a task or moves it between todo, in_progress and in_review (Done and deletion stay the user's in the panel). tasks_start starts or schedules a coding agent on a task in a local repository or a GitLab project, on a branch of its own: never its base ref, the merge request's target, or a branch checked out in a worktree.";
+const INSTRUCTIONS: &str = "Tools of the running Mozaik app. Notes: notes are Markdown files of the notes folder the user chose, named by their title, in groups (subfolders); notes_list shows them, notes_read reads one, notes_write adds a note (creating its groups), appends to one, or replaces one read before. Tasks: tasks_list shows the tasks, scheduled starts and agent sessions. tasks_add adds a local task or a JIRA issue by its key. tasks_update edits a task or moves one without agent work between todo, in_progress and in_review (agent work moves with its agent; Done and deletion stay the user's in the panel). tasks_start starts or schedules a coding agent on a task in a local repository or a GitLab project, on a branch of its own: never its base ref, the merge request's target, or a branch checked out in a worktree.";
 
 fn tools() -> Value {
     let priority = json!({"type":"string","enum":["low","medium","high"]});
@@ -611,7 +611,7 @@ fn tools() -> Value {
             "labels":labels,
             "jiraKey":{"type":"string","description":"Instead of a title: a JIRA issue key, for example MOZ-42"}
         },"additionalProperties":false}},
-        {"name":"tasks_update","description":"Change a task as its details do: title, description, priority and labels of a local task, and the column of any task that is not done. Moving to or out of Done is the user's, in the panel.","inputSchema":{"type":"object","properties":{
+        {"name":"tasks_update","description":"Change a task as its details do: title, description, priority and labels of a local task, and the column of a task that is not done and has no agent work (agent work moves with its agent). Moving to or out of Done is the user's, in the panel.","inputSchema":{"type":"object","properties":{
             "taskId":{"type":"string"},
             "title":{"type":"string"},
             "description":{"type":"string","description":"Markdown"},

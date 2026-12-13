@@ -112,8 +112,9 @@ server you enter when you connect or refresh, and the Tasks board talks to the G
 server you entered when you connect, search, start, publish or finish a task, search for or
 add a JIRA issue, or refresh the JIRA tasks (also when the panel opens). If you enable the
 workflow choices in Settings → Tasks, starting agent work may transition its issue and Done
-may add the agent's final summary as a JIRA comment or worklog. A GitLab task clones and
-pushes its branch. Nothing polls, and every token stays in
+has the task's agent write a report of the work, added as a JIRA comment, a worklog or both.
+A GitLab task clones its branch, pushes it to its one merge request and pulls it
+(fast-forward only) before each instruction and on Done. Nothing polls, and every token stays in
 `credentials.json` in Mozaik's config folder, read only by Mozaik's native side.
 
 `mozaik --mcp` starts a stdio MCP server with five Tasks tools (list the board, add a local

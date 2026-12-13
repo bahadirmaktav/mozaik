@@ -3,7 +3,9 @@
 > Since [040](040-tasks-one-board.md) (2026-12-03) the board has four columns (To Do, In
 > Progress, In Review, Done), JIRA issues are added one by one, and agent work moves its card
 > to In Progress and In Review (never into or out of Done). The rules below on columns, JIRA and
-> moves are updated by it.
+> moves are updated by it. Since [047](047-tasks-one-merge-request-and-finish.md) (2026-12-13) a
+> task keeps one merge request for good, Done is never held back by it, and the task branch is
+> pulled (`--ff-only`) before each instruction and on Done.
 
 The user approved a plan (kept outside the repository) that turns Tasks into a board where a
 task can be handed to a coding agent and reviewed. It deliberately extends V0.4 (decision
@@ -214,8 +216,8 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   add commits to it. An open merge request for the source branch is reused. Push succeeded but
   the API failed → **Publish Failed** with an idempotent Retry. Mozaik never approves, merges,
   closes or deletes a merge request or remote branch.
-- On Done Mozaik reads the merge request; unmerged needs the user's explicit confirmation. The
-  cache clone is removed only when the session stopped, the tree is clean and the last commit
+- On Done Mozaik reads the merge request (since 047 only to show its state; an unmerged one no
+  longer asks). The cache clone is removed only when the session stopped, the tree is clean and the last commit
   is pushed; otherwise the task is Done with **Cleanup Required**.
 
 ## JIRA (Server/Data Center)

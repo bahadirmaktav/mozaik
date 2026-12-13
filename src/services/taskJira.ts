@@ -5,7 +5,9 @@ export interface JiraSettings {
   origin: string | null;
   hasToken: boolean;
   inProgressStatus: string | null;
-  doneAction: "none" | "comment" | "worklog";
+  /** Done has the agent write a report, added as a comment, a work log entry or both. */
+  doneComment: boolean;
+  doneWorklog: boolean;
   worklogTime: string | null;
 }
 
@@ -24,12 +26,14 @@ export const taskJiraBackend = {
     native<JiraSettings>("task_jira_connect", { origin, token }),
   setWorkflow: (
     inProgressStatus: string | null,
-    doneAction: JiraSettings["doneAction"],
+    doneComment: boolean,
+    doneWorklog: boolean,
     worklogTime: string | null,
   ) =>
     native<JiraSettings>("task_jira_set_workflow", {
       inProgressStatus,
-      doneAction,
+      doneComment,
+      doneWorklog,
       worklogTime,
     }),
   /** JIRA's statuses, in-progress ones first, for the workflow setting. */

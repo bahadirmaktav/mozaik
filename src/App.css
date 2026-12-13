@@ -1534,6 +1534,35 @@ button.danger:hover {
 .task-agent-state.state-interrupted {
   color: var(--error);
 }
+/* The task's merge request as GitLab last said: open, merged or closed. */
+.task-mr-state {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: calc(10px * var(--ide-zoom));
+  line-height: 15px;
+  white-space: nowrap;
+}
+.task-mr-state.mr-opened {
+  color: var(--accent);
+}
+.task-mr-state.mr-merged {
+  color: var(--success);
+}
+.task-mr-state.mr-closed {
+  color: var(--warning);
+}
+.task-mr-refresh {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 4px;
+}
+.task-mr-refresh svg {
+  width: 12px;
+  height: 12px;
+}
 /* Start work under the description's Agent name. */
 .task-start-form {
   display: grid;
@@ -6633,8 +6662,14 @@ button.debug-row:hover,
   grid-column: 1 / -1;
   margin: -4px 0 2px;
 }
-.task-jira-workflow > label {
+.task-jira-workflow > label,
+.task-jira-workflow > span {
   padding-top: 5px;
+}
+.task-jira-workflow .task-jira-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .task-jira-workflow > div {
   display: grid;

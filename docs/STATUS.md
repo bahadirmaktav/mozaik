@@ -2491,6 +2491,31 @@ Merged into `main` for v0.20.0.
   - Not done: the installer was not built here. The new MCP tools were not called from a
     client against a running app of this build.
 
+## Tasks: one merge request, Finish and the agent's JIRA report ([047](decisions/047-tasks-one-merge-request-and-finish.md), 2026-12-13)
+
+- A task keeps its one merge request: later publishes only push to it (a merged one takes no
+  more pushes), and nothing opens a second one. Its state (Open, Merged, Closed) shows on the
+  card and in the details with a Refresh, read when the board or the details open, before an
+  instruction, at a publish and on Finish; nothing polls. A merged one ends instructions.
+- The task branch is pulled with `--ff-only` (fetch, then `merge --ff-only FETCH_HEAD`) before
+  an instruction and on Finish; the agent is told which commits came from outside. A local
+  worktree pulls only from an upstream the user set.
+- A task with an agent session moves by hand only from In Review to Done, or with the new
+  **Finish**; Done never asks about the merge request. A task without one moves freely, and To
+  Do → In Progress starts its agent with the Start work choices now kept per task
+  (`agentStart`) or its label's. A Done task's session is **Closed**.
+- Settings → Tasks → _When the task is marked Done_ is two choices, Add a comment and Log
+  work; on Done the session's agent writes the report (reviewing the branch since its start
+  commit and the merge request) and Mozaik adds it, then the session closes. The old single
+  setting is read into the new ones.
+- Tasks errors, Done warnings and refused moves are the workspace's bottom-right notice
+  instead of a banner or the WebView's `alert`.
+- Checks: `cargo test` (new: move rule and kept choices, `Closed` transitions, `--ff-only`
+  pull against real local Git repositories, JIRA setting migration), `npm test`, the Tasks
+  Playwright suite (new: kept choices start the agent from a drag) passed on Windows. Not run:
+  a real GitLab merge request across these steps, a real JIRA report, and the native
+  WebView2/WebKitGTK panel ([VALIDATION](VALIDATION.md) Tasks items 6 and 22).
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

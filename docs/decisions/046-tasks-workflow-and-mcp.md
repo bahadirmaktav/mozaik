@@ -15,7 +15,10 @@ external coding agent add a JIRA issue to Mozaik and start its work.
     saved value JIRA no longer lists stays offered as saved;
   - **When the task is marked Done** is Nothing, Comment, or Worklog. Comment sends the same
     agent session's final summary. Worklog sends that summary and the explicit JIRA duration
-    saved beside the setting (for example `1h 30m`, with `adjustEstimate=auto`).
+    saved beside the setting (for example `1h 30m`, with `adjustEstimate=auto`). Since
+    [047](047-tasks-one-merge-request-and-finish.md) Comment and Worklog are two independent
+    choices, and the text is a report the session's agent writes on Done after reviewing the
+    branch and its merge request, not its last summary.
 - These writes run only after an agent state change caused by Start/Schedule/follow-up or the
   user's Done action. They never poll. A JIRA failure is recorded on the agent session or
   returned as a warning; it never rolls back local Done or deletes preserved work.

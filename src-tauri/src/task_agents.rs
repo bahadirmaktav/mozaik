@@ -49,6 +49,9 @@ pub enum AgentState {
     Failed,
     Cancelled,
     Interrupted,
+    /// The task is Done: the session's work ended and its folder was cleaned up (or kept,
+    /// with `cleanup_required`). Nothing continues it (decision 047).
+    Closed,
 }
 
 impl AgentState {
@@ -67,9 +70,11 @@ impl AgentState {
                 | (Review, Running | PublishFailed | Cancelled)
                 | (PublishFailed, Review | Running | Cancelled)
                 | (Interrupted, Running | Cancelled)
-                // A stopped agent continues its conversation on the user's instruction.
-                | (Cancelled, Running)
-        ) || self == next
+                // A stopped agent continues its conversation on the user's instruction, and
+                // a failed one writes the JIRA report on Done.
+                | (Cancelled | Failed, Running)
+        ) || (next == Closed && self != Idle)
+            || self == next
     }
 }
 
@@ -80,6 +85,9 @@ pub struct LocalWorkspace {
     pub worktree: String,
     pub base_ref: String,
     pub branch: String,
+    /// The commit the task's work started from, so its commits can be found after a merge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_sha: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -95,6 +103,17 @@ pub struct RemoteWorkspace {
     pub merge_request_iid: Option<u64>,
     pub merge_request_url: Option<String>,
     pub merge_request_state: Option<String>,
+    /// The commit the clone's source branch started from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_sha: Option<String>,
+}
+
+impl RemoteWorkspace {
+    /// GitLab said the task's merge request was merged: the work is in the target branch,
+    /// so nothing is pushed or asked any more; only Finish remains (decision 047).
+    pub fn merged(&self) -> bool {
+        self.merge_request_state.as_deref() == Some("merged")
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -164,6 +183,10 @@ pub struct Session {
     /// What the agent is doing right now (a command that runs); cleared when its turn ends.
     #[serde(default)]
     pub activity: Option<String>,
+    /// The task was marked Done and the agent writes its JIRA report in this turn; its end
+    /// sends the report and closes the session.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub closing: bool,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -194,6 +217,7 @@ impl Session {
             result_summary: None,
             publish_error: None,
             cleanup_required: false,
+            closing: false,
             created_at: now.clone(),
             updated_at: now,
         }
@@ -578,11 +602,15 @@ impl Sessions {
             let _ = git(&repository, ["worktree", "prune"]);
             return Err(error);
         }
+        let base_sha = git(&target, ["rev-parse", "HEAD"])
+            .ok()
+            .and_then(|output| text(&output).ok());
         Ok(LocalWorkspace {
             repository: repository.to_string_lossy().into_owned(),
             worktree: target_text,
             base_ref: base_ref.into(),
             branch: branch.into(),
+            base_sha,
         })
     }
 
@@ -885,6 +913,99 @@ fn text(output: &Output) -> Result<String, String> {
         .map_err(|_| "Git returned text that is not UTF-8".into())
 }
 
+/// Commits a pull brought into the task's branch: made outside its session (another
+/// session, the user's own push).
+#[derive(Debug, PartialEq, Eq)]
+pub struct Pulled {
+    /// `git log --oneline` of the new commits, newest first.
+    pub log: String,
+    /// `git diff --stat` of what they changed.
+    pub stat: String,
+}
+
+impl Pulled {
+    /// What the agent is told before the user's next instruction.
+    pub fn prompt(&self, source: &str, text: &str) -> String {
+        format!(
+            "Before this message Mozaik pulled commits made outside this session into the task branch from {source}. Take them into account; they are already in your working tree.\n\nCommits:\n{}\n\nChanged files:\n{}\n\n---\n\n{text}",
+            self.log, self.stat
+        )
+    }
+}
+
+/// Where a local task's branch is pulled from: its upstream (`branch.<name>.remote` and
+/// `.merge`), when the user gave it one; a local task branch usually has none.
+pub fn upstream(folder: &Path, branch: &str) -> Option<(String, String)> {
+    let config = |key: String| {
+        git(folder, ["config", "--get", &key])
+            .ok()
+            .and_then(|output| text(&output).ok())
+            .filter(|value| !value.is_empty())
+    };
+    let remote = config(format!("branch.{branch}.remote"))?;
+    let merge = config(format!("branch.{branch}.merge"))?;
+    let merge = merge
+        .strip_prefix("refs/heads/")
+        .unwrap_or(&merge)
+        .to_owned();
+    (remote != ".").then_some((remote, merge))
+}
+
+/// `git pull --ff-only` of `remote`'s `branch` into the task's folder, done as its fetch and
+/// fast-forward so that the commits it brought can be listed. `Ok(None)`: nothing new, or
+/// the remote no longer has the branch (deleted with its merge). A branch that cannot be
+/// fast-forwarded (both sides have commits) is refused and nothing changes. `protocols`
+/// limits the transports for Mozaik's GitLab clones.
+pub fn pull_ff_only(
+    folder: &Path,
+    remote: &str,
+    branch: &str,
+    protocols: Option<&str>,
+) -> Result<Option<Pulled>, String> {
+    check_ref(remote, "remote")?;
+    check_ref(branch, "branch")?;
+    let mut fetch = Command::new("git");
+    fetch
+        .no_window()
+        .current_dir(folder)
+        .args(["fetch", "--no-tags", remote, branch]);
+    if let Some(protocols) = protocols {
+        fetch.env("GIT_ALLOW_PROTOCOL", protocols);
+    }
+    let fetched = fetch
+        .output()
+        .map_err(|error| format!("Git could not be started: {error}"))?;
+    if !fetched.status.success() {
+        let detail = String::from_utf8_lossy(&fetched.stderr).trim().to_owned();
+        if detail.contains("couldn't find remote ref") {
+            return Ok(None);
+        }
+        return Err(format!("The task branch could not be pulled: {detail}"));
+    }
+    let before = text(&git(folder, ["rev-parse", "HEAD"])?)?;
+    let incoming = text(&git(folder, ["rev-parse", "FETCH_HEAD"])?)?;
+    let contained = Command::new("git")
+        .no_window()
+        .current_dir(folder)
+        .args(["merge-base", "--is-ancestor", &incoming, &before])
+        .status()
+        .map_err(|error| format!("Git could not be started: {error}"))?
+        .success();
+    if contained {
+        return Ok(None);
+    }
+    git(folder, ["merge", "--ff-only", "FETCH_HEAD"]).map_err(|error| {
+        format!(
+            "The task branch on {remote} has commits that cannot be fast-forwarded into the task's folder: {error}"
+        )
+    })?;
+    let range = format!("{before}..HEAD");
+    Ok(Some(Pulled {
+        log: text(&git(folder, ["log", "--oneline", "--no-decorate", &range])?)?,
+        stat: text(&git(folder, ["diff", "--stat", &before, "HEAD"])?)?,
+    }))
+}
+
 pub fn storage(app: &tauri::AppHandle) -> Result<Sessions, String> {
     use tauri::Manager;
     Ok(Sessions::new(
@@ -1030,6 +1151,7 @@ mod tests {
             worktree: "C:/data/task".into(),
             base_ref: "main".into(),
             branch: "task/one".into(),
+            base_sha: None,
         })
     }
 
@@ -1093,6 +1215,105 @@ locked
         session.transition(AgentState::Review).unwrap();
         assert_eq!(session.provider, Provider::Codex);
         assert!(session.transition(AgentState::Starting).is_err());
+    }
+
+    #[test]
+    fn a_done_session_closes_from_where_it_ended_and_never_runs_again() {
+        use AgentState::*;
+        for ended in [
+            Review,
+            PublishFailed,
+            Failed,
+            Cancelled,
+            Interrupted,
+            Running,
+        ] {
+            assert!(ended.may_transition_to(Closed), "{ended:?}");
+        }
+        assert!(!Idle.may_transition_to(Closed));
+        // Done's report turn starts from a failed session too; a closed one stays closed.
+        assert!(Failed.may_transition_to(Running));
+        for next in [Running, Review, Starting, Cancelled] {
+            assert!(!Closed.may_transition_to(next), "{next:?}");
+        }
+    }
+
+    /// Runs Git in a test repository, as a user with an identity and no signing.
+    fn run_git(directory: &Path, args: &[&str]) {
+        let output = Command::new("git")
+            .current_dir(directory)
+            .args([
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    fn a_pull_fast_forwards_work_pushed_elsewhere_and_never_merges() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        run_git(root, &["init", "--bare", "-b", "main", "remote.git"]);
+        run_git(root, &["clone", "remote.git", "seed"]);
+        let seed = root.join("seed");
+        fs::write(seed.join("a.txt"), "a\n").unwrap();
+        run_git(&seed, &["add", "a.txt"]);
+        run_git(&seed, &["commit", "-m", "start"]);
+        run_git(&seed, &["push", "origin", "HEAD:refs/heads/task"]);
+        run_git(root, &["clone", "--branch", "task", "remote.git", "task"]);
+        run_git(root, &["clone", "--branch", "task", "remote.git", "other"]);
+        let (task, other) = (root.join("task"), root.join("other"));
+        assert_eq!(
+            upstream(&task, "task"),
+            Some(("origin".into(), "task".into()))
+        );
+        // Nothing new yet; a branch the remote does not have (deleted with its merge) is no
+        // error either.
+        assert_eq!(pull_ff_only(&task, "origin", "task", None).unwrap(), None);
+        assert_eq!(pull_ff_only(&task, "origin", "gone", None).unwrap(), None);
+        // A commit pushed from elsewhere comes in, and is listed for the agent.
+        fs::write(other.join("b.txt"), "b\n").unwrap();
+        run_git(&other, &["add", "b.txt"]);
+        run_git(&other, &["commit", "-m", "fix: from elsewhere"]);
+        run_git(&other, &["push", "origin", "task"]);
+        let pulled = pull_ff_only(&task, "origin", "task", None)
+            .unwrap()
+            .unwrap();
+        assert!(
+            pulled.log.ends_with("fix: from elsewhere"),
+            "{}",
+            pulled.log
+        );
+        assert!(pulled.stat.contains("b.txt"), "{}", pulled.stat);
+        assert!(task.join("b.txt").is_file());
+        assert!(
+            pulled
+                .prompt("origin/task", "Go on")
+                .ends_with("---\n\nGo on")
+        );
+        // Both sides went on: no merge commit, the folder stays as it was.
+        fs::write(task.join("c.txt"), "c\n").unwrap();
+        run_git(&task, &["add", "c.txt"]);
+        run_git(&task, &["commit", "-m", "here"]);
+        fs::write(other.join("d.txt"), "d\n").unwrap();
+        run_git(&other, &["add", "d.txt"]);
+        run_git(&other, &["commit", "-m", "there"]);
+        run_git(&other, &["push", "origin", "task"]);
+        let error = pull_ff_only(&task, "origin", "task", None).unwrap_err();
+        assert!(error.contains("cannot be fast-forwarded"), "{error}");
+        assert!(!task.join("d.txt").exists());
+        assert!(pull_ff_only(&task, "-u", "task", None).is_err());
     }
 
     #[test]
@@ -1223,6 +1444,7 @@ locked
                     worktree: worktree.clone(),
                     base_ref: "main".into(),
                     branch: "task/one".into(),
+                    base_sha: None,
                 }),
                 "x".into(),
             );
