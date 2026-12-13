@@ -2279,6 +2279,16 @@ pub async fn task_agent_complete(
     ) {
         return Err("Stop the agent before finishing the task".into());
     }
+    // Finish takes a task with agent work from In Review only, as the board does (decision 047).
+    let in_review = app
+        .state::<Tasks>()
+        .snapshot()?
+        .tasks
+        .iter()
+        .any(|task| task.id == task_id && task.status == crate::tasks::Status::InReview);
+    if !in_review {
+        return Err(crate::tasks::AGENT_MOVES.into());
+    }
     end_process(&app, &task_id)?;
     let mut warnings = Vec::new();
     let workspace = current.workspace.clone();

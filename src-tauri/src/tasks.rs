@@ -24,7 +24,7 @@ const MAX_TITLE: usize = 500;
 const MAX_DESCRIPTION: usize = 100_000;
 /// Room for a JIRA description and the task's lines around it.
 const MAX_PROMPT: usize = 2 * MAX_DESCRIPTION;
-const AGENT_MOVES: &str = "A task with agent work moves with its agent: Finish (or a move to Done) takes it from In Review";
+pub(crate) const AGENT_MOVES: &str = "A task with agent work moves with its agent: Finish (or a move to Done) takes it from In Review";
 
 /// The board's columns, in order.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
