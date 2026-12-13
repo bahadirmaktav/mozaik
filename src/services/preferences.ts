@@ -47,6 +47,8 @@ export interface Preferences {
   keybindings: Record<string, string>;
   /** Opacity of the window's contents, from 0.3 to 1. */
   opacity: number;
+  /** The bar above the panels: the Mozaik mark, the command control and the clock. */
+  topBar: boolean;
   /** The comment tags the IDE's TODO view lists and the code editor highlights. */
   todoTags: string[];
   /** Text Editor lines wrap at the panel width, keeping their number and indentation. */
@@ -111,6 +113,7 @@ export const DEFAULT_TODO_TAGS = [
 export const defaultPreferences: Preferences = {
   keybindings: {},
   opacity: 1,
+  topBar: true,
   todoTags: DEFAULT_TODO_TAGS,
   wordWrap: true,
   terminalFolder: null,

@@ -321,7 +321,10 @@ inside a Git repository, plus one folder without Git. Note the clangd version.
     maximizes/restores; the edges resize; Win+Down (or the compositor) minimizes. Right
     Ctrl+E closes the window, asking for unsaved work; Right Ctrl+C closes the focused panel,
     and on an IDE part (code editor included) asks before closing the whole IDE. Closing the
-    last code tab of an open IDE leaves an empty editor without a close button.
+    last code tab of an open IDE leaves an empty editor without a close button. Turn off Show
+    the top bar: the strip is gone in every window, the panels reach the top, Ctrl+Shift+P
+    still opens the palette and View: Toggle Top Bar brings it back; on Windows Win+arrows
+    move the window, on Hyprland the compositor tiles it, and the choice survives a restart.
 68. Editable comparison on a real repository: typing in the current side opens the file's
     code tab behind it marked modified; Ctrl+S on the comparison saves the file; an arrow
     reverts one change; closing the code tab with edits asks; the comparison follows edits

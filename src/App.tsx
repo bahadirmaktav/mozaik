@@ -759,6 +759,15 @@ export default function App() {
       run: () => void chooseCppTheme(),
     },
     {
+      id: "view.top-bar",
+      label: "View: Toggle Top Bar",
+      run: () =>
+        savePreferences({
+          ...preferencesRef.current,
+          topBar: preferencesRef.current.topBar === false,
+        }),
+    },
+    {
       id: "about",
       label: "Help: About Mozaik",
       run: () => setAbout(true),
@@ -3136,39 +3145,46 @@ export default function App() {
     } else if (hidden(id)) textEditor.dispose(id);
   }
   return (
-    <main className="shell">
+    <main
+      className={
+        preferences.topBar === false ? "shell without-top-bar" : "shell"
+      }
+    >
       {/* The status line doubles as the window's drag strip (double-click maximizes). Its
-          centered command control opens the existing palette over the same place. */}
-      <header
-        className="titlebar status"
-        data-tauri-drag-region
-        onDoubleClick={() => windowAction("maximize")}
-      >
-        <span className="status-left" data-tauri-drag-region>
+          centered command control opens the existing palette over the same place. Settings
+          → General → Window (or View: Toggle Top Bar) hides it for tiling window managers. */}
+      {preferences.topBar !== false && (
+        <header
+          className="titlebar status"
+          data-tauri-drag-region
+          onDoubleClick={() => windowAction("maximize")}
+        >
+          <span className="status-left" data-tauri-drag-region>
+            <button
+              className="status-logo"
+              aria-label="About Mozaik"
+              title="About Mozaik"
+              onClick={() => setAbout(true)}
+              onDoubleClick={(event) => event.stopPropagation()}
+            >
+              <img src="/mozaik.svg" alt="" draggable={false} />
+            </button>
+          </span>
           <button
-            className="status-logo"
-            aria-label="About Mozaik"
-            title="About Mozaik"
-            onClick={() => setAbout(true)}
+            className="command-center"
+            aria-label="Open command palette"
+            title={`${windowName} — ${keyLabel("palette")}`}
+            onClick={() => openPalette(">")}
             onDoubleClick={(event) => event.stopPropagation()}
           >
-            <img src="/mozaik.svg" alt="" draggable={false} />
+            <SearchIcon />
+            <span>{projectName ?? "Command Palette"}</span>
           </button>
-        </span>
-        <button
-          className="command-center"
-          aria-label="Open command palette"
-          title={`${windowName} — ${keyLabel("palette")}`}
-          onClick={() => openPalette(">")}
-          onDoubleClick={(event) => event.stopPropagation()}
-        >
-          <SearchIcon />
-          <span>{projectName ?? "Command Palette"}</span>
-        </button>
-        <span className="status-right" data-tauri-drag-region>
-          <Clock />
-        </span>
-      </header>
+          <span className="status-right" data-tauri-drag-region>
+            <Clock />
+          </span>
+        </header>
+      )}
       {/* Messages lie over the bottom-right corner instead of pushing the panels down. A
           plain notice goes by itself; recovery and a file conflict wait for a choice. */}
       <div className="toasts">

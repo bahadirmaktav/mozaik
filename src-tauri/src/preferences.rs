@@ -78,6 +78,10 @@ pub struct Preferences {
     pub keybindings: BTreeMap<String, String>,
     /// Opacity of the window's contents, from 0.3 to 1.
     pub opacity: f64,
+    /// The bar above the panels (the Mozaik mark, command control and clock, the window's drag
+    /// strip); a tiling window manager's user may hide it.
+    #[serde(rename = "topBar")]
+    pub top_bar: bool,
     /// The comment tags the IDE's TODO view lists and the code editor highlights.
     #[serde(rename = "todoTags")]
     pub todo_tags: Vec<String>,
@@ -158,6 +162,7 @@ impl Default for Preferences {
         Self {
             keybindings: BTreeMap::new(),
             opacity: 1.0,
+            top_bar: true,
             todo_tags: DEFAULT_TODO_TAGS.iter().map(|t| t.to_string()).collect(),
             word_wrap: true,
             terminal_folder: None,
@@ -559,6 +564,7 @@ mod tests {
             DEFAULT_TODO_TAGS.len()
         );
         assert!(load(&file).unwrap().word_wrap);
+        assert!(load(&file).unwrap().top_bar);
         assert_eq!(load(&file).unwrap().ide_minimap_width, 72);
         assert_eq!(load(&file).unwrap().terminal_scrollback, 1000);
         preferences.keybindings.clear();

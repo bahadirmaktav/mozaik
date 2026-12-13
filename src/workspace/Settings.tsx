@@ -949,6 +949,29 @@ export function Settings({
     },
     {
       tab: "general",
+      section: "Window",
+      label: "Show the top bar",
+      description:
+        "The bar above the panels: the Mozaik mark, the command control and the clock, and the strip that moves the window. Off, the panels reach the top, for tiling window managers. The command palette's shortcuts and View: Toggle Top Bar still work; without a tiling window manager, Windows moves the window with Win+arrow keys or Alt+Space.",
+      keywords:
+        "title bar titlebar header status clock logo command center hide tiling window manager hyprland",
+      control: (
+        <input
+          type="checkbox"
+          aria-label="Show the top bar"
+          checked={draft.preferences.topBar !== false}
+          onChange={(e) =>
+            setDraft({
+              ...draft,
+              preferences: { ...draft.preferences, topBar: e.target.checked },
+            })
+          }
+        />
+      ),
+      reset: (d) => ({ ...d, preferences: { ...d.preferences, topBar: true } }),
+    },
+    {
+      tab: "general",
       section: "Font",
       label: "Font",
       description:

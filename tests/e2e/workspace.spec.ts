@@ -1180,6 +1180,30 @@ test("window opacity applies to the whole window and the clock shows the time", 
   await slider.fill("60");
   await expect(page.locator(".shell")).toHaveCSS("opacity", "0.6");
 });
+test("the top bar can be hidden in settings and toggled from the palette", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await add(page);
+  await page.keyboard.press("Control+Shift+Comma");
+  const settings = page.getByRole("dialog", { name: "Workspace settings" });
+  await settings.getByRole("checkbox", { name: "Show the top bar" }).uncheck();
+  await settings.getByRole("button", { name: "Save", exact: true }).click();
+  await closeSettings(page);
+  await expect(page.locator(".titlebar")).toHaveCount(0);
+  // The panels reach the top, keeping the margin of the other edges.
+  const top = (await page.locator("[data-panel]").first().boundingBox())!.y;
+  expect(top).toBeLessThanOrEqual(10);
+  // The palette still opens by its shortcut and brings the bar back.
+  await page.keyboard.press("Control+Shift+p");
+  await page.keyboard.type("toggle top bar");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".titlebar")).toBeVisible();
+  await page.keyboard.press("Control+Shift+Comma");
+  await expect(
+    settings.getByRole("checkbox", { name: "Show the top bar" }),
+  ).toBeChecked();
+});
 test("the text editor has its own status bar and wraps long lines under their indentation", async ({
   page,
 }) => {

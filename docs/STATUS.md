@@ -2516,6 +2516,17 @@ Merged into `main` for v0.20.0.
   a real GitLab merge request across these steps, a real JIRA report, and the native
   WebView2/WebKitGTK panel ([VALIDATION](VALIDATION.md) Tasks items 6 and 22).
 
+## The top bar can be hidden (2026-12-13)
+
+- Settings → General → Window → **Show the top bar** (on by default) and the palette command
+  **View: Toggle Top Bar** hide the strip above the panels (the Mozaik mark, the command control,
+  the clock and the window's drag strip) in every window, for tiling window managers. The panels
+  then start 8 px from the top like the other edges; the palette's shortcuts and Help: About
+  Mozaik still work. Kept as `topBar` in `preferences.json` (older files show the bar).
+- Checks: `cargo test` (preference default), Clippy, `npm test`, the workspace Playwright suite
+  (new: hide in settings, bring back from the palette) passed on Windows. Not run natively:
+  WebView2 without the strip, Hyprland/GNOME Wayland tiling ([VALIDATION](VALIDATION.md) 67).
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,
