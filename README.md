@@ -60,7 +60,8 @@ with its SHA-256 checksum.
 
 > [!NOTE]
 > The installer isn't code-signed yet, so Windows SmartScreen may warn you the first time.
-> Choose **More info → Run anyway**. Mozaik needs the Microsoft Edge WebView2 runtime, which
+> Choose **More info → Run anyway**. Mozaik has applied for free code signing from the
+> SignPath Foundation; see the [code signing policy](CODE_SIGNING_POLICY.md). Mozaik needs the Microsoft Edge WebView2 runtime, which
 > Windows 10 and 11 usually already have; the installer doesn't download it.
 
 The [user guide](docs/USER_GUIDE.md) explains every tool in detail.
