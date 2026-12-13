@@ -2527,6 +2527,51 @@ Merged into `main` for v0.20.0.
   (new: hide in settings, bring back from the palette) passed on Windows. Not run natively:
   WebView2 without the strip, Hyprland/GNOME Wayland tiling ([VALIDATION](VALIDATION.md) 67).
 
+## v0.26.0 release preparation
+
+- Version 0.26.0 in `package.json`, `src-tauri/Cargo.toml` and `tauri.conf.json` (and the lock
+  files), and in the README's Status.
+- **What it brings:** a minor release.
+  - Tasks ([047](decisions/047-tasks-one-merge-request-and-finish.md)): one merge request per
+    task, its state on the card, the task branch pulled `--ff-only` before an instruction and
+    on Finish, Finish (= a move to Done) from In Review never held back by the merge request,
+    Start work choices kept per task and used by To Do → In Progress, and the session's agent
+    writing the JIRA report (a comment, a worklog or both) on Done. Tasks errors are the
+    workspace's notice.
+  - The top bar can be hidden (Settings → General → Window, or View: Toggle Top Bar).
+  - Found in the review before this release: `task_agent_complete` now refuses, in Rust too, a
+    task that is not In Review, as the board and decision 047 already did.
+- **Upgrading from v0.25.0:** `tasks.json` gains the additive `agentStart`; agent sessions gain
+  the `closed` state, `closing` and `baseSha` (a session started before has no start commit, so
+  its report reviews the branch since its base ref or target branch). The old single JIRA
+  Done setting is read into Add a comment and Log work. `preferences.json` gains `topBar`
+  (absent shows the bar). The MCP tools keep their names; `tasks_update` now refuses column
+  moves of a task with agent work.
+- **Security check.**
+  - **`cargo audit`** (1641 advisories, 526 crates): no vulnerability, nothing yanked. The six
+    allowed warnings are those of v0.21.0.
+  - **`npm audit`:** no vulnerability.
+  - **Dependencies added:** none. The CSP and the capability are unchanged.
+  - **The network:** GitLab's merge request GET, on the user's actions and when the board or a
+    task's details open (no timer); the task branch's fetch from GitLab, or from the upstream
+    the user set for a local task branch, before an instruction and on Finish; the JIRA
+    comment or worklog on Done when the user enabled it. All are in decision 047 and AGENTS.md.
+  - **Review of the diff since v0.25.0.** New process starts are fixed Git argument vectors in
+    the task's own folder: `config --get branch.<name>.remote/.merge`, `fetch --no-tags`,
+    `rev-parse`, `merge-base --is-ancestor`, `merge --ff-only FETCH_HEAD`, `log --oneline` and
+    `diff --stat`; remote and branch names pass `check_ref` (no leading `-`), and GitLab
+    clones keep `GIT_ALLOW_PROTOCOL`. A branch that cannot be fast-forwarded is refused with
+    nothing changed. The report turn's prompt tells the agent to change no files; a folder it
+    left dirty is kept (Cleanup Required), never removed. Nothing else found.
+- **Checks run for this release (2026-12-13, Windows):**
+  - Rust: tests (209 passed, 1 ignored), Clippy with `-D warnings`, `cargo fmt --check`,
+    `cargo audit`;
+  - vitest (220), the format check, `npm audit`, the build and the production offline test;
+  - the full Playwright suite: 167 passed.
+  - Not done: the installer was not built here. A real GitLab merge request and a real JIRA
+    report across the new steps, and the native WebView2/WebKitGTK panel, were not run
+    ([VALIDATION](VALIDATION.md) Tasks items 6 and 22, and item 67).
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,
