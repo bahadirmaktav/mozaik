@@ -2,7 +2,7 @@
 name = "mozaik"
 version = "0.26.0"
 description = "An offline, tiled desktop workspace"
-authors = ["Bahadır Maktav"]
+authors = ["Mozaik contributors"]
 license = "GPL-3.0-or-later"
 edition = "2024"
 
