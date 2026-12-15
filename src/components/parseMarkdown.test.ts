@@ -179,6 +179,14 @@ describe("Markdown diagrams", () => {
     expect(parseMarkdown(svg)[0]).not.toHaveProperty("diagram");
   });
 
+  it("keeps the lines of a code block in a quote or a list", () => {
+    const pre = { tag: "pre", children: ["a\n\n  b\nc"] };
+    expect(
+      parseMarkdown("> ```\n> a\n>\n>   b\n> c\n> ```\n")[0].children,
+    ).toEqual([pre]);
+    expect(parseMarkdown("```\na\n\n  b\nc\n```\n")).toEqual([pre]);
+  });
+
   it("takes an svg written over several lines", () => {
     const svg = '<svg viewBox="0 0 4 4">\n  <circle r="2"/>\n</svg>';
     expect(parseMarkdown(`${svg}\n`, { html: true })).toEqual([

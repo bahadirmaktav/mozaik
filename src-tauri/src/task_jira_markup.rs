@@ -3,10 +3,12 @@
 //! blocks and `{{monospace}}` is never changed.
 
 pub(crate) fn wiki_to_markdown(source: &str) -> String {
-    let text = source.replace("\r\n", "\n").replace('\r', "\n");
+    let text = separate_code(&source.replace("\r\n", "\n").replace('\r', "\n"));
     let mut out: Vec<String> = Vec::new();
     // The closing tag of the open code block, and whether a quote or a table is open.
     let mut code: Option<&str> = None;
+    // Where the open (or last) code block's fence is in `out`.
+    let mut fence = 0;
     let mut quote = false;
     let mut table = false;
     let mut list = false;
@@ -17,7 +19,7 @@ pub(crate) fn wiki_to_markdown(source: &str) -> String {
                     if !line[..end].is_empty() {
                         push(&mut out, quote, line[..end].into());
                     }
-                    push(&mut out, quote, "```".into());
+                    close_fence(&mut out, quote, fence);
                     code = None;
                     let rest = line[end + close.len()..].trim();
                     if !rest.is_empty() {
@@ -33,13 +35,14 @@ pub(crate) fn wiki_to_markdown(source: &str) -> String {
             gap(&mut out);
             table = false;
             list = false;
+            fence = out.len();
             push(&mut out, quote, format!("```{language}"));
             match rest.find(close) {
                 Some(end) => {
                     if !rest[..end].is_empty() {
                         push(&mut out, quote, rest[..end].into());
                     }
-                    push(&mut out, quote, "```".into());
+                    close_fence(&mut out, quote, fence);
                 }
                 None => {
                     if !rest.is_empty() {
@@ -144,10 +147,80 @@ pub(crate) fn wiki_to_markdown(source: &str) -> String {
         push(&mut out, quote, text);
     }
     if code.is_some() {
-        push(&mut out, quote, "```".into());
+        close_fence(&mut out, quote, fence);
     }
     let joined = out.join("\n");
     joined.trim_matches('\n').to_string()
+}
+
+/// Puts each code block on lines of its own. JIRA takes `{code}` and `{noformat}` anywhere in a
+/// line (`Log: {noformat}`); read line by line, the closing tag of such a block would open one
+/// and turn code and text around. In a table row a block of one line becomes `{{monospace}}`,
+/// as a Markdown cell holds no block.
+fn separate_code(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some((start, body, close)) = find_code(rest) {
+        // A block that is never closed stays as it is.
+        let Some(length) = rest[body..].find(close) else {
+            break;
+        };
+        let end = body + length + close.len();
+        out.push_str(&rest[..start]);
+        let line = out.rsplit('\n').next().unwrap_or("").trim();
+        let in_table = line.starts_with('|');
+        let code = rest[body..body + length].trim();
+        if in_table && !code.contains('\n') {
+            out.push_str(&format!("{{{{{code}}}}}"));
+            rest = &rest[end..];
+            continue;
+        }
+        if !line.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&rest[start..end]);
+        rest = rest[end..].trim_start_matches([' ', '\t']);
+        if in_table {
+            // Only the row's closing bar is left of it.
+            rest = rest.strip_prefix('|').unwrap_or(rest);
+        }
+        if !rest.is_empty() && !rest.starts_with('\n') {
+            out.push('\n');
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The next code tag outside `{{monospace}}`: where it starts, where its text starts and its
+/// closing tag.
+fn find_code(text: &str) -> Option<(usize, usize, &'static str)> {
+    let mut at = 0;
+    while let Some(found) = text[at..].find('{') {
+        let start = at + found;
+        let line = text[start..].lines().next().unwrap_or("");
+        if let Some(inner) = line.strip_prefix("{{") {
+            at = start + 2 + inner.find("}}").map_or(0, |end| end + 2);
+        } else if let Some((close, _, rest)) = code_open(line) {
+            return Some((start, start + line.len() - rest.len(), close));
+        } else {
+            at = start + 1;
+        }
+    }
+    None
+}
+
+/// Closes the code block opened at `open`, with a fence longer than any run of backticks in
+/// its text, so the text cannot end it.
+fn close_fence(out: &mut Vec<String>, quote: bool, open: usize) {
+    let longest = out[open + 1..]
+        .iter()
+        .flat_map(|line| line.split(|c| c != '`').map(str::len))
+        .max()
+        .unwrap_or(0);
+    let fence = "`".repeat(longest.max(2) + 1);
+    out[open] = out[open].replacen("```", &fence, 1);
+    push(out, quote, fence);
 }
 
 fn push(out: &mut Vec<String>, quote: bool, line: String) {
@@ -437,6 +510,41 @@ mod tests {
         );
         assert_eq!(md("{noformat}\n*raw*\n{noformat}"), "```\n*raw*\n```");
         assert_eq!(md("{code}\nunclosed"), "```\nunclosed\n```");
+    }
+
+    #[test]
+    fn code_blocks_start_and_end_anywhere_in_a_line() {
+        assert_eq!(
+            md("Log: {noformat}a *b*\n\n  c{noformat} then *this*\nend"),
+            "Log:\n\n```\na *b*\n\n  c\n```\nthen **this**\nend"
+        );
+        assert_eq!(
+            md("{noformat}x{noformat} and {code:sql}y{code}"),
+            "```\nx\n```\nand\n\n```sql\ny\n```"
+        );
+        assert_eq!(
+            md("* run {noformat}\nx\n{noformat}\n* next"),
+            "- run\n\n```\nx\n```\n\n- next"
+        );
+        assert_eq!(
+            md("{panel}{noformat}\nx\n{noformat}{panel}\nafter"),
+            "> ```\n> x\n> ```\n\nafter"
+        );
+        assert_eq!(
+            md("|a|{noformat}x y{noformat}|"),
+            "|  |  |\n| --- | --- |\n| a | `x y` |"
+        );
+        // A tag in monospace or never closed is text.
+        assert_eq!(
+            md("{{a {code} b}} and {{c {code} d}}"),
+            "`a {code} b` and `c {code} d`"
+        );
+        assert_eq!(md("a {noformat} b\nc"), "a {noformat} b\nc");
+        // Backticks in the text never end the block.
+        assert_eq!(
+            md("{noformat}\n```\nx\n```\n{noformat}"),
+            "````\n```\nx\n```\n````"
+        );
     }
 
     #[test]

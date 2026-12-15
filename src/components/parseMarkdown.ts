@@ -497,7 +497,7 @@ export function parseMarkdown(
         code: node
           .getChildren("CodeText")
           .map((c) => slice(c.from, c.to))
-          .join("\n"),
+          .join(""),
         children: [],
       };
     if (name === "FencedCode" || name === "CodeBlock")
@@ -507,7 +507,8 @@ export function parseMarkdown(
           node
             .getChildren("CodeText")
             .map((c) => slice(c.from, c.to))
-            .join("\n"),
+            // In a quote or a list each line is a piece that keeps its line break.
+            .join(""),
         ],
       };
     const tag = tags[name as keyof typeof tags];
