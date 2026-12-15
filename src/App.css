@@ -1569,6 +1569,8 @@ button.danger:hover {
 /* Start work under the description's Agent name. */
 .task-start-form {
   display: grid;
+  /* A long line in the prompt never widens the form past the details. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 .task-start-actions {
@@ -1582,6 +1584,7 @@ button.danger:hover {
 .task-start-row > label,
 .task-start-field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
 }
 /* Agent, Model and Effort side by side. */
@@ -1804,6 +1807,7 @@ p.task-start-hint {
 }
 .task-agent-work {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding: 10px;
   border: 1px solid var(--border);
@@ -2153,7 +2157,8 @@ p.task-start-hint {
 .task-body {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  /* Up and down only: what is wide wraps or scrolls in its own box. */
+  overflow: hidden auto;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -2392,7 +2397,8 @@ p.task-start-hint {
 .task-description-box > .task-preview {
   padding-bottom: 36px;
 }
-.task-description > .task-description-box > .task-preview {
+/* A long description or prompt scrolls inside its own box, so the fields stay put. */
+.task-description-box > .task-preview {
   max-height: min(45vh, 420px);
   overflow: auto;
 }

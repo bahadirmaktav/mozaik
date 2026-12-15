@@ -665,6 +665,41 @@ test("Start work can switch modes without task side effects", async ({
   expect(await fake(page)).toEqual(before);
 });
 
+test("a long prompt scrolls in its own box and never widens the details", async ({
+  page,
+}) => {
+  await start(page, true);
+  await page
+    .locator(".task-row", { hasText: "Alpha" })
+    .getByRole("button")
+    .click();
+  const form = page.getByRole("region", { name: "Start work" });
+  const modes = form.getByRole("group", { name: "Prompt" });
+  await modes.getByRole("button", { name: "Edit" }).click();
+  const lines = Array.from({ length: 80 }, (_, i) => `line ${i}`).join("\n\n");
+  await form
+    .getByLabel("Prompt (Markdown)")
+    .fill(`\`\`\`\n${"wide text ".repeat(80)}\n\`\`\`\n\n${lines}`);
+  await modes.getByRole("button", { name: "Preview" }).click();
+  const preview = form.locator(".task-preview");
+  const size = (locator: typeof preview) =>
+    locator.evaluate((e) => ({
+      wide: e.scrollWidth - e.clientWidth,
+      tall: e.scrollHeight - e.clientHeight,
+      height: e.clientHeight,
+    }));
+  const box = await size(preview);
+  expect(box.height).toBeLessThanOrEqual(420);
+  expect(box.tall).toBeGreaterThan(0);
+  expect(box.wide).toBe(0);
+  // The code's long line scrolls in the code block alone.
+  expect((await size(preview.locator("pre"))).wide).toBeGreaterThan(0);
+  expect((await size(page.locator(".task-body"))).wide).toBe(0);
+  const body = (await page.locator(".task-body").boundingBox())!;
+  const actions = (await form.locator(".task-start-actions").boundingBox())!;
+  expect(actions.x + actions.width).toBeLessThanOrEqual(body.x + body.width);
+});
+
 test("Start work refuses a new branch outside the branch name rule", async ({
   page,
 }) => {

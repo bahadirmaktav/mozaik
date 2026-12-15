@@ -232,7 +232,9 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
 - The description's wiki markup is previewed as Markdown (`task_jira_markup.rs`: headings,
   emphasis, monospace, code and noformat blocks, quotes and panels, lists, links, tables;
   images become their file name, other macros stay as text), cut with a note at the
-  description limit.
+  description limit. Code and noformat blocks may start and end anywhere in a line, as in
+  JIRA. Description and prompt previews scroll in their own box; the details never scroll
+  sideways.
 - A remote JIRA task's merge request description links the issue.
 
 ## Network and processes
