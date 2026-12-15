@@ -1122,17 +1122,23 @@ fn finish_report(app: &tauri::AppHandle, task_id: &str, ok: bool, answer: &str) 
         .and_then(|task| task.jira)
         .map(|jira| jira.key);
     let report = crate::task_agents::without_commit_block(answer);
-    let note = match (ok, key) {
-        (false, _) => "The agent's report turn failed; JIRA was not updated.".to_owned(),
+    let mut note = match (ok, &key) {
+        (false, _) => "The agent's report turn failed; no comment was added in JIRA.".to_owned(),
         (true, None) => "The task is no longer a JIRA task; the report was not sent.".to_owned(),
         (true, Some(key)) => {
-            match tauri::async_runtime::block_on(crate::task_jira::send_report(app, &key, &report))
-            {
-                Ok(what) => format!("Added the report to {key} in JIRA as {what}."),
-                Err(error) => format!("JIRA was not updated: {error}"),
+            match tauri::async_runtime::block_on(crate::task_jira::send_report(app, key, &report)) {
+                Ok(()) => format!("Added a comment to {key} in JIRA."),
+                Err(error) => format!("No comment was added in JIRA: {error}"),
             }
         }
     };
+    // The comment comes first; then the issue goes to the status Settings name for Done.
+    if key.is_some()
+        && let Err(error) =
+            tauri::async_runtime::block_on(crate::task_jira::move_to_done(app, task_id))
+    {
+        note.push_str(&format!(" JIRA was not moved to Done: {error}"));
+    }
     let _ = update(app, task_id, |session| session.end_turn_approvals());
     let _ = close_session(app, task_id, Some(note));
 }
@@ -1204,7 +1210,7 @@ fn pull_task_branch(
 }
 
 /// What Done asks of a JIRA task's agent: read the work, write the report, change nothing.
-fn report_prompt(key: &str, workspace: &Workspace, report: crate::task_jira::Report) -> String {
+fn report_prompt(key: &str, workspace: &Workspace) -> String {
     let (branch, base, request) = match workspace {
         Workspace::Local(workspace) => (
             workspace.branch.clone(),
@@ -1234,8 +1240,7 @@ fn report_prompt(key: &str, workspace: &Workspace, report: crate::task_jira::Rep
         ),
     };
     format!(
-        "The user marked this task Done. Do not change any files in this turn.\n\nReview the work done for JIRA issue {key}: the commits on branch {branch} since {base} (`git log {base}..HEAD`, `git diff {base} HEAD`){request}, including commits made outside this session. Then write {what} for {key} that tells the people following the issue what was done: the changes and why, how they were checked, and anything left open. Write it in JIRA wiki markup (h3. headings, * bullets, {{{{monospace}}}}), without a commit block, and answer with that text only.",
-        what = report.what()
+        "The user marked this task Done. Do not change any files in this turn.\n\nReview the work done for JIRA issue {key}: the commits on branch {branch} since {base} (`git log {base}..HEAD`, `git diff {base} HEAD`){request}, including commits made outside this session. Then write a comment for {key} for the people following the issue. It has two parts and no other headings or sections. First a short summary of what was done and why, in plain sentences with no heading. Then an `h3. Changes` heading and a * bullet list of the changes made. Do not add sections for open items or verification. Write it in JIRA wiki markup ({{{{monospace}}}} for code), without a commit block, and answer with that text only."
     )
 }
 
@@ -2334,19 +2339,22 @@ pub async fn task_agent_complete(
         .state::<Tasks>()
         .update(|document| document.complete_agent_work(&task_id))?;
     let _ = app.emit("tasks-changed", &document);
-    let report = document
+    let jira_key = document
         .tasks
         .iter()
         .find(|task| task.id == task_id)
         .and_then(|task| task.jira.as_ref())
-        .and_then(|jira| Some((jira.key.clone(), crate::task_jira::report_wanted(&app)?)));
-    if let Some((key, report)) = report {
+        .map(|jira| jira.key.clone());
+    let report = jira_key
+        .clone()
+        .filter(|_| crate::task_jira::report_wanted(&app));
+    if let Some(key) = report {
         let session = update(&app, &task_id, |session| {
             session.closing = true;
             Ok(())
         })?;
-        let prompt = report_prompt(&key, &session.workspace, report);
-        let shown = format!("Write the report for {key} in JIRA ({}).", report.what());
+        let prompt = report_prompt(&key, &session.workspace);
+        let shown = format!("Write the comment for {key} in JIRA.");
         let started = {
             let app = app.clone();
             let session = app
@@ -2366,9 +2374,15 @@ pub async fn task_agent_complete(
                 });
             }
             Err(error) => warnings.push(format!(
-                "The agent could not write the report, so JIRA was not updated: {error}"
+                "The agent could not write the comment, so none was added in JIRA: {error}"
             )),
         }
+    }
+    // Without a comment (or when it could not be asked for) the issue still moves.
+    if jira_key.is_some()
+        && let Err(error) = crate::task_jira::move_to_done(&app, &task_id).await
+    {
+        warnings.push(format!("JIRA was not moved to Done: {error}"));
     }
     let (removed, warning) = close_session(&app, &task_id, None)?;
     warnings.extend(warning);

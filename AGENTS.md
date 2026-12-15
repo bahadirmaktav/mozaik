@@ -72,8 +72,8 @@ These invariants must remain true:
   and on Done (`docs/decisions/047-tasks-one-merge-request-and-finish.md`), only on the user's
   connect, search, start, publish, retry, instruction, merge request refresh or Done, and JIRA requests for search, adding and refreshing issues, and its status list while Settings shows the connected JIRA section. When explicitly enabled in
   Tasks settings, an agent start may transition its JIRA issue and Done may have the same
-  session's agent write a report of the work, added as a comment, a worklog or both
-  (`docs/decisions/046-tasks-workflow-and-mcp.md`, `047`); nothing polls.
+  session's agent write a report of the work, added as a comment, and then move the issue to
+  a chosen status (`docs/decisions/046-tasks-workflow-and-mcp.md`, `047`); nothing polls.
 - Shell execution exists only as user-driven interactive PTY sessions in the Terminal plugin,
   the IDE bottom panel's Terminal view (the same sessions, started in the project folder
   the first time that view is shown) and the IDE's coding agent panels, where the user's press

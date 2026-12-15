@@ -29,8 +29,7 @@ export function TaskIntegrationSettings() {
   const [jiraToken, setJiraToken] = useState("");
   const [jiraInProgress, setJiraInProgress] = useState("");
   const [jiraDoneComment, setJiraDoneComment] = useState(false);
-  const [jiraDoneWorklog, setJiraDoneWorklog] = useState(false);
-  const [jiraWorklogTime, setJiraWorklogTime] = useState("");
+  const [jiraDoneStatus, setJiraDoneStatus] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   /** The token field the user is typing a new token in. */
@@ -52,8 +51,7 @@ export function TaskIntegrationSettings() {
         if (jira.origin) setJiraOrigin(jira.origin);
         setJiraInProgress(jira.inProgressStatus ?? "");
         setJiraDoneComment(!!jira.doneComment);
-        setJiraDoneWorklog(!!jira.doneWorklog);
-        setJiraWorklogTime(jira.worklogTime ?? "");
+        setJiraDoneStatus(jira.doneStatus ?? "");
       })
       .catch(() => {});
   }, []);
@@ -88,6 +86,12 @@ export function TaskIntegrationSettings() {
     ) ?? jiraInProgress;
   const savedStatusMissing =
     !!jiraInProgress && !statuses?.includes(startStatus);
+  const finishStatus =
+    statuses?.find(
+      (status) => status.toLowerCase() === jiraDoneStatus.toLowerCase(),
+    ) ?? jiraDoneStatus;
+  const finishStatusMissing =
+    !!jiraDoneStatus && !statuses?.includes(finishStatus);
   async function run<T>(
     action: () => Promise<T>,
     success: string,
@@ -262,39 +266,35 @@ export function TaskIntegrationSettings() {
               />
               Add a comment
             </label>
-            <label className="task-jira-check">
-              <input
-                type="checkbox"
-                disabled={!jiraOn}
-                checked={jiraDoneWorklog}
-                onChange={(event) => setJiraDoneWorklog(event.target.checked)}
-              />
-              Log work
-            </label>
             <p className="task-jira-hint">
-              {jiraDoneComment || jiraDoneWorklog
-                ? "On Done the task's agent reviews its changes and merge request in its own session and writes what was done; Mozaik adds that text to the issue, then the session closes."
-                : "JIRA is not changed when the task is marked Done."}
+              {jiraDoneComment
+                ? "The task's agent reviews its changes in its own session and writes a short summary; Mozaik adds it as a comment, then the session closes."
+                : "No comment is added when the task is marked Done."}
             </p>
           </div>
-          {jiraDoneWorklog && (
-            <>
-              <label htmlFor="task-jira-worklog">Time to log</label>
-              <div>
-                <input
-                  id="task-jira-worklog"
-                  disabled={!jiraOn}
-                  placeholder="1h 30m"
-                  value={jiraWorklogTime}
-                  onChange={(event) => setJiraWorklogTime(event.target.value)}
-                />
-                <p className="task-jira-hint">
-                  JIRA's duration format: weeks, days, hours and minutes, such
-                  as 2h or 1d 4h.
-                </p>
-              </div>
-            </>
-          )}
+          <label htmlFor="task-jira-finish">Then move the issue to</label>
+          <div>
+            <Select
+              id="task-jira-finish"
+              disabled={!jiraOn}
+              value={finishStatus}
+              onChange={(event) => setJiraDoneStatus(event.target.value)}
+            >
+              <option value="">Leave the issue's status</option>
+              {finishStatusMissing && (
+                <option value={jiraDoneStatus}>Move to {jiraDoneStatus}</option>
+              )}
+              {statuses?.map((status) => (
+                <option key={status} value={status}>
+                  Move to {status}
+                </option>
+              ))}
+            </Select>
+            <p className="task-jira-hint">
+              Done after the comment, through the transition the issue's
+              workflow offers to that status.
+            </p>
+          </div>
           <button
             type="button"
             disabled={busy || !jiraOn}
@@ -304,8 +304,7 @@ export function TaskIntegrationSettings() {
                   taskJiraBackend.setWorkflow(
                     jiraInProgress.trim() || null,
                     jiraDoneComment,
-                    jiraDoneWorklog,
-                    jiraWorklogTime.trim() || null,
+                    jiraDoneStatus.trim() || null,
                   ),
                 "JIRA workflow saved",
                 setJiraSettings,

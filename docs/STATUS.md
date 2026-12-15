@@ -2572,6 +2572,18 @@ Merged into `main` for v0.20.0.
     report across the new steps, and the native WebView2/WebKitGTK panel, were not run
     ([VALIDATION](VALIDATION.md) Tasks items 6 and 22, and item 67).
 
+## Tasks: JIRA Done comment, Done status and scrolling descriptions ([047](decisions/047-tasks-one-merge-request-and-finish.md), 2026-12-15)
+
+- Log work is removed from _When the task is marked Done_; an older work log choice reads as
+  a comment. The report prompt asks for a short summary (no heading) and an `h3. Changes`
+  list only. New **Then move the issue to** setting: after the comment (or without it) the
+  JIRA issue is moved through the workflow's transition. The card shows **Writing JIRA
+  Comment** in the running color and goes to the top of Done.
+- A task's description (JIRA's and the Preview) and Markdown code blocks and tables scroll
+  inside their own boxes, both ways.
+- Checks: Rust tests for tasks and JIRA (64 passed), Clippy `-D warnings`, `tsc`, Prettier.
+  Not run: a real JIRA transition after a comment, and the WebView2 layout of long blocks.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

@@ -26,11 +26,11 @@ const REFRESH_BATCH: usize = 100;
 struct Config {
     origin: String,
     in_progress_status: Option<String>,
-    /// Done has the session's agent write a report of the work, added as a comment, a work
-    /// log entry or both (decision 047).
+    /// Done has the session's agent write a report of the work, added as a comment
+    /// (decision 047).
     done_comment: bool,
-    done_worklog: bool,
-    worklog_time: Option<String>,
+    /// The status the issue is moved to once that comment is added.
+    done_status: Option<String>,
     /// The one choice an older Mozaik kept; read once into the two above.
     #[serde(skip_serializing)]
     done_action: Option<DoneAction>,
@@ -39,8 +39,7 @@ impl Config {
     /// An older Mozaik's one Done choice becomes the same report choice.
     fn migrated(mut self) -> Self {
         match self.done_action.take() {
-            Some(DoneAction::Comment) => self.done_comment = true,
-            Some(DoneAction::Worklog) => self.done_worklog = true,
+            Some(DoneAction::Comment | DoneAction::Worklog) => self.done_comment = true,
             Some(DoneAction::None) | None => {}
         }
         self
@@ -62,8 +61,7 @@ pub struct JiraSettings {
     has_token: bool,
     in_progress_status: Option<String>,
     done_comment: bool,
-    done_worklog: bool,
-    worklog_time: Option<String>,
+    done_status: Option<String>,
 }
 
 pub struct Jira {
@@ -327,8 +325,7 @@ pub async fn task_jira_settings(app: tauri::AppHandle) -> Result<JiraSettings, S
                 has_token: false,
                 in_progress_status: None,
                 done_comment: false,
-                done_worklog: false,
-                worklog_time: None,
+                done_status: None,
             },
         })
     })
@@ -366,22 +363,24 @@ fn workflow_settings(config: &Config, has_token: bool) -> JiraSettings {
         has_token,
         in_progress_status: config.in_progress_status.clone(),
         done_comment: config.done_comment,
-        done_worklog: config.done_worklog,
-        worklog_time: config.worklog_time.clone(),
+        done_status: config.done_status.clone(),
     }
 }
 
-fn valid_worklog(value: &str) -> bool {
-    let mut parts = value.split_whitespace().peekable();
-    if parts.peek().is_none() {
-        return false;
+/// A status name from Settings: trimmed, empty is none, at most 100 characters.
+fn valid_status(value: Option<String>, what: &str) -> Result<Option<String>, String> {
+    let status = value
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    if status
+        .as_ref()
+        .is_some_and(|value| value.chars().count() > 100 || value.chars().any(char::is_control))
+    {
+        return Err(format!(
+            "The JIRA {what} status must be at most 100 characters"
+        ));
     }
-    parts.all(|part| {
-        part.is_ascii()
-            && part.len() >= 2
-            && part[..part.len() - 1].chars().all(|c| c.is_ascii_digit())
-            && matches!(part.as_bytes().last(), Some(b'w' | b'd' | b'h' | b'm'))
-    })
+    Ok(status)
 }
 
 #[tauri::command]
@@ -389,29 +388,12 @@ pub async fn task_jira_set_workflow(
     state: tauri::State<'_, Jira>,
     in_progress_status: Option<String>,
     done_comment: bool,
-    done_worklog: bool,
-    worklog_time: Option<String>,
+    done_status: Option<String>,
 ) -> Result<JiraSettings, String> {
     let mut config = state.load()?.ok_or("Connect JIRA first")?;
-    let status = in_progress_status
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty());
-    if status
-        .as_ref()
-        .is_some_and(|value| value.chars().count() > 100 || value.chars().any(char::is_control))
-    {
-        return Err("The JIRA In Progress status must be at most 100 characters".into());
-    }
-    let time = worklog_time
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty());
-    if done_worklog && !time.as_deref().is_some_and(valid_worklog) {
-        return Err("Enter a JIRA worklog duration such as 1h 30m".into());
-    }
-    config.in_progress_status = status;
+    config.in_progress_status = valid_status(in_progress_status, "In Progress")?;
     config.done_comment = done_comment;
-    config.done_worklog = done_worklog;
-    config.worklog_time = time;
+    config.done_status = valid_status(done_status, "Done")?;
     state.save(&config)?;
     Ok(workflow_settings(&config, token(&config.origin).is_ok()))
 }
@@ -445,10 +427,23 @@ pub async fn task_jira_statuses(state: tauri::State<'_, Jira>) -> Result<Vec<Str
 /// status name (or whose transition ID was entered). Re-reads the current status first so a
 /// follow-up turn does not attempt the same transition again.
 pub async fn move_to_in_progress(app: &tauri::AppHandle, task_id: &str) -> Result<(), String> {
+    move_issue(app, task_id, |config| config.in_progress_status.as_deref()).await
+}
+
+/// After Done's comment: moves the issue to the status Tasks settings name, if any.
+pub async fn move_to_done(app: &tauri::AppHandle, task_id: &str) -> Result<(), String> {
+    move_issue(app, task_id, |config| config.done_status.as_deref()).await
+}
+
+async fn move_issue(
+    app: &tauri::AppHandle,
+    task_id: &str,
+    status: impl Fn(&Config) -> Option<&str>,
+) -> Result<(), String> {
     let Some(config) = app.state::<Jira>().load()? else {
         return Ok(());
     };
-    let Some(wanted) = config.in_progress_status.as_deref() else {
+    let Some(wanted) = status(&config) else {
         return Ok(());
     };
     let task = app
@@ -493,79 +488,35 @@ pub async fn move_to_in_progress(app: &tauri::AppHandle, task_id: &str) -> Resul
     Ok(())
 }
 
-/// What Done adds to a JIRA task's issue, as Tasks settings say.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Report {
-    pub comment: bool,
-    pub worklog: bool,
-}
-
-impl Report {
-    /// How the agent is told what it writes.
-    pub fn what(self) -> &'static str {
-        match (self.comment, self.worklog) {
-            (true, true) => "a comment (also used as the description of a work log entry)",
-            (false, true) => "the description of a work log entry",
-            _ => "a comment",
-        }
-    }
-}
-
-/// The report Done asks of a JIRA task's agent, or `None` when settings ask for none (or
+/// Whether Done has a JIRA task's agent write a comment: false when settings ask for none (or
 /// JIRA is not set up).
-pub fn report_wanted(app: &tauri::AppHandle) -> Option<Report> {
-    let config = app.state::<Jira>().load().ok().flatten()?;
-    (config.done_comment || config.done_worklog).then_some(Report {
-        comment: config.done_comment,
-        worklog: config.done_worklog,
-    })
+pub fn report_wanted(app: &tauri::AppHandle) -> bool {
+    app.state::<Jira>()
+        .load()
+        .ok()
+        .flatten()
+        .is_some_and(|config| config.done_comment)
 }
 
-/// Adds the report the session's agent wrote on Done (decision 047): as a comment, a work log
-/// entry with the set time, or both, as Tasks settings say when it is sent. Returns what was
-/// added, for the session's messages.
-pub async fn send_report(
-    app: &tauri::AppHandle,
-    key: &str,
-    text: &str,
-) -> Result<&'static str, String> {
+/// Adds the comment the session's agent wrote on Done (decision 047).
+pub async fn send_report(app: &tauri::AppHandle, key: &str, text: &str) -> Result<(), String> {
     let config = app.state::<Jira>().load()?.ok_or("Connect JIRA first")?;
     let key = issue_key(key)?;
     let text = text.trim();
     if text.is_empty() {
         return Err("The agent wrote no report to send to JIRA".into());
     }
-    let api = Api::new(&config)?;
-    if config.done_worklog {
-        config
-            .worklog_time
-            .as_deref()
-            .filter(|value| valid_worklog(value))
-            .ok_or("Set a valid JIRA worklog duration in Tasks settings")?;
+    if !config.done_comment {
+        return Ok(());
     }
-    if config.done_comment {
-        api.post(
+    Api::new(&config)?
+        .post(
             &format!("/rest/api/2/issue/{key}/comment"),
             &[],
             serde_json::json!({"body":text}),
         )
         .await?;
-    }
-    if config.done_worklog {
-        let time = config.worklog_time.as_deref().unwrap_or_default();
-        api.post(
-            &format!("/rest/api/2/issue/{key}/worklog"),
-            &[("adjustEstimate", "auto".into())],
-            serde_json::json!({"timeSpent":time,"comment":text}),
-        )
-        .await?;
-    }
-    Ok(match (config.done_comment, config.done_worklog) {
-        (true, true) => "a comment and a work log entry",
-        (false, true) => "a work log entry",
-        (true, false) => "a comment",
-        (false, false) => "nothing (Tasks settings ask for no report now)",
-    })
+    Ok(())
 }
 
 /// A string or number field as text; anything else is empty.
@@ -923,26 +874,24 @@ mod tests {
     }
 
     #[test]
-    fn old_connections_default_to_no_workflow_writes_and_worklog_times_are_strict() {
+    fn old_connections_default_to_no_workflow_writes_and_statuses_are_trimmed() {
         let config: Config =
             serde_json::from_value(json!({"origin":"https://jira.example.com"})).unwrap();
-        assert!(!config.done_comment && !config.done_worklog);
-        assert_eq!(config.in_progress_status, None);
-        // The one choice an older Mozaik kept becomes the same report, and is not written.
-        for (old, comment, worklog) in [
-            ("comment", true, false),
-            ("worklog", false, true),
-            ("none", false, false),
-        ] {
-            let config = serde_json::from_value::<Config>(
-                json!({"origin":"https://jira.example.com","doneAction":old}),
-            )
+        assert!(!config.done_comment);
+        assert_eq!(
+            (config.in_progress_status, config.done_status),
+            (None, None)
+        );
+        // The one choice an older Mozaik kept becomes a comment (a work log is no longer
+        // offered), and is not written. Its work log fields are ignored.
+        for (old, comment) in [("comment", true), ("worklog", true), ("none", false)] {
+            let config = serde_json::from_value::<Config>(json!({
+                "origin":"https://jira.example.com","doneAction":old,
+                "doneWorklog":true,"worklogTime":"1h"
+            }))
             .unwrap()
             .migrated();
-            assert_eq!(
-                (config.done_comment, config.done_worklog),
-                (comment, worklog)
-            );
+            assert_eq!(config.done_comment, comment);
             assert!(
                 serde_json::to_value(&config)
                     .unwrap()
@@ -950,12 +899,12 @@ mod tests {
                     .is_none()
             );
         }
-        for valid in ["1m", "2h", "1h 30m", "2d 4h"] {
-            assert!(valid_worklog(valid), "{valid}");
-        }
-        for invalid in ["", "1", "1 hour", "-1h", "1.5h", "1x", "1h 💥"] {
-            assert!(!valid_worklog(invalid), "{invalid}");
-        }
+        assert_eq!(
+            valid_status(Some("  Done ".into()), "Done"),
+            Ok(Some("Done".into()))
+        );
+        assert_eq!(valid_status(Some(" ".into()), "Done"), Ok(None));
+        assert!(valid_status(Some("x".repeat(101)), "Done").is_err());
     }
 
     #[test]

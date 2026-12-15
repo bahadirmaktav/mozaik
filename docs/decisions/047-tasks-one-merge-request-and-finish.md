@@ -72,15 +72,19 @@ The rules below change [036](036-tasks-agent-board.md), [040](040-tasks-one-boar
   the folder is kept with Cleanup Required. A Done task's session is **Closed**: nothing
   continues it.
 
-- **The JIRA report is the agent's.** Settings → Tasks → _When the task is marked Done_ has two
-  independent choices, **Add a comment** and **Log work** (with the time to log). An older
-  single choice is read into them. With either on, Done of a JIRA task sends the same session
-  one more prompt. It asks the agent to review the branch's commits since the commit the work
-  started from (`base_sha`, kept at start) and the merge request, change nothing, and answer
-  with the report in JIRA wiki markup. When that turn ends, Mozaik adds the answer as a
-  comment, as the work log's description, or both, and then closes the session. The token
-  stays in Rust, and the agent gets no GitLab or JIRA access. A failed or stopped report turn
-  sends nothing. A JIRA failure is a message in the session; Done is not undone.
+- **The JIRA report is the agent's.** Settings → Tasks → _When the task is marked Done_ has
+  **Add a comment** and **Then move the issue to** (a JIRA status, as _When agent work starts_
+  has). Log work was removed (2026-12-15); an older Done choice of a work log reads as a
+  comment, and its time is ignored. With the comment on, Done of a JIRA task sends the same
+  session one more prompt. It asks the agent to review the branch's commits since the commit
+  the work started from (`base_sha`, kept at start) and the merge request, change nothing, and
+  answer in JIRA wiki markup with a short summary (no heading) and an `h3. Changes` bullet
+  list, no other sections. When that turn ends, Mozaik adds the answer as a comment, moves the
+  issue to the chosen status (also without a comment, or when the comment failed), and closes
+  the session. While the agent writes, the card and the session header show **Writing JIRA
+  Comment** in the running color; the card goes to the top of Done. The token stays in Rust,
+  and the agent gets no GitLab or JIRA access. A failed or stopped report turn sends nothing.
+  A JIRA failure is a message in the session; Done is not undone.
 - **Errors show as the workspace's notice** (bottom right, decision
   [044](044-window-toasts.md)). Tasks' save failures, Done/Finish warnings and refused moves
   no longer use a banner above the board or the WebView's `alert`.

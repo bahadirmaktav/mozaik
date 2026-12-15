@@ -1740,9 +1740,11 @@ function AgentActions({
   return (
     <header>
       <strong>{session.provider}</strong>
-      <span className={`task-agent-state state-${session.state}`}>
+      <span
+        className={`task-agent-state state-${session.closing ? "running" : session.state}`}
+      >
         {session.closing
-          ? "Writing JIRA Report"
+          ? "Writing JIRA Comment"
           : agentStateLabel(session.state)}
         {noChanges(session) ? " · No changes" : ""}
       </span>
@@ -2008,7 +2010,7 @@ function AgentWork({
             disabled={!canSend}
             placeholder={
               session.closing
-                ? "The agent writes the JIRA report; the session closes after it"
+                ? "The agent writes the JIRA comment; the session closes after it"
                 : done || session.state === "closed"
                   ? "The task is Done; this session is closed"
                   : merged
@@ -2949,11 +2951,15 @@ function AgentBadge({ taskId }: { taskId: string }) {
   return (
     <>
       <span
-        className={`task-agent-state state-${session.state}`}
-        title={`${session.provider}: ${agentStateLabel(session.state)}`}
+        className={`task-agent-state state-${session.closing ? "running" : session.state}`}
+        title={`${session.provider}: ${
+          session.closing
+            ? "Writing the JIRA comment"
+            : agentStateLabel(session.state)
+        }`}
       >
         {session.closing
-          ? "Writing JIRA Report"
+          ? "Writing JIRA Comment"
           : agentStateLabel(session.state)}
       </span>
       {mr && (

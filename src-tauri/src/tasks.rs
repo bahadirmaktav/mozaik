@@ -700,14 +700,19 @@ impl Document {
         }
         Ok(())
     }
-    /// Done after the agent's completion checks passed.
+    /// Done after the agent's completion checks passed; the card goes to the top of Done.
     pub(crate) fn complete_agent_work(&mut self, id: &str) -> Result<(), String> {
-        let key = self.next_key(Status::Done);
-        let task = self.task(id)?;
-        if task.status != Status::Done {
+        let previous = self.task(id)?.status;
+        if previous != Status::Done {
+            let task = self.task(id)?;
             task.status = Status::Done;
-            task.order_key = key;
             task.updated_at = now();
+            let mut order = self.ordered(Status::Done);
+            order.retain(|t| t != id);
+            order.insert(0, id.into());
+            self.renumber(&order);
+            let rest = self.ordered(previous);
+            self.renumber(&rest);
         }
         Ok(())
     }
@@ -1685,7 +1690,7 @@ mod tests {
         assert_eq!(titles(&document, Status::InProgress), ["a"], "a follow-up");
         let t = a.clone();
         let (document, _) = tasks.update(move |d| d.complete_agent_work(&t)).unwrap();
-        assert_eq!(titles(&document, Status::Done), ["done", "a"]);
+        assert_eq!(titles(&document, Status::Done), ["a", "done"], "on top");
     }
 
     #[test]

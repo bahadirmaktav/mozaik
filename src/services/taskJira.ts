@@ -5,10 +5,10 @@ export interface JiraSettings {
   origin: string | null;
   hasToken: boolean;
   inProgressStatus: string | null;
-  /** Done has the agent write a report, added as a comment, a work log entry or both. */
+  /** Done has the agent write a report, added as a comment. */
   doneComment: boolean;
-  doneWorklog: boolean;
-  worklogTime: string | null;
+  /** The status the issue moves to after that comment. */
+  doneStatus: string | null;
 }
 
 /** One of the user's open assigned issues, as the add form lists it. */
@@ -27,14 +27,12 @@ export const taskJiraBackend = {
   setWorkflow: (
     inProgressStatus: string | null,
     doneComment: boolean,
-    doneWorklog: boolean,
-    worklogTime: string | null,
+    doneStatus: string | null,
   ) =>
     native<JiraSettings>("task_jira_set_workflow", {
       inProgressStatus,
       doneComment,
-      doneWorklog,
-      worklogTime,
+      doneStatus,
     }),
   /** JIRA's statuses, in-progress ones first, for the workflow setting. */
   statuses: () => native<string[]>("task_jira_statuses"),
