@@ -2,24 +2,68 @@
   <img src="docs/assets/banner.svg" alt="Mozaik: a desktop workspace you tile yourself" width="100%">
 </p>
 
-Mozaik is a calm desktop workspace. Open the tools you need, tile them side by side like the
-pieces of a mosaic, and get to work.
+Mozaik is a calm, offline desktop workspace. Open the tools you need, tile them side by side
+like the pieces of a mosaic, and get to work. Two of them go further than the rest: an **IDE**
+for C/C++ and Rust, and a **Tasks** board that hands work to coding agents.
 
 It runs on Windows and Linux (Wayland) and is built with Tauri 2, Rust and React.
 
 ## What's inside
 
-| Tool             | What it's for                                                               |
+Every tool is a panel you tile, tab, float or close. The IDE and Tasks come first.
+
+### The IDE
+
+A code editor, a build system, a debugger and a test runner in one set of panels, without
+leaving the workspace or sending a line of code anywhere.
+
+- **Code:** clangd for C/C++ and rust-analyzer for Rust give completion, diagnostics, go to
+  definition, rename and formatting. Outline, symbol and file search, minimap and a
+  Markdown preview with Mermaid come with the editor.
+- **Build and run:** CMake kits, presets and targets, or Cargo, with problems parsed from the
+  compiler's output. Run a target in the bottom panel.
+- **Debug:** GDB or `lldb-dap` with breakpoints, watches, the call stack and Debug Hover.
+- **Test and measure:** CTest results with a failure's output, coverage reports from your own
+  CMake target, clang-tidy findings with quick fixes, and a SonarQube view of the server's
+  issues and Quality Gate.
+- **Git:** Source Control with staging, discarding, a commit graph and side-by-side
+  comparisons.
+- **Coding agents:** Claude Code, Codex or OpenCode in a panel beside the code, in your own
+  shell and in the project folder.
+
+Each part is optional and uses the tools you already have installed (see
+[Optional tools](#optional-tools)); Mozaik never downloads one.
+
+### Tasks
+
+A Kanban board (To Do, In Progress, In Review, Done) for your own tasks and your assigned JIRA
+issues, with labels, priorities and Markdown descriptions. Start work on a task and the board
+follows the agent:
+
+- **Hand a task to an agent** (Claude Code, Codex or OpenCode) in its own local worktree or in
+  a GitLab clone, at once or at a time you schedule while Mozaik runs.
+- **One merge request per task:** the agent's branch is published to a single merge request,
+  and its state shows on the card. Send more instructions and the branch is pulled
+  (fast-forward only) first.
+- **You stay in charge:** work moves its card to In Progress and In Review, and only you move
+  it to Done, after review. Nothing is ever deleted without asking.
+- **JIRA:** add issues by searching for them. If you turn it on, starting work can transition
+  the issue, and Done has the agent write a short report as a comment and move the issue to
+  the status you chose.
+- **MCP:** `mozaik --mcp` lets your coding agents list, add, update and start tasks, and read
+  and write notes (see [Security](#security)).
+
+### And the rest
+
+| Also in the box  | What it's for                                                               |
 | ---------------- | --------------------------------------------------------------------------- |
 | **Text Editor**  | Plain, simple text editing that keeps your encoding and line endings intact |
 | **Terminal**     | Your own shell in as many tabs as you like                                  |
 | **File Manager** | Browse, copy, move and rename local files; deletes go to the Trash          |
-| **Tasks**        | A Kanban board of local tasks and JIRA issues; hand them to coding agents   |
 | **Notes**        | Quick Markdown pages that save themselves                                   |
 | **Excalidraw**   | The original Excalidraw whiteboard                                          |
 | **Mermaid**      | Diagrams written as text, with a live preview                               |
 | **Calculator**   | Scientific and Programmer modes, with history and memory                    |
-| **IDE**          | C/C++ and Rust projects: code, Git, builds, debugging, tests and coverage   |
 
 Every window is its own workspace and starts empty. Split panels, drag tabs around, float a
 panel on top, and close it when you're done.
@@ -113,7 +157,8 @@ server you enter when you connect or refresh, and the Tasks board talks to the G
 server you entered when you connect, search, start, publish or finish a task, search for or
 add a JIRA issue, or refresh the JIRA tasks (also when the panel opens). If you enable the
 workflow choices in Settings → Tasks, starting agent work may transition its issue and Done
-has the task's agent write a report of the work, added as a JIRA comment, a worklog or both.
+has the task's agent write a report of the work, added as a JIRA comment, and then moves the
+issue to the status you chose.
 A GitLab task clones its branch, pushes it to its one merge request and pulls it
 (fast-forward only) before each instruction and on Done. Nothing polls, and every token stays in
 `credentials.json` in Mozaik's config folder, read only by Mozaik's native side.
