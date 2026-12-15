@@ -3883,6 +3883,12 @@ dialog:has(.settings-layout) {
    at the bottom of the view instead of under its last line. */
 .diff-compare .cm-mergeViewEditor {
   min-width: 0;
+  /* Clipped, not hidden: a hidden side would be a scroller of its own and the find widget
+     (sticky, see .cm-panels-top) would scroll away with the text instead of staying in view. */
+  overflow: clip;
+}
+.diff-compare .cm-mergeView {
+  overflow: visible;
 }
 .diff-splitter {
   flex: none;

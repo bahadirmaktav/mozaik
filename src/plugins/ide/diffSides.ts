@@ -5,6 +5,8 @@ import type { EditorView } from "@codemirror/view";
 const MIN_SHARE = 0.1;
 /** The left side's share of the width, kept for the next comparison while the window lasts. */
 let share = 0.5;
+/** Whether two scroll positions are more than a pixel apart. */
+const differs = (a: number, b: number) => Math.abs(a - b) >= 1;
 export const clampShare = (value: number) =>
   Math.min(1 - MIN_SHARE, Math.max(MIN_SHARE, value));
 
@@ -43,13 +45,15 @@ export class DiffSides {
       const inner = document.createElement("div");
       bar.append(inner);
       this.bars.append(bar);
+      // Positions can be fractional (zoomed screens) while a bar rounds them: within a pixel
+      // they are the same place, or each would keep nudging the other.
       bar.addEventListener("scroll", () => {
-        if (view.scrollDOM.scrollLeft !== bar.scrollLeft)
+        if (differs(view.scrollDOM.scrollLeft, bar.scrollLeft))
           view.scrollDOM.scrollLeft = bar.scrollLeft;
       });
       view.scrollDOM.addEventListener("scroll", () => {
         const left = view.scrollDOM.scrollLeft;
-        if (bar.scrollLeft !== left) bar.scrollLeft = left;
+        if (differs(bar.scrollLeft, left)) bar.scrollLeft = left;
         this.follow(view, left);
       });
       this.resize.observe(view.scrollDOM);
@@ -67,19 +71,17 @@ export class DiffSides {
    * scroll to that end does not pull the other side back.
    */
   private follow(view: EditorView, left: number) {
-    if (this.placed.get(view) === left) {
-      this.placed.delete(view);
-      return;
-    }
+    const placed = this.placed.get(view);
+    if (placed !== undefined && !differs(placed, left)) return;
     this.placed.delete(view);
     for (const { view: other } of this.sides) {
       if (other === view) continue;
       const before = other.scrollDOM.scrollLeft;
-      if (before === left) continue;
+      if (!differs(before, left)) continue;
       other.scrollDOM.scrollLeft = left;
       // Read back: the browser clamps it to that side's width. Unmoved, no scroll follows.
       const now = other.scrollDOM.scrollLeft;
-      if (now !== before) this.placed.set(other, now);
+      if (differs(now, before)) this.placed.set(other, now);
     }
   }
 
@@ -117,7 +119,7 @@ export class DiffSides {
       bar.style.width = `${scroller.clientWidth}px`;
       bar.style.visibility = wide ? "" : "hidden";
       inner.style.width = `${scroller.scrollWidth}px`;
-      if (bar.scrollLeft !== scroller.scrollLeft)
+      if (differs(bar.scrollLeft, scroller.scrollLeft))
         bar.scrollLeft = scroller.scrollLeft;
     }
     this.bars.hidden = !any;
