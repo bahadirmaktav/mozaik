@@ -1336,6 +1336,8 @@ test("items on a drive without a Recycle Bin go permanently, only after asking",
   await expect(confirm).toContainText("no Recycle Bin");
   await confirm.getByRole("button", { name: "Cancel" }).click();
   await expect(row(page, "notes.txt")).toBeVisible();
+  // The key goes to the list only once the dialog has given the focus back.
+  await expect(page.locator(".fm-list")).toBeFocused();
   await page.keyboard.press("Delete");
   await confirm.getByRole("button", { name: "Delete permanently" }).click();
   await expect(row(page, "notes.txt")).toHaveCount(0);

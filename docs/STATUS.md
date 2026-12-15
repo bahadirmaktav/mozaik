@@ -2610,9 +2610,10 @@ Merged into `main` for v0.20.0.
   - Rust: tests (209 passed, 1 ignored), Clippy with `-D warnings`, `cargo fmt --check`,
     `cargo audit`;
   - vitest (220), the format check, `npm audit`, the build and the production offline test;
-  - the full Playwright suite: 166 passed, 1 failed (`file-manager.spec.ts` "items on a drive
-    without a Recycle Bin go permanently": the second Delete press opens no dialog; it fails
-    alone too, and this release changes no File Manager code).
+  - the full Playwright suite: 166 passed and 1 failed at first (`file-manager.spec.ts` "items on
+    a drive without a Recycle Bin go permanently" pressed Delete before the dialog had given
+    the focus back to the list: a race in the test, which now waits for it); that test and the
+    File Manager spec passed after the fix.
   - Not done: the installer was not built here. A real JIRA transition after a comment and
     the WebView2 layout of long blocks were not run ([VALIDATION](VALIDATION.md) item 67).
 
