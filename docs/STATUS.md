@@ -2584,6 +2584,38 @@ Merged into `main` for v0.20.0.
 - Checks: Rust tests for tasks and JIRA (64 passed), Clippy `-D warnings`, `tsc`, Prettier.
   Not run: a real JIRA transition after a comment, and the WebView2 layout of long blocks.
 
+## v0.27.0 release preparation
+
+- Version 0.27.0 in `package.json`, `src-tauri/Cargo.toml` and `tauri.conf.json` (and the lock
+  files), and in the README's Status.
+- **What it brings:** a minor release.
+  - Tasks ([047](decisions/047-tasks-one-merge-request-and-finish.md)): Log work is removed
+    from the JIRA Done settings; the Done comment is a short summary and a Changes list; the
+    new **Then move the issue to** setting moves the JIRA issue to a chosen status after the
+    comment; the card shows Writing JIRA Comment and lands on top of Done.
+  - Long task descriptions and Markdown code blocks and tables scroll inside their own boxes.
+  - The diff's Find widget stays in view and the sides scroll sideways smoothly.
+  - `CODE_SIGNING_POLICY.md` (SignPath Foundation application) and the contributors as the
+    package author.
+- **Upgrading from v0.26.0:** an older JIRA work log choice is read as a comment. No file
+  format changes.
+- **Security check.**
+  - **`cargo audit`** (1650 advisories, 526 crates): no vulnerability. The six allowed
+    warnings are those of v0.21.0.
+  - **`npm audit`:** no vulnerability.
+  - **Dependencies added:** none. The CSP and the capability are unchanged.
+  - **The network:** one more JIRA request, the transition of the issue on Done, only when the
+    user enabled it (decision 047, AGENTS.md).
+- **Checks run for this release (2026-12-15, Windows):**
+  - Rust: tests (209 passed, 1 ignored), Clippy with `-D warnings`, `cargo fmt --check`,
+    `cargo audit`;
+  - vitest (220), the format check, `npm audit`, the build and the production offline test;
+  - the full Playwright suite: 166 passed, 1 failed (`file-manager.spec.ts` "items on a drive
+    without a Recycle Bin go permanently": the second Delete press opens no dialog; it fails
+    alone too, and this release changes no File Manager code).
+  - Not done: the installer was not built here. A real JIRA transition after a comment and
+    the WebView2 layout of long blocks were not run ([VALIDATION](VALIDATION.md) item 67).
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,
