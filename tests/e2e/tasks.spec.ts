@@ -653,13 +653,13 @@ test("Start work can switch modes without task side effects", async ({
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await form.getByLabel("Workspace").selectOption("remote");
   // Task, Agent and Session are tabs; what a tab holds stays while another shows.
-  const title = page.getByRole("textbox", { name: "Task title" });
-  await expect(title).toHaveCount(0);
+  const priority = page.getByRole("combobox", { name: "Priority" });
+  await expect(priority).toHaveCount(0);
   await page.getByRole("tab", { name: "Agent" }).press("ArrowLeft");
   await expect(
     page.getByRole("tab", { name: "Task", exact: true }),
   ).toBeFocused();
-  await expect(title).toBeVisible();
+  await expect(priority).toBeVisible();
   await expect(form).toHaveCount(0);
   await page.getByRole("tab", { name: "Session" }).click();
   await expect(page.getByRole("tabpanel")).toContainText(
@@ -1371,7 +1371,9 @@ test("a JIRA issue is added by searching the user's issues and is read only but 
   await issue.click();
   const details = page.getByRole("complementary", { name: "Task details" });
   await expect(details.locator(".task-detail-key")).toHaveText("JIRA · MOZ-7");
-  await expect(details.locator(".task-jira-status")).toHaveText("To Do");
+  await expect(details.locator(".task-jira-status")).toHaveText(
+    "In JIRA: To Do",
+  );
   await expect(details.getByLabel("Task title")).toHaveText("Imported issue");
   await expect(
     details.getByRole("textbox", { name: "Task title" }),
@@ -1379,24 +1381,12 @@ test("a JIRA issue is added by searching the user's issues and is read only but 
   await expect(details.getByRole("combobox", { name: "Priority" })).toHaveCount(
     0,
   );
-  // JIRA's priority, with the card's icon, in the middle of the Status select's height.
+  // JIRA's priority, with the card's icon.
   const priority = details.locator(".task-readonly-value");
   await expect(priority).toHaveText("Medium");
   await expect(
     priority.locator(".task-priority.priority-medium"),
   ).toBeVisible();
-  const middle = async (box: Promise<{ y: number; height: number } | null>) => {
-    const b = (await box)!;
-    return b.y + b.height / 2;
-  };
-  expect(
-    Math.abs(
-      (await middle(priority.boundingBox())) -
-        (await middle(
-          details.getByRole("combobox", { name: "Status" }).boundingBox(),
-        )),
-    ),
-  ).toBeLessThan(1.5);
   await expect(details.getByRole("textbox", { name: "Add label" })).toHaveCount(
     0,
   );
@@ -1668,4 +1658,165 @@ test("a started task shows its settings read only, its session, and resizes", as
   await expect.poll(width).toBeCloseTo(wider, -1);
   await handle.dblclick();
   await expect.poll(width).toBeCloseTo(before, -1);
+});
+
+test("a card's dot and the details say where its agent session stands, and a stopped one is moved by hand", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1500, height: 820 });
+  await page.goto("/");
+  await expect(page.locator(".titlebar")).toBeVisible();
+  await installFakeBackend(page, "jira");
+  await installIntegrationFakes(page);
+  await page.evaluate(async () => {
+    const loaded = (path: string) =>
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find((url) => new URL(url).pathname === path) ?? path;
+    const { taskAgentsBackend, taskSchedulesBackend } = await import(
+      loaded("/src/services/taskAgents.ts")
+    );
+    const w = window as any;
+    w.isTauri = true;
+    const callbacks: ((event: unknown) => void)[] = [];
+    w.__TAURI_INTERNALS__ = {
+      invoke: async (command: string, args: any) => {
+        if (command === "task_agent_attach")
+          callbacks[args.events.id]({
+            index: 0,
+            message: { kind: "data", data: "agent is ready" },
+          });
+        return 1;
+      },
+      transformCallback: (callback: (event: unknown) => void) =>
+        callbacks.push(callback) - 1,
+    };
+    const doc = w.__tasks.doc;
+    const add = (title: string, status: string, orderKey: number) =>
+      doc.tasks.push({ ...doc.tasks[0], id: title, title, status, orderKey });
+    add("Needs me", "in_progress", 1);
+    add("Reviewed", "in_review", 0);
+    add("Closed terminal", "in_review", 1);
+    add("Finished", "done", 0);
+    const mr = (state: string | null) => ({
+      mode: "remote",
+      workspace: {
+        gitlabOrigin: "https://git.example",
+        projectId: 1,
+        targetBranch: "main",
+        sourceBranch: "mozaik/x",
+        mergeRequestIid: state ? 12 : null,
+        mergeRequestUrl: state ? "https://git.example/mr/12" : null,
+        mergeRequestState: state,
+      },
+    });
+    const session = (taskId: string, state: string, more = {}) => ({
+      taskId,
+      provider: "claude",
+      state,
+      workspace: mr(null),
+      messages: [],
+      approvals: [],
+      terminal: null,
+      ...more,
+    });
+    const terminal = (n: number) => `${n}1111111-1111-4111-8111-111111111111`;
+    w.__sessions = [
+      session("Delta", "running", { terminal: terminal(1) }),
+      session("Needs me", "needs_input", { terminal: terminal(2) }),
+      session("Issue", "cancelled"),
+      session("Reviewed", "review", {
+        terminal: terminal(3),
+        workspace: mr("opened"),
+      }),
+      session("Closed terminal", "review", { workspace: mr("merged") }),
+      session("Finished", "closed", { workspace: mr("merged") }),
+    ];
+    w.__done = [];
+    const note = (name: string) => async (id: string) => {
+      w.__done.push([name, id]);
+      return {};
+    };
+    taskSchedulesBackend.list = async () => [];
+    taskAgentsBackend.sessions = async () => structuredClone(w.__sessions);
+    taskAgentsBackend.refreshMergeRequest = async () => {};
+    for (const name of ["toReview", "complete", "discard", "retryPublish"])
+      (taskAgentsBackend as any)[name] = note(name);
+  });
+  await page.evaluate(async () => {
+    const path = "/src/plugins/tasks/agentSessions.ts";
+    const loaded =
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find((url) => new URL(url).pathname === path) ?? path;
+    await (await import(loaded)).refreshAgentSessions();
+  });
+  await openTasks(page);
+  const row = (title: string) => page.locator(".task-row", { hasText: title });
+  for (const [title, presence] of [
+    ["Delta", "working"],
+    ["Needs me", "waiting"],
+    ["Reviewed", "open"],
+    ["Closed terminal", "idle"],
+    ["Imported issue", "idle"],
+  ])
+    await expect(
+      row(title).locator(`.task-dot.presence-${presence}`),
+    ).toBeVisible();
+  await expect(row("Alpha").locator(".task-dot")).toHaveCount(0);
+  await expect(row("Finished").locator(".task-dot")).toHaveCount(0);
+  await expect(row("Delta").locator(".task-open")).toHaveAccessibleDescription(
+    /The agent is working/,
+  );
+  await page.screenshot({ path: "test-results/task-board-sessions.png" });
+
+  // A reviewed task opens on its session; its title and status stay above the tabs.
+  const details = page.getByRole("complementary", { name: "Task details" });
+  const work = details.getByRole("region", { name: "Agent work" });
+  await row("Reviewed").locator(".task-open").click();
+  await expect(work).toContainText("Ready for review");
+  await expect(
+    details.getByRole("textbox", { name: "Task title" }),
+  ).toHaveValue("Reviewed");
+  await expect(work.getByRole("button", { name: "Finish" })).toBeVisible();
+  await expect(
+    work.getByRole("button", { name: "Open merge request !12, Open" }),
+  ).toBeVisible();
+  await page.screenshot({ path: "test-results/task-session-review.png" });
+  await work.getByRole("button", { name: "More session actions" }).click();
+  await expect(
+    page.getByRole("menuitem", { name: "Discard Session…" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // A working agent keeps its card; a stopped one's is the user's.
+  const status = details.getByRole("combobox", { name: "Status" });
+  const done = () => page.evaluate(() => (window as any).__done);
+  await row("Delta").locator(".task-open").click();
+  await expect(work).toContainText("Working");
+  await expect(status.locator("option:disabled")).toHaveCount(3);
+  await row("Imported issue").locator(".task-open").click();
+  await expect(work).toContainText("Stopped");
+  await page.screenshot({ path: "test-results/task-session-stopped.png" });
+  await status.selectOption("in_review");
+  await expect.poll(done).toEqual([["toReview", "Issue"]]);
+  // Finishing work that was not committed asks first.
+  page.once("dialog", (dialog) => void dialog.dismiss());
+  await status.selectOption("done");
+  expect(await done()).toHaveLength(1);
+  page.once("dialog", (dialog) => void dialog.accept());
+  await status.selectOption("done");
+  await expect.poll(done).toContainEqual(["complete", "Issue"]);
+
+  // Back to To Do ends the session, for a finished task too.
+  await details.getByRole("button", { name: "Close task details" }).click();
+  await page.getByRole("button", { name: "Show 1 task" }).click();
+  await row("Finished").locator(".task-open").click();
+  await expect(status.locator("option:disabled")).toHaveCount(2);
+  page.once("dialog", (dialog) => void dialog.accept());
+  await status.selectOption("todo");
+  await expect.poll(done).toContainEqual(["discard", "Finished"]);
+  await expect(titles(page, "To Do")).toContainText(["Finished"]);
 });

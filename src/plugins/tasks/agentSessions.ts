@@ -8,18 +8,19 @@ import {
   type AgentSession,
   type AgentState,
 } from "../../services/taskAgents";
+import type { Status } from "../../services/tasks";
 import { forgetTerminal } from "./agentTerminals";
 
 const labels: Record<AgentState, string> = {
   idle: "Idle",
   starting: "Starting",
-  running: "Running",
+  running: "Working",
   needs_input: "Needs Input",
   needs_approval: "Needs Approval",
-  review: "Review",
+  review: "Ready for Review",
   publish_failed: "Publish Failed",
   failed: "Failed",
-  cancelled: "Cancelled",
+  cancelled: "Stopped",
   interrupted: "Interrupted",
   closed: "Closed",
 };
@@ -158,3 +159,82 @@ export async function refreshMergeRequests(taskIds: string[]) {
   }
 }
 export const agentStateLabel = (state: AgentState) => labels[state];
+
+/** The agent works or waits in the middle of its turn. */
+export const isActive = (session: AgentSession) =>
+  !!session.closing ||
+  ["starting", "running", "needs_input", "needs_approval"].includes(
+    session.state,
+  );
+
+/** What the session's dot shows, on the card and in the details. */
+export type Presence =
+  /** A turn runs (or the JIRA report). */
+  | "working"
+  /** The agent needs the user now. */
+  | "waiting"
+  /** The turn ended and the agent's terminal is open. */
+  | "open"
+  /** The turn ended or was stopped, and no terminal is open. */
+  | "idle"
+  | "failed";
+export function presenceOf(session: AgentSession | null): Presence | null {
+  if (!session) return null;
+  if (session.closing) return "working";
+  switch (session.state) {
+    case "closed":
+      return null;
+    case "starting":
+    case "running":
+      return "working";
+    case "needs_input":
+    case "needs_approval":
+      return "waiting";
+    case "failed":
+    case "publish_failed":
+      return "failed";
+    default:
+      return session.terminal ? "open" : "idle";
+  }
+}
+
+/** What moving a task with agent work by hand does (decision 049). */
+export type AgentMove =
+  /** Only the card moves. */
+  | { kind: "plain" }
+  /** The turn is ended: its changes are committed and published. */
+  | { kind: "review" }
+  | { kind: "publish" }
+  | { kind: "finish" }
+  /** The session goes, and the work can start again. */
+  | { kind: "discard" }
+  | { kind: "refused"; why: string };
+export function agentMove(
+  session: AgentSession,
+  from: Status,
+  to: Status,
+): AgentMove {
+  if (from === to) return { kind: "plain" };
+  if (session.closing)
+    return {
+      kind: "refused",
+      why: "The agent is writing the JIRA comment; the task can move after it.",
+    };
+  if (session.state === "closed")
+    return to === "todo"
+      ? { kind: "discard" }
+      : {
+          kind: "refused",
+          why: "A finished task goes back to To Do only; its work starts again there.",
+        };
+  if (isActive(session))
+    return {
+      kind: "refused",
+      why: "The agent is working and moves the card itself. Stop it first.",
+    };
+  if (to === "done") return { kind: "finish" };
+  if (to === "todo") return { kind: "discard" };
+  if (to === "in_progress" || session.state === "review")
+    return { kind: "plain" };
+  return { kind: session.state === "publish_failed" ? "publish" : "review" };
+}

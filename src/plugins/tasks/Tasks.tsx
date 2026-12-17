@@ -1,7 +1,5 @@
 import {
   Fragment,
-  lazy,
-  Suspense,
   useEffect,
   useId,
   useMemo,
@@ -61,18 +59,30 @@ import { DateTimeField } from "./DateTimeField";
 import {
   agentScheduleFor,
   agentSessionFor,
+  agentMove,
   agentStateLabel,
-  mergedRequest,
+  isActive,
   mergeRequestOf,
+  presenceOf,
   refreshMergeRequests,
   useAgentAttention,
   useAgentSchedule,
   useAgentSession,
 } from "./agentSessions";
-import { showTerminal } from "./agentTerminals";
+import {
+  AgentDot,
+  agentDotId,
+  AgentWork,
+  discardQuestion,
+  failureText,
+  finishWork,
+  mergeRequestLabel,
+  PresenceDot,
+  providerNames,
+  useAgentAction,
+} from "./SessionView";
 import { browseFolder, pick, report } from "../contract/workspace";
 import { baseName, plainPath } from "../../lib/paths";
-import { windowBackend } from "../../services/windows";
 import { preferencesBackend } from "../../services/preferences";
 import {
   taskAgentsBackend,
@@ -80,6 +90,7 @@ import {
   type AgentModel,
   type AgentProvider,
   type AgentSchedule,
+  type AgentSession,
   type ScheduledStart,
   type LocalBranches,
   type StartLocalRequest,
@@ -682,22 +693,12 @@ function ListScreen({
   /** What a card shows; the grabbed card shows the same while it is carried. */
   const card = (task: Task) => (
     <>
-      {/* On the board: the title, the labels under it, and a footer with the issue key, the
-          agent's state and the priority. In the list all of it is one row. */}
-      <span className="task-title">{task.title}</span>
-      {task.labels.length > 0 && (
-        <span className="task-labels">
-          {task.labels.map((name) => (
-            <span
-              key={name}
-              className="task-label-name"
-              style={tint(labelColor(name))}
-            >
-              {name}
-            </span>
-          ))}
-        </span>
-      )}
+      {/* On the board: the title, and under it the issue key, the labels, the agent's state
+          and the priority. In the list all of it is one row. */}
+      <span className="task-head">
+        <AgentDot taskId={task.id} />
+        <span className="task-title">{task.title}</span>
+      </span>
       <span className="task-card-foot">
         {/* Only JIRA tasks name their source: the issue key in its project's color. */}
         {task.jira && (
@@ -717,6 +718,19 @@ function ListScreen({
             {task.jira.missing && (
               <span className="task-off-board">not found</span>
             )}
+          </span>
+        )}
+        {task.labels.length > 0 && (
+          <span className="task-labels">
+            {task.labels.map((name) => (
+              <span
+                key={name}
+                className="task-label-name"
+                style={tint(labelColor(name))}
+              >
+                {name}
+              </span>
+            ))}
           </span>
         )}
         <AgentBadge taskId={task.id} />
@@ -779,11 +793,13 @@ function ListScreen({
             title={attention
               .map(
                 (session) =>
-                  `${session.taskId.slice(0, 8)}: ${agentStateLabel(session.state)}`,
+                  `${doc.tasks.find((t) => t.id === session.taskId)?.title ?? "A task"}: ${agentStateLabel(session.state)}`,
               )
               .join("\n")}
           >
-            {attention.length} agent{attention.length === 1 ? "" : "s"} need
+            {attention.length === 1
+              ? "1 agent needs"
+              : `${attention.length} agents need`}{" "}
             attention
           </span>
         )}
@@ -849,6 +865,16 @@ function ListScreen({
                     </button>
                   )}
                 </header>
+                {collapsed && section.tasks.length > 0 && (
+                  // A closed column would look empty beside the others.
+                  <button
+                    className="tasks-show"
+                    onClick={() => toggleSection(instanceId, key, status)}
+                  >
+                    Show {section.tasks.length} task
+                    {section.tasks.length === 1 ? "" : "s"}
+                  </button>
+                )}
                 {!collapsed && (
                   <>
                     <ul className="tasks-rows">
@@ -876,6 +902,7 @@ function ListScreen({
                               aria-label={`${task.title}, ${sourceLabel(task)}, ${priorityText(task)}${task.labels
                                 .map((name) => `, ${name}`)
                                 .join("")}`}
+                              aria-describedby={agentDotId(task.id)}
                               aria-current={openId === task.id || undefined}
                               onClick={() => open(task.id)}
                               onKeyDown={(e) => rowKey(e, task)}
@@ -921,29 +948,11 @@ function ListScreen({
   );
 }
 
-/** Finish, or a move to Done, of a task with agent work (decision 047): never held back by
- * the merge request. Rust pulls the task branch, reads the merge request, moves the task to
- * Done, and either has the agent write the JIRA report (the session closes when it is sent)
- * or closes the session at once; a folder with unpushed or uncommitted work is kept. What
- * went wrong is the workspace's notice. */
-async function completeAgentTask(task: Task) {
-  try {
-    const result = await taskAgentsBackend.complete(task.id);
-    if (result.warning) report(result.warning);
-  } catch (failure) {
-    report(failureText(failure));
-  }
-}
-
-/** What a move by hand that only the agent makes says (Rust refuses it too). */
-const agentMoveRefusal =
-  "A task with agent work moves with its agent: Finish (or a move to Done) takes it from In Review.";
-
 /**
  * A task moved to another column by hand, on the board or with its Status (decision 047).
- * A task with agent work only goes from In Review to Done (Finish); its other moves are its
- * agent's. A task without agent work moves freely, but To Do → In Progress starts its agent
- * when Start work choices were kept for it. `move` places it (or changes its status).
+ * With agent work, what the move means is done first (`agentMove`): its commit, Finish, or the
+ * end of its session. A task without agent work moves freely, but To Do → In Progress starts
+ * its agent when Start work choices were kept for it. `move` places it (or changes its status).
  */
 async function changeColumn(
   doc: TasksDocument,
@@ -951,14 +960,29 @@ async function changeColumn(
   status: Status,
   move: () => Promise<unknown>,
 ) {
-  if (status === task.status) {
-    await move();
+  const session = agentSessionFor(task.id);
+  if (session) {
+    const next = agentMove(session, task.status, status);
+    if (next.kind === "refused") report(next.why);
+    else if (next.kind === "plain") await move();
+    else
+      try {
+        if (next.kind === "finish") await finishWork(session);
+        else if (next.kind === "review")
+          await taskAgentsBackend.toReview(task.id);
+        else if (next.kind === "publish")
+          await taskAgentsBackend.retryPublish(task.id);
+        else if (window.confirm(discardQuestion(session))) {
+          await taskAgentsBackend.discard(task.id);
+          await move();
+        }
+      } catch (failure) {
+        report(failureText(failure));
+      }
     return;
   }
-  if (agentSessionFor(task.id)) {
-    if (task.status === "in_review" && status === "done")
-      await completeAgentTask(task);
-    else report(agentMoveRefusal);
+  if (status === task.status) {
+    await move();
     return;
   }
   if (
@@ -1258,8 +1282,6 @@ function QuickAdd({
   );
 }
 
-const TerminalView = lazy(() => import("../../terminal-core/Terminal"));
-
 const DETAIL_WIDTH = "--task-detail-width";
 
 const detailTabs = [
@@ -1305,7 +1327,10 @@ function TaskDetail({
   }
   const titleField = useRef<HTMLInputElement>(null);
   const statusField = useRef<HTMLSelectElement>(null);
-  const [tab, setTab] = useState<DetailTab>("task");
+  // A task whose agent has work opens on its session, where the review goes on.
+  const [tab, setTab] = useState<DetailTab>(
+    agentSession && agentSession.state !== "closed" ? "session" : "task",
+  );
   // Work that starts while the card is open shows its session.
   const hadSession = useRef(!!agentSession);
   useEffect(() => {
@@ -1316,7 +1341,7 @@ function TaskDetail({
   // shift the board while the panel slides in.
   useEffect(
     () =>
-      (titleField.current ?? statusField.current)?.focus({
+      ((tab === "task" && titleField.current) || statusField.current)?.focus({
         preventScroll: true,
       }),
     [],
@@ -1342,6 +1367,12 @@ function TaskDetail({
       tasks.update(task.id, { status }),
     );
   }
+  /** Why a working agent keeps the card where it is. */
+  const moved =
+    agentSession && isActive(agentSession)
+      ? agentMove(agentSession, task.status, "todo")
+      : null;
+  const refusal = moved?.kind === "refused" ? moved.why : null;
   const saving = !!(title?.saving || description?.saving);
   const state = saving
     ? "Saving…"
@@ -1435,12 +1466,15 @@ function TaskDetail({
           <span className="task-jira-status" title="The issue's status in JIRA">
             {task.jira.missing
               ? "Not found in JIRA"
-              : task.jira.statusName || "No status"}
+              : `In JIRA: ${task.jira.statusName || "no status"}`}
           </span>
         )}
-        <span className="task-save-state" role="status">
-          {state}
-        </span>
+        {/* A JIRA task has nothing here to save. */}
+        {!task.jira && (
+          <span className="task-save-state" role="status">
+            {state}
+          </span>
+        )}
         {description?.error && (
           <button onClick={() => void commit(task.id, "descriptionMarkdown")}>
             Retry
@@ -1465,6 +1499,66 @@ function TaskDetail({
         >
           <CloseIcon />
         </button>
+      </div>
+      {/* What the task is and where it stands, above every tab. */}
+      <div className="task-heading">
+        {task.jira ? (
+          // A JIRA task's title, priority, labels and description are JIRA's, read only.
+          <p
+            className="task-title-text"
+            aria-label="Task title"
+            title={task.title}
+          >
+            {task.title}
+          </p>
+        ) : (
+          <input
+            ref={titleField}
+            className="task-title-input"
+            aria-label="Task title"
+            aria-invalid={!!title?.error}
+            maxLength={500}
+            value={title?.value ?? task.title}
+            onChange={(event) => setDraft(task.id, "title", event.target.value)}
+            onBlur={() => void commit(task.id, "title")}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "Enter") {
+                event.preventDefault();
+                void commit(task.id, "title");
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                discardDraft(task.id, "title");
+              }
+            }}
+          />
+        )}
+        {/* The board's column; for a JIRA task too, JIRA's status is not changed. */}
+        <Select
+          ref={statusField}
+          aria-label="Status"
+          title={refusal ?? "The task's column on the board"}
+          value={task.status}
+          onChange={(event) => void changeStatus(event.target.value as Status)}
+        >
+          {statuses.map((s) => (
+            <option
+              key={s}
+              value={s}
+              disabled={
+                !!agentSession &&
+                agentMove(agentSession, task.status, s).kind === "refused"
+              }
+            >
+              {statusLabel[s]}
+            </option>
+          ))}
+        </Select>
+        {title?.error && (
+          <p className="tasks-error" role="alert">
+            {title.error}
+          </p>
+        )}
       </div>
       <div className="task-tabs" role="tablist" aria-label="Task details">
         {detailTabs.map(([id, name], index) => (
@@ -1495,6 +1589,7 @@ function TaskDetail({
             }}
           >
             {name}
+            {id === "session" && <PresenceDot session={agentSession} />}
           </button>
         ))}
       </div>
@@ -1506,74 +1601,7 @@ function TaskDetail({
         aria-labelledby={`task-tab-task-${task.id}`}
         hidden={tab !== "task"}
       >
-        {/* Named as Status and Priority are; the fields keep their own accessible names. */}
-        <span className="task-field-name" aria-hidden="true">
-          Title
-        </span>
-        {task.jira ? (
-          // A JIRA task's title, priority, labels and description are JIRA's, read only.
-          <p className="task-title-text" aria-label="Task title">
-            {task.title}
-          </p>
-        ) : (
-          <>
-            <input
-              ref={titleField}
-              className="task-title-input"
-              aria-label="Task title"
-              aria-invalid={!!title?.error}
-              maxLength={500}
-              value={title?.value ?? task.title}
-              onChange={(event) =>
-                setDraft(task.id, "title", event.target.value)
-              }
-              onBlur={() => void commit(task.id, "title")}
-              onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing) return;
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  void commit(task.id, "title");
-                } else if (event.key === "Escape") {
-                  event.preventDefault();
-                  discardDraft(task.id, "title");
-                }
-              }}
-            />
-            {title?.error && (
-              <p className="tasks-error" role="alert">
-                {title.error}
-              </p>
-            )}
-          </>
-        )}
         <div className="task-fields">
-          {/* The board's column; for a JIRA task too, JIRA's status is not changed. */}
-          <label>
-            <span>Status</span>
-            <Select
-              ref={statusField}
-              value={task.status}
-              onChange={(event) =>
-                void changeStatus(event.target.value as Status)
-              }
-            >
-              {statuses.map((s) => (
-                <option
-                  key={s}
-                  value={s}
-                  // Agent work changes column with its agent; the user only
-                  // finishes it from In Review.
-                  disabled={
-                    !!agentSession &&
-                    s !== task.status &&
-                    !(task.status === "in_review" && s === "done")
-                  }
-                >
-                  {statusLabel[s]}
-                </option>
-              ))}
-            </Select>
-          </label>
           {task.jira ? (
             <div className="task-readonly-field">
               <span>Priority</span>
@@ -1739,10 +1767,8 @@ function TaskDetail({
   );
 }
 
-type AgentSessionData = import("../../services/taskAgents").AgentSession;
-
 /** Start work's form once the work started: the same fields with what they were, locked. */
-function AgentSetup({ session }: { session: AgentSessionData }) {
+function AgentSetup({ session }: { session: AgentSession }) {
   const { start, workspace: place } = session;
   const picked = (value: string | null | undefined) =>
     start ? value || "Default" : "Not recorded";
@@ -1801,411 +1827,6 @@ function AgentSetup({ session }: { session: AgentSessionData }) {
         </div>
       </div>
     </div>
-  );
-}
-
-const activeStates = ["starting", "running", "needs_input", "needs_approval"];
-
-/** A turn that changed nothing says so in its system message (local and remote). */
-const noChanges = (session: AgentSessionData) =>
-  session.state === "review" &&
-  session.messages.some((message) =>
-    /without (repository|uncommitted) changes/.test(message.text),
-  );
-
-/** Runs one agent action at a time and keeps its error for the view. */
-function useAgentAction() {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  async function act(action: () => Promise<unknown>) {
-    setBusy(true);
-    setError(null);
-    try {
-      await action();
-      return true;
-    } catch (failure) {
-      setError(failureText(failure));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }
-  return { busy, error, act };
-}
-
-/** What Continue asks of a stopped or interrupted agent. */
-const continueInstruction = "Continue where you stopped and finish the task.";
-
-/** What Cancel confirms: the session and its folder go (Rust keeps a folder with changes),
- * and Start work shows again. */
-function cancelQuestion(session: AgentSessionData) {
-  const kept =
-    session.workspace.mode === "local"
-      ? `The worktree is removed; branch ${session.workspace.workspace.branch} and its commits stay.`
-      : session.workspace.workspace.mergeRequestUrl
-        ? "The task's clone is removed; the merge request stays on GitLab."
-        : "The task's clone is removed.";
-  return `End this agent session and start the work again? ${kept} A folder with uncommitted or unpushed changes is kept and the session stays.`;
-}
-
-/** GitLab's merge request states as the card and the details name them. */
-const mergeRequestStates: Record<string, string> = {
-  opened: "Open",
-  merged: "Merged",
-  closed: "Closed",
-  locked: "Locked",
-};
-const mergeRequestLabel = (state: string | null) =>
-  state ? (mergeRequestStates[state] ?? state) : "Unknown";
-
-/** The state and the buttons that act on the session's work. */
-function AgentActions({
-  session,
-  task,
-  busy,
-  act,
-  expanded,
-  expand,
-}: {
-  session: AgentSessionData;
-  task: Task;
-  busy: boolean;
-  act: (action: () => Promise<unknown>) => Promise<boolean>;
-  expanded: boolean;
-  expand: (expanded: boolean) => void;
-}) {
-  const done = task.status === "done";
-  const merged = mergedRequest(session);
-  const resumable =
-    !done &&
-    !merged &&
-    (session.state === "cancelled" || session.state === "interrupted");
-  const mr = mergeRequestOf(session);
-  const ended = done || session.state === "closed" || !!session.closing;
-  const local =
-    session.workspace.mode === "local" ? session.workspace.workspace : null;
-  // Finish is the same as a move to Done: from In Review, whatever the merge request says.
-  const finishable =
-    task.status === "in_review" &&
-    !session.closing &&
-    !activeStates.includes(session.state) &&
-    session.state !== "closed";
-  return (
-    <header>
-      <strong>{session.provider}</strong>
-      <span
-        className={`task-agent-state state-${session.closing ? "running" : session.state}`}
-      >
-        {session.closing
-          ? "Writing JIRA Comment"
-          : agentStateLabel(session.state)}
-        {noChanges(session) ? " · No changes" : ""}
-      </span>
-      {session.cleanupRequired && (
-        <span className="task-agent-state state-needs_approval">
-          Cleanup Required
-        </span>
-      )}
-      {mr && (
-        <span
-          className={`task-mr-state mr-${mr.state ?? "unknown"}`}
-          title={`Merge request !${mr.iid}: ${mergeRequestLabel(mr.state)} on GitLab, as last read`}
-        >
-          MR !{mr.iid} · {mergeRequestLabel(mr.state)}
-        </span>
-      )}
-      <span className="task-agent-actions">
-        {mr && (
-          <>
-            <button
-              type="button"
-              className="task-mr-refresh"
-              disabled={busy}
-              aria-label="Read the merge request's state again"
-              title="Read the merge request's state from GitLab again"
-              onClick={() =>
-                void act(() =>
-                  taskAgentsBackend.refreshMergeRequest(session.taskId),
-                )
-              }
-            >
-              <RefreshIcon />
-            </button>
-            {mr.url && (
-              <button
-                disabled={busy}
-                title={mr.url}
-                onClick={() =>
-                  void act(() =>
-                    taskAgentsBackend.openMergeRequest(session.taskId),
-                  )
-                }
-              >
-                Open merge request
-              </button>
-            )}
-          </>
-        )}
-        {session.state === "review" && !done && local && (
-          <>
-            {/* The task branch is merged in the project's own checkout. */}
-            <button
-              disabled={busy}
-              title={`Merge ${local.branch} from this folder`}
-              onClick={() =>
-                void act(() => windowBackend.open(local.repository))
-              }
-            >
-              Open in IDE
-            </button>
-            <button
-              disabled={busy}
-              title={local.worktree}
-              onClick={() => void act(() => windowBackend.open(local.worktree))}
-            >
-              Open Worktree
-            </button>
-          </>
-        )}
-        {session.state === "publish_failed" && !done && (
-          <button
-            disabled={busy}
-            onClick={() =>
-              void act(() => taskAgentsBackend.retryPublish(session.taskId))
-            }
-          >
-            Retry publish
-          </button>
-        )}
-        {(resumable || (!done && session.state === "failed")) && (
-          <button
-            disabled={busy}
-            title="End this session and start the work again"
-            onClick={() => {
-              if (window.confirm(cancelQuestion(session)))
-                void act(() => taskAgentsBackend.discard(session.taskId));
-            }}
-          >
-            Cancel
-          </button>
-        )}
-        {resumable && (
-          <button
-            disabled={busy}
-            title="Tell the agent to go on with the task"
-            onClick={() =>
-              void act(() =>
-                taskAgentsBackend.followUp(session.taskId, continueInstruction),
-              )
-            }
-          >
-            Continue
-          </button>
-        )}
-        {!ended && !session.terminal && (
-          <button
-            disabled={busy}
-            title="Open the agent on this conversation again"
-            onClick={() =>
-              void act(() => taskAgentsBackend.openTerminal(session.taskId))
-            }
-          >
-            Open Terminal
-          </button>
-        )}
-        {!ended &&
-          session.terminal &&
-          (activeStates.includes(session.state) ||
-            session.state === "cancelled") && (
-            <button
-              disabled={busy}
-              title="End the turn here: commit what is done and move the task to In Review"
-              onClick={() =>
-                void act(() => taskAgentsBackend.toReview(session.taskId))
-              }
-            >
-              To Review
-            </button>
-          )}
-        {activeStates.includes(session.state) && (
-          <button
-            disabled={busy}
-            title="End the agent and its terminal; Escape in the terminal only stops its turn"
-            onClick={() =>
-              void act(() => taskAgentsBackend.stop(session.taskId))
-            }
-          >
-            Stop agent
-          </button>
-        )}
-        {finishable && (
-          <button
-            className="primary"
-            disabled={busy}
-            title="Mark the task Done: pull its branch, write the JIRA report if Tasks settings ask for one, then close the session"
-            onClick={() =>
-              void act(async () => {
-                const result = await taskAgentsBackend.complete(session.taskId);
-                if (result.warning) report(result.warning);
-              })
-            }
-          >
-            Finish
-          </button>
-        )}
-        {session.terminal && (
-          <button
-            aria-pressed={expanded}
-            title="Show the terminal over the whole board"
-            onClick={() => expand(!expanded)}
-          >
-            {expanded ? "Restore" : "Expand"}
-          </button>
-        )}
-      </span>
-    </header>
-  );
-}
-
-/** The task's agent in its details: its own interface in a terminal (decision 048), written
- * to as in any terminal. While Mozaik runs the agent without one (the JIRA report), and once
- * it is closed, the agent's last message shows instead. */
-function AgentWork({
-  session,
-  task,
-  shown,
-  expanded,
-  expand,
-}: {
-  session: AgentSessionData;
-  task: Task;
-  shown: boolean;
-  expanded: boolean;
-  expand: (expanded: boolean) => void;
-}) {
-  const done = task.status === "done";
-  const working = session.state === "running" || session.state === "starting";
-  const { busy, error, act } = useAgentAction();
-  const [terminal, setTerminal] = useState<string | null>(null);
-  useEffect(
-    () =>
-      setTerminal(
-        session.closing || session.state === "closed"
-          ? null
-          : showTerminal(session.taskId, session.terminal ?? null),
-      ),
-    [session.taskId, session.terminal, session.closing, session.state],
-  );
-  // The merge request's state is read again as the details open (a merge on GitLab shows).
-  useEffect(() => {
-    if (
-      !done &&
-      mergeRequestOf(session) &&
-      !activeStates.includes(session.state)
-    )
-      void taskAgentsBackend
-        .refreshMergeRequest(session.taskId)
-        .catch(() => {});
-  }, [session.taskId]);
-  // The agent's last message stays; under it only the newest step or note after it.
-  const newest = [...session.messages].reverse();
-  const agentAt = newest.findIndex((message) => message.role === "agent");
-  const lastAgent = agentAt < 0 ? undefined : newest[agentAt];
-  const after = (agentAt < 0 ? newest : newest.slice(0, agentAt)).find(
-    (message) => message.role === "step" || message.role === "system",
-  );
-  return (
-    <section className="task-agent-work" aria-label="Agent work">
-      <AgentActions
-        session={session}
-        task={task}
-        busy={busy}
-        act={act}
-        expanded={expanded}
-        expand={expand}
-      />
-      {terminal && shown && (
-        <div
-          className="task-agent-terminal"
-          role="group"
-          aria-label="Agent terminal"
-        >
-          <Suspense fallback={null}>
-            <TerminalView key={terminal} instanceId={terminal} focused />
-          </Suspense>
-        </div>
-      )}
-      <div className="task-agent-output" role="status" aria-live="polite">
-        {!terminal && lastAgent && (
-          <div className="task-agent-message role-agent">
-            <Markdown
-              source={lastAgent.text}
-              className="task-preview"
-              label="Agent message"
-              empty=""
-            />
-          </div>
-        )}
-        {working && !terminal ? (
-          <p className="task-agent-message role-working">
-            {session.activity
-              ? `${session.activity}…`
-              : after?.role === "step"
-                ? `${after.text}…`
-                : "The agent is working…"}
-          </p>
-        ) : (
-          after && (
-            <p className={`task-agent-message role-${after.role}`}>
-              {after.text}
-            </p>
-          )
-        )}
-        {session.approvals
-          .filter((approval) => approval.decision === "pending")
-          .map((approval) => (
-            <div className="task-agent-approval" key={approval.id}>
-              <span>{approval.description}</span>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  void act(() =>
-                    taskAgentsBackend.resolveApproval(
-                      session.taskId,
-                      approval.id,
-                      false,
-                    ),
-                  )
-                }
-              >
-                Deny
-              </button>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  void act(() =>
-                    taskAgentsBackend.resolveApproval(
-                      session.taskId,
-                      approval.id,
-                      true,
-                    ),
-                  )
-                }
-              >
-                Allow once
-              </button>
-            </div>
-          ))}
-      </div>
-      {session.publishError && session.state === "publish_failed" && (
-        <p className="tasks-error">{session.publishError}</p>
-      )}
-      {error && (
-        <p className="tasks-error" role="alert">
-          {error}
-        </p>
-      )}
-    </section>
   );
 }
 
@@ -2301,11 +1922,6 @@ function loadModels(provider: AgentProvider) {
   }
   return models;
 }
-
-const failureText = (failure: unknown) =>
-  String(failure)
-    .replace(/^Error: /, "")
-    .replace(/\btauri\b/gi, "Mozaik");
 
 /** The branch name rule of Settings → Tasks, followed as it changes. */
 function useBranchRule() {
@@ -3092,20 +2708,27 @@ function AgentBadge({ taskId }: { taskId: string }) {
   }
   if (!session) return null;
   const mr = mergeRequestOf(session);
+  // The dot says that a reviewed turn's session is open; the column says the rest.
+  const word = session.closing
+    ? "Writing JIRA Comment"
+    : session.state === "review" || session.state === "closed"
+      ? null
+      : agentStateLabel(session.state);
   return (
     <>
-      <span
-        className={`task-agent-state state-${session.closing ? "running" : session.state}`}
-        title={`${session.provider}: ${
-          session.closing
-            ? "Writing the JIRA comment"
-            : agentStateLabel(session.state)
-        }`}
-      >
-        {session.closing
-          ? "Writing JIRA Comment"
-          : agentStateLabel(session.state)}
-      </span>
+      {word && (
+        <span className={`task-agent-state presence-${presenceOf(session)}`}>
+          {word}
+        </span>
+      )}
+      {session.cleanupRequired && (
+        <span
+          className="task-agent-state presence-waiting"
+          title="The task's folder has changes and was kept"
+        >
+          Cleanup Required
+        </span>
+      )}
       {mr && (
         <span
           className={`task-mr-state mr-${mr.state ?? "unknown"}`}
@@ -3128,12 +2751,6 @@ const scheduleInputTime = (at: number) => {
   const date = new Date(at);
   const two = (value: number) => String(value).padStart(2, "0");
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}T${two(date.getHours())}:${two(date.getMinutes())}`;
-};
-
-const providerNames: Record<AgentProvider, string> = {
-  codex: "Codex",
-  claude: "Claude",
-  opencode: "OpenCode",
 };
 
 /** A Start work waiting for its time (or one whose start failed), in place of the form. */
