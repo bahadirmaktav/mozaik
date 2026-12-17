@@ -30,6 +30,17 @@ a new turn, Cancel left its card there without a session, and a Done card could 
   JIRA report closes without it. `task-agents/owner.lock` is held while Mozaik runs, so a second
   Mozaik on the same data leaves the first one's agents alone.
 
+## A Done task's session always closes
+
+Done ends the agent's terminal at once. The session closes when the JIRA comment is sent, or at
+once without one. Two cases could leave it open:
+
+- **The comment's turn hangs or waits for an answer**: after 10 minutes its process is ended, the
+  issue still moves to the status for Done, and the session closes without a comment. A process
+  that ends before its answer closes the same way.
+- **The folder cannot be checked or removed**: the session closes with Cleanup Required, and the
+  folder stays.
+
 ## The session on the card and in the details
 
 - A small **dot** at the card's right, on the title's line and centered above the priority icon: blinking while the agent works, amber when it

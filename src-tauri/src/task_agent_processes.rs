@@ -926,8 +926,8 @@ fn interrupted(app: &tauri::AppHandle, task_id: &str, running: &Running) {
         .flatten()
         .is_some_and(|session| session.closing)
     {
-        note.push_str("\n\nJIRA was not updated.");
-        let _ = close_session(app, task_id, Some(note));
+        note.push_str("\n\nNo comment was added in JIRA.");
+        close_reported(app, task_id, note);
         return;
     }
     let _ = update(app, task_id, |session| {
@@ -1142,7 +1142,7 @@ fn finish_report(app: &tauri::AppHandle, task_id: &str, ok: bool, answer: &str) 
         .and_then(|task| task.jira)
         .map(|jira| jira.key);
     let report = crate::task_agents::without_commit_block(answer);
-    let mut note = match (ok, &key) {
+    let note = match (ok, &key) {
         (false, _) => "The agent's report turn failed; no comment was added in JIRA.".to_owned(),
         (true, None) => "The task is no longer a JIRA task; the report was not sent.".to_owned(),
         (true, Some(key)) => {
@@ -1152,8 +1152,19 @@ fn finish_report(app: &tauri::AppHandle, task_id: &str, ok: bool, answer: &str) 
             }
         }
     };
-    // The comment comes first; then the issue goes to the status Settings name for Done.
-    if key.is_some()
+    close_reported(app, task_id, note);
+}
+
+/// After the report turn, with or without its comment: the issue goes to the status Settings
+/// name for Done and the session closes.
+fn close_reported(app: &tauri::AppHandle, task_id: &str, mut note: String) {
+    let jira = app.state::<Tasks>().snapshot().is_ok_and(|document| {
+        document
+            .tasks
+            .iter()
+            .any(|task| task.id == task_id && task.jira.is_some())
+    });
+    if jira
         && let Err(error) =
             tauri::async_runtime::block_on(crate::task_jira::move_to_done(app, task_id))
     {
@@ -1163,9 +1174,49 @@ fn finish_report(app: &tauri::AppHandle, task_id: &str, ok: bool, answer: &str) 
     let _ = close_session(app, task_id, Some(note));
 }
 
+/// How long the report turn may take. Nobody watches a Done task, so an agent that hangs or
+/// waits for an answer must not keep its session open.
+const REPORT_LIMIT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// Ends the report turn that just started once it passes `REPORT_LIMIT`.
+fn limit_report(app: &tauri::AppHandle, task_id: &str) {
+    let running = app
+        .state::<AgentProcesses>()
+        .running
+        .lock()
+        .ok()
+        .and_then(|items| items.get(task_id).cloned());
+    // Gone already: the turn ended.
+    let Some(running) = running else { return };
+    let running = Arc::downgrade(&running);
+    let (app, task_id) = (app.clone(), task_id.to_owned());
+    std::thread::spawn(move || {
+        std::thread::sleep(REPORT_LIMIT);
+        let Some(running) = running.upgrade() else {
+            return;
+        };
+        // Whoever takes the process off the list ends the turn.
+        if !forget_process(&app, &task_id, &running) {
+            return;
+        }
+        if let Ok(mut child) = running.child.lock() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        close_reported(
+            &app,
+            &task_id,
+            format!(
+                "The agent did not write the comment in {} minutes; none was added in JIRA.",
+                REPORT_LIMIT.as_secs() / 60
+            ),
+        );
+    });
+}
+
 /// Ends a Done task's session: its folder goes when it is clean (and, for a clone, pushed),
-/// otherwise it stays with Cleanup Required; then the session is Closed and nothing
-/// continues it. Returns whether the folder was removed, and why not.
+/// otherwise, or when that cannot be told, it stays with Cleanup Required; then the session is
+/// Closed and nothing continues it. Returns whether the folder was removed, and why not.
 fn close_session(
     app: &tauri::AppHandle,
     task_id: &str,
@@ -1177,19 +1228,20 @@ fn close_session(
         .ok_or("That task has no agent session")?;
     let (removed, warning) = match &session.workspace {
         Workspace::Local(workspace) => {
-            let removed = app.state::<Sessions>().cleanup_local_workspace(workspace)?;
-            (
-                removed,
-                (!removed).then(|| {
-                    "The local worktree could not be verified as clean and was preserved for manual cleanup.".to_owned()
-                }),
-            )
+            match app.state::<Sessions>().cleanup_local_workspace(workspace) {
+                Ok(true) => (true, None),
+                Ok(false) => (
+                    false,
+                    Some("The local worktree could not be verified as clean and was preserved for manual cleanup.".to_owned()),
+                ),
+                Err(error) => (false, Some(format!("The worktree was kept: {error}"))),
+            }
         }
         Workspace::Remote(workspace) => {
-            let cleanup = app
-                .state::<GitLab>()
-                .remove_clean_clone(task_id, workspace)?;
-            (cleanup.removed, cleanup.warning)
+            match app.state::<GitLab>().remove_clean_clone(task_id, workspace) {
+                Ok(cleanup) => (cleanup.removed, cleanup.warning),
+                Err(error) => (false, Some(format!("The clone was kept: {error}"))),
+            }
         }
     };
     update(app, task_id, |session| {
@@ -2328,6 +2380,7 @@ pub async fn task_agent_complete(
         };
         match started {
             Ok(_) => {
+                limit_report(&app, &task_id);
                 return Ok(CompletionResult {
                     completed: true,
                     cleanup_required: false,
