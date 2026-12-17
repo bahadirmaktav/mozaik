@@ -32,10 +32,12 @@ a new turn, Cancel left its card there without a session, and a Done card could 
 
 ## The session on the card and in the details
 
-- A **dot** before the card's title: pulsing while the agent works, amber when it needs the user,
-  red after a failure, green while its terminal is open, a ring when only the conversation is
-  kept, none without a session or once it closed. The words beside it stay only where the column
+- A small **dot** in the card's top right corner: blinking while the agent works, amber when it
+  needs the user, red after a failure, green while its terminal is open, gray when only the
+  conversation is kept, none without a session or once it closed. The words beside it stay only where the column
   does not say it already. Screen readers get them as the card's description.
+- The card has **no drag handle**: a press that moves more than 4 px carries it from anywhere, and
+  a click opens its details. This replaces the handle of [005](005-tasks.md).
 - Cancelled is now called **Stopped**. Cancel also moves the task back to To Do, and Continue and
   To Review are there after a failed turn too.
 - A new look of the details (title and Status above the tabs, opening on Session, a session bar

@@ -71,8 +71,8 @@ const presenceText: Record<Presence, string> = {
   idle: "Session kept, its terminal is closed",
   failed: "The session needs a look",
 };
-/** A session's dot: it pulses while the agent works, is filled while its terminal is open and
- * a ring when only the conversation is kept. */
+/** A session's dot: it blinks while the agent works, is green while its terminal is open and
+ * gray when only the conversation is kept. */
 function PresenceDot({ session }: { session: AgentSession | null }) {
   const presence = presenceOf(session);
   return (

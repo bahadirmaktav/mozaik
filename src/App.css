@@ -1415,8 +1415,10 @@ button.danger:hover {
   display: flex;
   align-items: center;
   height: 28px;
-  padding: 0 6px 0 2px;
+  padding: 0 6px;
   border-top: 1px solid transparent;
+  /* The whole card is dragged; its text is never selected by it. */
+  user-select: none;
 }
 /* While a card is moved it leaves the list, which opens a slot where it would drop. */
 .task-row.dragged {
@@ -1424,7 +1426,7 @@ button.danger:hover {
 }
 .task-slot {
   height: 28px;
-  margin: 0 6px 0 2px;
+  margin: 0 6px;
   border: 1px dashed var(--accent);
   border-radius: 4px;
   background: var(--hover);
@@ -1459,16 +1461,6 @@ button.danger:hover {
     animation: none;
   }
 }
-.task-handle {
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 24px;
-  color: var(--muted);
-  cursor: grab;
-  touch-action: none;
-}
 .task-open {
   flex: 1;
   min-width: 0;
@@ -1486,14 +1478,6 @@ button.danger:hover {
 }
 .task-open:focus-visible {
   outline-offset: -2px;
-}
-/* The session's dot and the title. */
-.task-head {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 .task-title {
   flex: 1;
@@ -1583,45 +1567,36 @@ button.danger:hover {
 .task-agent-state.presence-failed {
   color: var(--error);
 }
-/* A session's dot: pulsing while the agent works, filled while its terminal is open, a ring
-   once only the conversation is kept. */
+/* A session's small dot: blinking while the agent works, green while its terminal is open,
+   gray once only the conversation is kept. */
 .task-dot {
-  box-sizing: border-box;
   flex: none;
-  width: calc(8px * var(--ide-zoom));
-  height: calc(8px * var(--ide-zoom));
-  border: 1.5px solid var(--dot);
+  width: calc(6px * var(--ide-zoom));
+  height: calc(6px * var(--ide-zoom));
   border-radius: 50%;
-  background: var(--dot);
-  --dot: var(--success);
+  background: var(--success);
 }
 .task-dot.presence-working {
-  --dot: var(--accent);
-  animation: task-dot-working 1.6s ease-out infinite;
+  background: var(--accent);
+  animation: task-dot-working 0.9s ease-in-out infinite alternate;
 }
 .task-dot.presence-waiting {
-  --dot: var(--warning);
+  background: var(--warning);
 }
 .task-dot.presence-failed {
-  --dot: var(--error);
+  background: var(--error);
 }
 .task-dot.presence-idle {
-  --dot: var(--muted);
-  background: transparent;
+  background: var(--muted);
 }
 @keyframes task-dot-working {
-  from {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--dot) 60%, transparent);
-  }
-  70%,
   to {
-    box-shadow: 0 0 0 6px transparent;
+    opacity: 0.25;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .task-dot.presence-working {
     animation: none;
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--dot) 35%, transparent);
   }
 }
 /* The task's merge request as GitLab last said: open, merged or closed. */
@@ -2150,17 +2125,6 @@ p.task-start-hint {
   .task-row.selected .task-open {
     background: transparent;
   }
-  /* The handle sits in the card's corner and shows on hover, so the card reads as a card. */
-  .task-handle {
-    position: absolute;
-    top: 6px;
-    right: 4px;
-    opacity: 0;
-  }
-  .task-row:hover .task-handle,
-  .task-row:focus-within .task-handle {
-    opacity: 1;
-  }
   /* A card: the title, then its key, labels, agent state and, at the right, priority. */
   .task-open {
     height: auto;
@@ -2173,16 +2137,15 @@ p.task-start-hint {
   .task-open:hover {
     background: transparent;
   }
-  .task-head {
-    flex: none;
-    align-items: flex-start;
-  }
-  /* In the middle of the title's first line. */
-  .task-head .task-dot {
-    margin-top: calc((1.45em - 8px * var(--ide-zoom)) / 2);
+  /* In the card's corner. */
+  .task-dot {
+    position: absolute;
+    top: 9px;
+    right: 9px;
   }
   .task-title {
     display: -webkit-box;
+    flex: none;
     padding-right: 14px;
     line-height: 1.45;
     white-space: normal;

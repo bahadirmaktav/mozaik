@@ -15,12 +15,7 @@ import { matches } from "../../workspace/keybindings";
 import { useCommands } from "../../workspace/commands";
 import { Dialog } from "../../components/Dialog";
 import { Menu, type MenuItem } from "../../components/Menu";
-import {
-  ChevronIcon,
-  CloseIcon,
-  GripIcon,
-  RefreshIcon,
-} from "../../components/Icons";
+import { ChevronIcon, CloseIcon, RefreshIcon } from "../../components/Icons";
 import {
   priorities,
   priorityLabel,
@@ -506,6 +501,8 @@ function ListScreen({
     kind: AddKind;
   } | null>(null);
   const drag = useRef<Drag | null>(null);
+  /** The last press carried its card: the click that may follow it opens nothing. */
+  const carried = useRef(false);
   const [dragView, setDragView] = useState<{
     id: string;
     target: DropTarget | null;
@@ -567,10 +564,10 @@ function ListScreen({
     return { section: key, index: index < 0 ? rows.length : index };
   }
   function handleDown(event: PointerEvent<HTMLElement>, task: Task) {
+    carried.current = false;
     if (event.button !== 0) return;
-    event.preventDefault();
     drag.current?.stop();
-    const row = event.currentTarget.closest("li")!.getBoundingClientRect();
+    const row = event.currentTarget.getBoundingClientRect();
     const move = (e: globalThis.PointerEvent) => follow.current.move(e);
     const up = (e: globalThis.PointerEvent) => follow.current.up(e);
     const cancel = () => cancelDrag();
@@ -603,7 +600,7 @@ function ListScreen({
     if (!d || d.pointer !== event.pointerId) return;
     if (!d.started && Math.hypot(event.clientX - d.x, event.clientY - d.y) <= 4)
       return;
-    d.started = true;
+    d.started = carried.current = true;
     d.target = targetAt(event.clientX, event.clientY, d.id);
     setDragView({
       id: d.id,
@@ -694,10 +691,7 @@ function ListScreen({
     <>
       {/* On the board: the title, and under it the issue key, the labels, the agent's state
           and the priority. In the list all of it is one row. */}
-      <span className="task-head">
-        <AgentDot taskId={task.id} />
-        <span className="task-title">{task.title}</span>
-      </span>
+      <span className="task-title">{task.title}</span>
       <span className="task-card-foot">
         {/* Only JIRA tasks name their source: the issue key in its project's color. */}
         {task.jira && (
@@ -742,6 +736,7 @@ function ListScreen({
           />
         )}
       </span>
+      <AgentDot taskId={task.id} />
     </>
   );
   const quickAdd = (status: Status, kind: AddKind) => (
@@ -885,15 +880,8 @@ function ListScreen({
                             className={`task-row${
                               dragView?.id === task.id ? " dragged" : ""
                             }${openId === task.id ? " selected" : ""}`}
+                            onPointerDown={(e) => handleDown(e, task)}
                           >
-                            <span
-                              className="task-handle"
-                              aria-hidden="true"
-                              title="Drag to reorder or change status"
-                              onPointerDown={(e) => handleDown(e, task)}
-                            >
-                              <GripIcon />
-                            </span>
                             <button
                               className="task-open"
                               title={task.title}
@@ -903,7 +891,11 @@ function ListScreen({
                                 .join("")}`}
                               aria-describedby={agentDotId(task.id)}
                               aria-current={openId === task.id || undefined}
-                              onClick={() => open(task.id)}
+                              onClick={(e) => {
+                                // A key's click (detail 0) always opens it.
+                                if (e.detail === 0 || !carried.current)
+                                  open(task.id);
+                              }}
                               onKeyDown={(e) => rowKey(e, task)}
                             >
                               {card(task)}
@@ -937,9 +929,6 @@ function ListScreen({
             } as CSSProperties
           }
         >
-          <span className="task-handle">
-            <GripIcon />
-          </span>
           <span className="task-open">{card(dragged)}</span>
         </div>
       )}

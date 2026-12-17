@@ -452,8 +452,6 @@ test("dragging reorders within a status and changes status without changing the 
 }) => {
   await start(page, true);
   await expect(titles(page, "To Do")).toHaveText(["Alpha", "Beta", "Gamma"]);
-  const handle = (name: string) =>
-    page.locator(".task-row", { hasText: name }).locator(".task-handle");
   const row = (name: string) =>
     page.locator(".tasks-section .task-row", { hasText: name });
   /** Grabs a task, then moves to a place measured once its row left the list. */
@@ -462,7 +460,7 @@ test("dragging reorders within a status and changes status without changing the 
     target: () => Promise<{ x: number; y: number }>,
     release = true,
   ) {
-    const box = (await handle(name).boundingBox())!;
+    const box = (await row(name).boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width / 2 + 10, box.y + box.height / 2, {
@@ -509,6 +507,14 @@ test("dragging reorders within a status and changes status without changing the 
   await expect(page.locator(".task-ghost")).toHaveCount(0);
   await page.mouse.up();
   await drag("Alpha", async () => ({ x: 5, y: 5 }));
+  // Put back where it was, the release is no click: the details stay closed.
+  const home = (await row("Alpha").boundingBox())!;
+  await drag("Alpha", async () => ({
+    x: home.x + home.width / 2,
+    y: home.y + home.height / 2,
+  }));
+  await expect(row("Alpha")).toBeVisible();
+  await expect(page.locator(".task-detail")).toHaveCount(0);
   expect(await calls()).toBe(before);
   await expect(titles(page, "To Do")).toHaveText(["Gamma", "Alpha"]);
 
@@ -972,10 +978,8 @@ test("a task keeps its Start work choices and a move to In Progress starts the a
   await page.getByRole("button", { name: "Close task details" }).click();
   await expect(page.locator(".task-detail")).toHaveCount(0);
   // Dragged from To Do to In Progress, the card starts its agent with those choices.
-  const handle = page
-    .locator(".task-row", { hasText: "Alpha" })
-    .locator(".task-handle");
-  const box = (await handle.boundingBox())!;
+  const card = page.locator(".task-row", { hasText: "Alpha" });
+  const box = (await card.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2 + 10, box.y + box.height / 2, {
