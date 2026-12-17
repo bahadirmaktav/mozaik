@@ -46,6 +46,23 @@ pub struct Shell {
     env: Vec<(String, String)>,
 }
 
+impl Shell {
+    /// A program Rust chose, with its own arguments and variables.
+    pub fn program(path: &Path, name: &str, args: Vec<String>, env: Vec<(String, String)>) -> Self {
+        Self {
+            id: path.to_string_lossy().into_owned(),
+            name: name.into(),
+            args,
+            env,
+        }
+    }
+}
+
+/// Owns the task agents' terminals (`task_agent_terminals.rs`) in place of a window: they
+/// outlive every window's views, and whichever window shows one writes to it and resizes it.
+/// Window labels are never this.
+pub const AGENT_WINDOW: &str = "task-agents";
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -323,7 +340,7 @@ impl TerminalSessions {
     fn get(&self, window: &str, id: &str) -> Result<Arc<Session>, String> {
         lock(&self.sessions)
             .get(id)
-            .filter(|session| session.window == window)
+            .filter(|session| session.window == window || session.window == AGENT_WINDOW)
             .cloned()
             .ok_or_else(|| "Unknown terminal session".into())
     }

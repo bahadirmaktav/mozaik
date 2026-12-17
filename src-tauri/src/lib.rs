@@ -28,6 +28,7 @@ mod secrets;
 mod shortcuts;
 mod sonar;
 mod task_agent_processes;
+mod task_agent_terminals;
 pub mod task_agents;
 mod task_gitlab;
 mod task_jira;
@@ -201,6 +202,7 @@ pub fn run() {
             app.manage(tasks::storage(app.handle()).map_err(std::io::Error::other)?);
             app.manage(task_agents::storage(app.handle()).map_err(std::io::Error::other)?);
             app.manage(task_agent_processes::AgentProcesses::default());
+            app.manage(task_agent_terminals::AgentTerminals::default());
             app.manage(task_gitlab::storage(app.handle()).map_err(std::io::Error::other)?);
             app.manage(task_jira::storage(app.handle()).map_err(std::io::Error::other)?);
             app.manage(task_schedules::storage(app.handle()).map_err(std::io::Error::other)?);
@@ -309,6 +311,9 @@ pub fn run() {
             task_agent_processes::task_agents_stop_all,
             task_agent_processes::task_agent_follow_up,
             task_agent_processes::task_agent_stop,
+            task_agent_terminals::task_agent_attach,
+            task_agent_terminals::task_agent_open_terminal,
+            task_agent_terminals::task_agent_to_review,
             task_agent_processes::task_agent_complete,
             task_agent_processes::task_agent_retry_publish,
             task_agent_processes::task_agent_refresh_merge_request,

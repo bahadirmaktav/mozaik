@@ -5,7 +5,9 @@
 > to In Progress and In Review (never into or out of Done). The rules below on columns, JIRA and
 > moves are updated by it. Since [047](047-tasks-one-merge-request-and-finish.md) (2026-12-13) a
 > task keeps one merge request for good, Done is never held back by it, and the task branch is
-> pulled (`--ff-only`) before each instruction and on Done.
+> pulled (`--ff-only`) before each instruction and on Done. Since
+> [048](048-task-agents-in-a-terminal.md) (2026-12-17) the agent runs in a terminal in the
+> Session tab; the structured protocols below drive only the JIRA report and OpenCode's events.
 
 The user approved a plan (kept outside the repository) that turns Tasks into a board where a
 task can be handed to a coding agent and reviewed. It deliberately extends V0.4 (decision
@@ -103,18 +105,9 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   side effect: no Git, clone, worktree, branch, process or service call. Start moves no card
   (since 2026-11-30, [039](039-tasks-jira-board.md)): the user places it, and the agent state
   on the card says how the work goes.
-- The Session tab then holds the agent's work: its state and buttons, its latest output only
-  (the conversation is kept, but one output reads better than a growing log): the agent's last
-  message and, under it, the newest note after it (a commit, for example) or step line, one per action: Codex's commands, file changes, tool calls and
-  web searches when they finish, Claude's tool calls as it makes them; OpenCode shows text
-  only; the user's own instructions are not repeated), while it runs what it is doing now (a running command, for example), pending approvals answered in place, and a message field enabled
-  in Review. A successful turn leaves the task where it is, with **Review**; a message sent
-  there continues the same session. Every turn's end also ends the provider process, before
-  the commit, so no agent idles in Review (and none writes while Mozaik commits); the next
-  message, and a process that ended otherwise (a restart, an interruption), make Mozaik start it again on the saved conversation in the task's folder
-  (Codex `thread/resume`, Claude `--resume <id>`, OpenCode's saved session) with that
-  message; the conversation keeps its own model. There is no separate session view and no
-  Finish: Stop, or Done, ends a provider process that still runs. A stopped (Cancelled) or Interrupted session
+- The Session tab then holds the agent's work: its state and buttons and the agent's terminal
+  ([048](048-task-agents-in-a-terminal.md)). The agent's answer at each turn's end and Mozaik's
+  notes (a commit, for example) are kept with the session. A stopped (Cancelled) or Interrupted session
   shows **Continue**, which resumes the same conversation with an instruction to go on, as a
   message sent there does; a task in Done does not offer it. **Cancel** beside it (also on a
   Failed session) ends the session after a confirmation, as deleting the task does: its clean

@@ -116,9 +116,10 @@ These invariants must remain true:
   part of that extension), and Mozaik runs no SonarScanner: SonarQube issues are the server's,
   of the analysis CI made (`docs/decisions/028-sonarqube.md`). A PowerShell terminal may run the one prompt file the
   user chose in Workspace Settings, after their profile (`docs/decisions/020-powershell-prompt.md`);
-  Mozaik ships no prompt itself. A Tasks agent (`task_agent_processes.rs`, decision 036) runs
-  the user's `codex app-server`, `claude` stream-json or `opencode serve` (loopback, random
-  password) in the task's own worktree or cache clone, started by the user's Start work, at
+  Mozaik ships no prompt itself. A Tasks agent (`task_agent_terminals.rs`, decision 048) runs
+  the user's `claude`, `codex` or `opencode` in an application-owned terminal (OpenCode attached
+  to its own `opencode serve` on loopback with a random password; the JIRA report's turn runs
+  without a terminal, `task_agent_processes.rs`) in the task's own worktree or cache clone, started by the user's Start work, at
   once or at the time the user scheduled while Mozaik runs (`task_schedules.rs`, decision 041; whose
   form lists models through `codex app-server`'s `model/list` or `opencode models`, and a chosen
   repository's branches through `git for-each-ref` and its checked-out ones through
@@ -366,8 +367,9 @@ These invariants must remain true:
 - `src-tauri/src/tasks.rs`: versioned `tasks.json`, domain validation, load repair, locked
   read-modify-write with atomic save. `src-tauri/src/panels.rs`: the per-process owner of
   single-panel plugins (Tasks, Notes). `task_agents.rs`: per-task agent sessions and local
-  worktrees in app data; `task_agent_processes.rs`: the provider processes and their
-  protocols, publish and Done cleanup; `task_gitlab.rs` and `task_jira.rs`: the GitLab connection and
+  worktrees in app data; `task_agent_terminals.rs`: the agents' terminals, their
+  command lines and the conversation files that say when a turn ends; `task_agent_processes.rs`:
+  starts, a turn's end, OpenCode's server, the report turn, publish and Done cleanup; `task_gitlab.rs` and `task_jira.rs`: the GitLab connection and
   the JIRA search, add and refresh of the issues on the board. `task_schedules.rs`: the scheduled
   Start work requests (`task-schedules.json`) and the thread that starts them at their time.
 - `src-tauri/src/notes.rs`: the notes folder (`notesFolder` preference): scan, path

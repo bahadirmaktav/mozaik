@@ -26,6 +26,8 @@ export interface TerminalSession {
    * input.
    */
   output: boolean;
+  /** Runs in Rust already, for the application: this window only shows it. */
+  adopted?: boolean;
 }
 // What an output session received before its emulator existed, bounded.
 const OUTPUT_BUFFER = 1024 * 1024;
@@ -91,6 +93,26 @@ export function createSession(
   emit();
   return id;
 }
+/** Shows a terminal that runs in Rust already (a task agent's); closing it here only stops
+ * showing it. */
+export function adoptSession(id: string, shell: string) {
+  if (sessions.has(id)) return;
+  sessions.set(id, {
+    id,
+    status: "starting",
+    shell,
+    name: null,
+    error: null,
+    exitCode: null,
+    directory: null,
+    run: null,
+    request: null,
+    agent: null,
+    output: false,
+    adopted: true,
+  });
+  emit();
+}
 /** Writes into an output session (see `output`); kept until its view shows it. */
 export function writeOutput(id: string, text: string) {
   if (!sessions.get(id)?.output) return;
@@ -131,7 +153,8 @@ export function renameSession(id: string, name: string) {
 // Closing a tab ends its shell; the native close is idempotent.
 export function disposeSession(id: string) {
   if (!sessions.has(id)) return;
-  if (isTauri() && !sessions.get(id)?.output)
+  const { output, adopted } = sessions.get(id)!;
+  if (isTauri() && !output && !adopted)
     void native("close_terminal", { id }).catch(() => {});
   store.disposers.get(id)?.();
   store.outputs.delete(id);

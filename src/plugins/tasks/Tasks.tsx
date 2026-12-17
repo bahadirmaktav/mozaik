@@ -1,5 +1,7 @@
 import {
   Fragment,
+  lazy,
+  Suspense,
   useEffect,
   useId,
   useMemo,
@@ -67,6 +69,7 @@ import {
   useAgentSchedule,
   useAgentSession,
 } from "./agentSessions";
+import { showTerminal } from "./agentTerminals";
 import { browseFolder, pick, report } from "../contract/workspace";
 import { baseName, plainPath } from "../../lib/paths";
 import { windowBackend } from "../../services/windows";
@@ -1255,6 +1258,8 @@ function QuickAdd({
   );
 }
 
+const TerminalView = lazy(() => import("../../terminal-core/Terminal"));
+
 const DETAIL_WIDTH = "--task-detail-width";
 
 const detailTabs = [
@@ -1316,6 +1321,8 @@ function TaskDetail({
       }),
     [],
   );
+  /** The details over the whole board, for the agent's terminal. */
+  const [expanded, setExpanded] = useState(false);
   const [closing, setClosing] = useState(false);
   async function leave() {
     if (closing || !(await saveDrafts(task.id))) return;
@@ -1350,7 +1357,7 @@ function TaskDetail({
   return (
     <aside
       ref={panel}
-      className={`task-detail${closing ? " closing" : ""}${projectColor ? " in-project" : ""}`}
+      className={`task-detail${closing ? " closing" : ""}${expanded && tab === "session" ? " expanded" : ""}${projectColor ? " in-project" : ""}`}
       style={{
         ...(projectColor ? tint(projectColor) : undefined),
         ...(width ? { [DETAIL_WIDTH]: `${width}px` } : undefined),
@@ -1714,10 +1721,16 @@ function TaskDetail({
         hidden={tab !== "session"}
       >
         {agentSession ? (
-          <AgentWork session={agentSession} task={task} />
+          <AgentWork
+            session={agentSession}
+            task={task}
+            shown={tab === "session"}
+            expanded={expanded}
+            expand={setExpanded}
+          />
         ) : (
           <p className="muted">
-            The agent's session opens here once its work starts in the Agent
+            The agent's terminal opens here once its work starts in the Agent
             tab.
           </p>
         )}
@@ -1851,11 +1864,15 @@ function AgentActions({
   task,
   busy,
   act,
+  expanded,
+  expand,
 }: {
   session: AgentSessionData;
   task: Task;
   busy: boolean;
   act: (action: () => Promise<unknown>) => Promise<boolean>;
+  expanded: boolean;
+  expand: (expanded: boolean) => void;
 }) {
   const done = task.status === "done";
   const merged = mergedRequest(session);
@@ -1864,6 +1881,7 @@ function AgentActions({
     !merged &&
     (session.state === "cancelled" || session.state === "interrupted");
   const mr = mergeRequestOf(session);
+  const ended = done || session.state === "closed" || !!session.closing;
   const local =
     session.workspace.mode === "local" ? session.workspace.workspace : null;
   // Finish is the same as a move to Done: from In Review, whatever the merge request says.
@@ -1974,7 +1992,7 @@ function AgentActions({
         {resumable && (
           <button
             disabled={busy}
-            title="Start the agent again on the same conversation"
+            title="Tell the agent to go on with the task"
             onClick={() =>
               void act(() =>
                 taskAgentsBackend.followUp(session.taskId, continueInstruction),
@@ -1984,9 +2002,35 @@ function AgentActions({
             Continue
           </button>
         )}
+        {!ended && !session.terminal && (
+          <button
+            disabled={busy}
+            title="Open the agent on this conversation again"
+            onClick={() =>
+              void act(() => taskAgentsBackend.openTerminal(session.taskId))
+            }
+          >
+            Open Terminal
+          </button>
+        )}
+        {!ended &&
+          session.terminal &&
+          (activeStates.includes(session.state) ||
+            session.state === "cancelled") && (
+            <button
+              disabled={busy}
+              title="End the turn here: commit what is done and move the task to In Review"
+              onClick={() =>
+                void act(() => taskAgentsBackend.toReview(session.taskId))
+              }
+            >
+              To Review
+            </button>
+          )}
         {activeStates.includes(session.state) && (
           <button
             disabled={busy}
+            title="End the agent and its terminal; Escape in the terminal only stops its turn"
             onClick={() =>
               void act(() => taskAgentsBackend.stop(session.taskId))
             }
@@ -2009,26 +2053,49 @@ function AgentActions({
             Finish
           </button>
         )}
+        {session.terminal && (
+          <button
+            aria-pressed={expanded}
+            title="Show the terminal over the whole board"
+            onClick={() => expand(!expanded)}
+          >
+            {expanded ? "Restore" : "Expand"}
+          </button>
+        )}
       </span>
     </header>
   );
 }
 
-/** The task's agent in its details: its latest output (not the whole conversation), what it
- * waits for (an approval, answered here) and, in Review or once stopped, the next
- * instruction, which continues the same session. A merged merge request or Done ends that. */
+/** The task's agent in its details: its own interface in a terminal (decision 048), written
+ * to as in any terminal. While Mozaik runs the agent without one (the JIRA report), and once
+ * it is closed, the agent's last message shows instead. */
 function AgentWork({
   session,
   task,
+  shown,
+  expanded,
+  expand,
 }: {
   session: AgentSessionData;
   task: Task;
+  shown: boolean;
+  expanded: boolean;
+  expand: (expanded: boolean) => void;
 }) {
   const done = task.status === "done";
-  const merged = mergedRequest(session);
   const working = session.state === "running" || session.state === "starting";
-  const [text, setText] = useState("");
   const { busy, error, act } = useAgentAction();
+  const [terminal, setTerminal] = useState<string | null>(null);
+  useEffect(
+    () =>
+      setTerminal(
+        session.closing || session.state === "closed"
+          ? null
+          : showTerminal(session.taskId, session.terminal ?? null),
+      ),
+    [session.taskId, session.terminal, session.closing, session.state],
+  );
   // The merge request's state is read again as the details open (a merge on GitLab shows).
   useEffect(() => {
     if (
@@ -2047,23 +2114,29 @@ function AgentWork({
   const after = (agentAt < 0 ? newest : newest.slice(0, agentAt)).find(
     (message) => message.role === "step" || message.role === "system",
   );
-  const canSend =
-    !done &&
-    !merged &&
-    !session.closing &&
-    (session.state === "review" ||
-      session.state === "cancelled" ||
-      session.state === "interrupted");
-  async function send() {
-    if (!canSend || busy || !text.trim()) return;
-    if (await act(() => taskAgentsBackend.followUp(session.taskId, text)))
-      setText("");
-  }
   return (
     <section className="task-agent-work" aria-label="Agent work">
-      <AgentActions session={session} task={task} busy={busy} act={act} />
+      <AgentActions
+        session={session}
+        task={task}
+        busy={busy}
+        act={act}
+        expanded={expanded}
+        expand={expand}
+      />
+      {terminal && shown && (
+        <div
+          className="task-agent-terminal"
+          role="group"
+          aria-label="Agent terminal"
+        >
+          <Suspense fallback={null}>
+            <TerminalView key={terminal} instanceId={terminal} focused />
+          </Suspense>
+        </div>
+      )}
       <div className="task-agent-output" role="status" aria-live="polite">
-        {lastAgent && (
+        {!terminal && lastAgent && (
           <div className="task-agent-message role-agent">
             <Markdown
               source={lastAgent.text}
@@ -2073,7 +2146,7 @@ function AgentWork({
             />
           </div>
         )}
-        {working ? (
+        {working && !terminal ? (
           <p className="task-agent-message role-working">
             {session.activity
               ? `${session.activity}…`
@@ -2132,38 +2205,6 @@ function AgentWork({
           {error}
         </p>
       )}
-      <form
-        className="task-agent-composer"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void send();
-        }}
-      >
-        <div className="task-agent-input">
-          <textarea
-            aria-label="Message to the agent"
-            disabled={!canSend}
-            placeholder={
-              session.closing
-                ? "The agent writes the JIRA comment; the session closes after it"
-                : done || session.state === "closed"
-                  ? "The task is Done; this session is closed"
-                  : merged
-                    ? "The merge request was merged: Finish the task"
-                    : canSend
-                      ? "Reply to the agent or ask for another change"
-                      : activeStates.includes(session.state)
-                        ? "The agent is working; you can write when its turn ends"
-                        : "This session has ended"
-            }
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-          />
-        </div>
-        <button className="primary" disabled={!canSend || busy || !text.trim()}>
-          Send
-        </button>
-      </form>
     </section>
   );
 }

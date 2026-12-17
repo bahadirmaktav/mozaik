@@ -1533,9 +1533,21 @@ test("a started task shows its settings read only, its session, and resizes", as
     const { taskAgentsBackend, taskSchedulesBackend } = await import(loaded);
     // Sessions are read only in the app: enough of Tauri for that and its events.
     (window as any).isTauri = true;
+    (window as any).__invoked = [];
+    const callbacks: ((event: unknown) => void)[] = [];
     (window as any).__TAURI_INTERNALS__ = {
-      invoke: async () => 1,
-      transformCallback: () => 1,
+      // A terminal prints once a view attaches; what is typed is kept.
+      invoke: async (command: string, args: any) => {
+        (window as any).__invoked.push({ command, ...args, events: undefined });
+        if (command === "task_agent_attach")
+          callbacks[args.events.id]({
+            index: 0,
+            message: { kind: "data", data: "agent is ready" },
+          });
+        return 1;
+      },
+      transformCallback: (callback: (event: unknown) => void) =>
+        callbacks.push(callback) - 1,
     };
     taskSchedulesBackend.list = async () => [];
     taskAgentsBackend.sessions = async () => [
@@ -1555,6 +1567,7 @@ test("a started task shows its settings read only, its session, and resizes", as
         },
         messages: [],
         approvals: [],
+        terminal: "11111111-1111-4111-8111-111111111111",
         start: {
           model: "opus",
           effort: null,
@@ -1597,7 +1610,42 @@ test("a started task shows its settings read only, its session, and resizes", as
     setup.locator("input:enabled, select:enabled, textarea, button"),
   ).toHaveCount(0);
   await details.getByRole("tab", { name: "Session" }).click();
-  await expect(details.getByLabel("Message to the agent")).toBeEnabled();
+  // The agent's own terminal: it attaches, shows what was printed and takes keys.
+  const terminal = details.getByRole("group", { name: "Agent terminal" });
+  await expect(terminal.locator(".xterm-rows")).toContainText("agent is ready");
+  await page.keyboard.type("go on");
+  await page.keyboard.press("Escape");
+  const typed = () =>
+    page.evaluate(() =>
+      (window as any).__invoked
+        .filter((call: any) => call.command === "write_terminal")
+        .map((call: any) => call.data)
+        .join(""),
+    );
+  await expect.poll(typed).toBe("go on\x1b");
+  await expect(details).toBeVisible();
+  // Another tab and back shows the same terminal, not a new one.
+  await details.getByRole("tab", { name: "Agent" }).click();
+  await expect(terminal).toHaveCount(0);
+  await details.getByRole("tab", { name: "Session" }).click();
+  await expect(terminal.locator(".xterm-rows")).toContainText("agent is ready");
+  expect(
+    await page.evaluate(
+      () =>
+        (window as any).__invoked.filter(
+          (call: any) => call.command === "task_agent_attach",
+        ).length,
+    ),
+  ).toBe(1);
+  // Expanded, it lies over the whole board.
+  const board = (await page.locator(".tasks").boundingBox())!.width;
+  await details.getByRole("button", { name: "Expand" }).click();
+  await expect
+    .poll(async () => (await details.boundingBox())!.width)
+    .toBeGreaterThan(board - 4);
+  await page.screenshot({ path: "test-results/agent-terminal-expanded.png" });
+  await details.getByRole("button", { name: "Restore" }).click();
+  await page.screenshot({ path: "test-results/agent-terminal.png" });
 
   const handle = details.getByRole("separator", {
     name: "Resize task details",

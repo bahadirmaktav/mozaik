@@ -8,6 +8,7 @@ import {
   type AgentSession,
   type AgentState,
 } from "../../services/taskAgents";
+import { forgetTerminal } from "./agentTerminals";
 
 const labels: Record<AgentState, string> = {
   idle: "Idle",
@@ -56,6 +57,7 @@ export function initializeTaskAgentEvents() {
   loaded = refreshAgentSessions().catch(() => {});
   void listen<AgentSession>("task-agent-changed", ({ payload }) => {
     sessions.set(payload.taskId, payload);
+    if (payload.state === "closed") forgetTerminal(payload.taskId);
     emit();
     if (
       (payload.state === "needs_input" || payload.state === "needs_approval") &&
@@ -65,6 +67,7 @@ export function initializeTaskAgentEvents() {
   });
   // A deleted task's session is gone in every window.
   void listen<string>("task-agent-removed", ({ payload }) => {
+    forgetTerminal(payload);
     if (sessions.delete(payload)) emit();
   });
   // A schedule that started, failed, was set or cancelled in any window.

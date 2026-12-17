@@ -229,6 +229,15 @@ export async function start(id: string, shell: string | null = null) {
   const events = isTauri() ? new Channel<TerminalEvent>() : null;
   if (events) events.onmessage = (event) => receive(id, runtime, event);
   try {
+    if (getSession(id).adopted) {
+      const { cols, rows } = runtime.term;
+      await native("task_agent_attach", { id, cols, rows, events });
+      // Its exit may have arrived already.
+      if (getStatus(id) === "starting")
+        updateSession(id, { status: "running" });
+      void flush(id, runtime);
+      return;
+    }
     const started = await native<{
       shell: string;
       cwd: string;

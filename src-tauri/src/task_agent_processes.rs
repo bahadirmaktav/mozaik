@@ -1,8 +1,14 @@
-//! Structured coding-agent processes. Provider output is JSON protocol data, never terminal UI.
+//! The task agents' lifecycle: starts, instructions, a turn's end, Stop and Done. The agent
+//! itself runs in a terminal (`task_agent_terminals.rs`, decision 048); the structured
+//! protocols here serve OpenCode's events and the background turn that writes the JIRA report.
 use crate::background::NoWindow;
 use crate::{
     directory::blocking,
-    task_agents::{AgentState, MessageRole, Provider, Session, Sessions, StartChoices, Workspace},
+    task_agent_terminals::{self as terminals, AgentTerminals},
+    task_agents::{
+        AUTONOMY, AgentState, MessageRole, Provider, Session, Sessions, StartChoices,
+        TERMINAL_AUTONOMY, Workspace,
+    },
     task_gitlab::GitLab,
     tasks::Tasks,
 };
@@ -60,14 +66,14 @@ pub struct StartRemoteRequest {
 
 /// The model and effort level the user picked for a session; `None` keeps the provider's own.
 #[derive(Default, Debug, PartialEq, Eq)]
-struct AgentOptions {
-    model: Option<String>,
-    effort: Option<String>,
+pub(crate) struct AgentOptions {
+    pub(crate) model: Option<String>,
+    pub(crate) effort: Option<String>,
 }
 
 /// Checks the picked names before they reach a command line or a protocol request: a model is
 /// a provider's name such as `gpt-5.5`, `opus` or `anthropic/claude-sonnet`, an effort a word.
-fn agent_options(
+pub(crate) fn agent_options(
     provider: Provider,
     model: Option<String>,
     effort: Option<String>,
@@ -316,8 +322,9 @@ struct Running {
     errors: Arc<Mutex<String>>,
     child: Mutex<Child>,
     thread_id: String,
-    next_id: Mutex<u64>,
     opencode: Option<OpenCodeApi>,
+    /// It serves the agent's interface in a terminal.
+    shown: bool,
 }
 
 #[derive(Clone)]
@@ -370,26 +377,14 @@ fn start_provider(
                 provider_id,
             },
         ),
-        // OpenCode takes no instructions beside its configuration: the first message carries them.
-        Provider::Opencode => start_opencode(
-            directory,
-            &match resume {
-                Some(_) => prompt.to_owned(),
-                None => format!(
-                    "{AUTONOMY}
-
-{prompt}"
-                ),
+        Provider::Opencode => start_opencode(directory, Some(prompt), options, resume).map(
+            |(child, reader, api, provider_id)| Started::OpenCode {
+                child,
+                reader,
+                api,
+                provider_id,
             },
-            options,
-            resume,
-        )
-        .map(|(child, reader, api, provider_id)| Started::OpenCode {
-            child,
-            reader,
-            api,
-            provider_id,
-        }),
+        ),
     }
 }
 
@@ -420,8 +415,11 @@ pub struct AgentProcesses {
 }
 
 impl AgentProcesses {
-    pub fn has_active(&self) -> bool {
-        self.running.lock().is_ok_and(|items| !items.is_empty())
+    /// A background turn runs. OpenCode's servers count with their terminals instead.
+    pub fn reporting(&self) -> bool {
+        self.running
+            .lock()
+            .is_ok_and(|items| items.values().any(|running| !running.shown))
     }
     pub fn stop_all(&self) {
         if let Ok(mut items) = self.running.lock() {
@@ -472,29 +470,13 @@ fn response(reader: &mut BufReader<ChildStdout>, id: u64) -> Result<Value, Strin
     }
 }
 
-/// What every task agent is told: it works on its own in the background and never waits for
-/// the user, who reviews the result and corrects it with the next message. It writes the
-/// turn's commit message, which Mozaik commits with (`task_agents::commit_message`).
-const AUTONOMY: &str = "You run inside Mozaik's task board, in the background, without a \
-    terminal. Do not ask the user questions and do not wait for an answer or a confirmation: \
-    where something is unclear, make the most reasonable choice and continue. Finish the task \
-    in this turn, then list the assumptions you made, briefly, so the user can correct them \
-    when reviewing. Do not run git add, git commit, git push or change branches: when the turn \
-    ends, Mozaik commits your changes to the task branch with the message you write. End your \
-    final answer with that commit message in a fenced code block whose info string is \
-    `commit`. Write it in English, following Conventional Commits 1.0.0: a first line \
-    `<type>(<optional scope>): <summary>` with type feat, fix, docs, style, refactor, perf, \
-    test, build, ci, chore or revert, the summary in the imperative mood, lowercase, without \
-    a final period, the whole line at most 72 characters; then, if useful, a blank line and a \
-    short body saying what changed and why. Mozaik adds the issue key footer itself.";
-
 /// The answer a question gets when an agent asks one anyway: there is none.
 const NO_ANSWER: &str = "No answer: the user is not available. Make the most reasonable \
     choice, continue, and list it among your assumptions at the end.";
 
 /// A task's Codex works in its folder only: no computer use or browsers (it moved to driving
 /// the desktop when its commands failed). Each pair is one `-c` override.
-const CODEX_TASK_CONFIG: [&str; 8] = [
+pub(crate) const CODEX_TASK_CONFIG: [&str; 8] = [
     "-c",
     "features.computer_use=false",
     "-c",
@@ -554,7 +536,7 @@ fn shim_target(dir: &std::path::Path, shim: &str) -> Option<std::path::PathBuf> 
 /// (`%LOCALAPPDATA%\Microsoft\WindowsApps`): its restricted token cannot start them, so
 /// Codex, which prefers the Store's `pwsh` alias found there, failed every command with
 /// "CreateProcessAsUserW failed: 5". Without them it uses Windows PowerShell.
-fn sandbox_path() -> Option<std::ffi::OsString> {
+pub(crate) fn sandbox_path() -> Option<std::ffi::OsString> {
     if !cfg!(windows) {
         return None;
     }
@@ -724,7 +706,7 @@ fn start_claude(
 
 fn start_opencode(
     directory: &str,
-    prompt: &str,
+    prompt: Option<&str>,
     options: &AgentOptions,
     resume: Option<&str>,
 ) -> Result<
@@ -814,10 +796,12 @@ fn start_opencode(
         .map_err(|error| format!("OpenCode event stream could not be opened: {error}"))?
         .error_for_status()
         .map_err(|error| format!("OpenCode event stream was rejected: {error}"))?;
-    api.post(
-        &format!("/api/session/{session_id}/prompt"),
-        json!({"text":prompt}),
-    )?;
+    if let Some(prompt) = prompt {
+        api.post(
+            &format!("/api/session/{session_id}/prompt"),
+            json!({"text":prompt}),
+        )?;
+    }
     Ok((child, BufReader::new(events), api, session_id))
 }
 
@@ -838,7 +822,7 @@ fn create_opencode_session(api: &OpenCodeApi, directory: &str) -> Result<String,
         .ok_or_else(|| "OpenCode did not return a session ID".into())
 }
 
-fn update(
+pub(crate) fn update(
     app: &tauri::AppHandle,
     task_id: &str,
     change: impl FnOnce(&mut Session) -> Result<(), String>,
@@ -850,7 +834,7 @@ fn update(
         before = Some(session.state);
         change(session)
     })?;
-    let view = session.into_view();
+    let view = terminals::view(app, session);
     if changed {
         let _ = app.emit("task-agent-changed", &view);
         if before != Some(view.state) {
@@ -1001,11 +985,14 @@ fn error_tail(child: &mut Child) -> Arc<Mutex<String>> {
     tail
 }
 
-/// The turn ended: its provider process ends too, before the commit, so nothing idles while
-/// the task waits in Review and nothing writes while Mozaik commits. The next message starts
-/// the provider again on the saved conversation (`resume_session`).
-fn complete_turn(app: &tauri::AppHandle, task_id: &str, ok: bool, summary: String) {
-    let _ = end_process(app, task_id);
+/// The turn ended: what it changed is committed (and published) and the task waits in Review.
+/// An agent in a terminal stays there for the user's next words; a background one ends first.
+pub(crate) fn complete_turn(app: &tauri::AppHandle, task_id: &str, ok: bool, summary: String) {
+    if app.state::<AgentTerminals>().live(task_id) {
+        terminals::turn_ended(app, task_id);
+    } else {
+        let _ = end_process(app, task_id);
+    }
     if app
         .state::<Sessions>()
         .load(task_id)
@@ -1614,6 +1601,10 @@ fn read_opencode(
                 match kind {
                     Some("session.text.delta") => {
                         if let Some(delta) = event_value(&value, "delta").and_then(Value::as_str) {
+                            // A prompt typed in the terminal starts a turn of its own.
+                            if answer.is_empty() {
+                                terminals::turn_started(&app, &task_id);
+                            }
                             answer.push_str(delta);
                         }
                     }
@@ -1642,6 +1633,12 @@ fn read_opencode(
                             });
                         }
                         complete_turn(&app, &task_id, true, result);
+                    }
+                    Some("session.execution.interrupted")
+                        if app.state::<AgentTerminals>().live(&task_id) =>
+                    {
+                        answer.clear();
+                        terminals::turn_interrupted(&app, &task_id);
                     }
                     Some("session.execution.failed" | "session.execution.interrupted") => {
                         complete_turn(&app, &task_id, false, std::mem::take(&mut answer));
@@ -1682,7 +1679,7 @@ pub async fn task_agent_start_local(
             effort: request.effort.clone(),
             extra_prompt: request.extra_prompt.take(),
         };
-        let options = agent_options(
+        agent_options(
             request.provider,
             request.model.take(),
             request.effort.take(),
@@ -1694,87 +1691,15 @@ pub async fn task_agent_start_local(
             &request.branch,
             request.existing_branch,
         )?;
-        let started = match start_provider(
+        let session = Session::new(
+            request.task_id,
             request.provider,
-            &workspace.worktree,
-            request.prompt.trim(),
-            &options,
-            None,
-        ) {
-            Ok(value) => value,
-            Err(error) => {
-                let _ = app.state::<Sessions>().cleanup_local_workspace(&workspace);
-                return Err(error);
-            }
-        };
-        let thread = match &started {
-            Started::Lines { provider_id, .. } | Started::OpenCode { provider_id, .. } => {
-                provider_id.clone()
-            }
-        };
-        let mut session = Session::new(
-            request.task_id.clone(),
-            request.provider,
-            Workspace::Local(workspace),
+            Workspace::Local(workspace.clone()),
             request.prompt,
         );
-        session.provider_session_id = Some(thread.clone());
-        session.start = Some(choices);
-        session.transition(AgentState::Running)?;
-        let session = app.state::<Sessions>().create(session)?.into_view();
-        move_card(&app, &request.task_id, session.state);
-        let (running, lines, opencode_reader) = match started {
-            Started::Lines {
-                mut child,
-                stdin,
-                reader,
-                provider_id,
-            } => (
-                Arc::new(Running {
-                    provider: request.provider,
-                    stdin: Some(Mutex::new(stdin)),
-                    errors: error_tail(&mut child),
-                    child: Mutex::new(child),
-                    thread_id: provider_id,
-                    next_id: Mutex::new(4),
-                    opencode: None,
-                }),
-                Some(reader),
-                None,
-            ),
-            Started::OpenCode {
-                mut child,
-                reader,
-                api,
-                provider_id,
-            } => (
-                Arc::new(Running {
-                    provider: request.provider,
-                    stdin: None,
-                    errors: error_tail(&mut child),
-                    child: Mutex::new(child),
-                    thread_id: provider_id,
-                    next_id: Mutex::new(4),
-                    opencode: Some(api),
-                }),
-                None,
-                Some(reader),
-            ),
-        };
-        app.state::<AgentProcesses>()
-            .running
-            .lock()
-            .map_err(|_| "Agent processes are unavailable")?
-            .insert(request.task_id.clone(), running.clone());
-        let _ = app.emit("task-agent-changed", &session);
-        match request.provider {
-            Provider::Codex => read_codex(app, request.task_id, running, lines.unwrap()),
-            Provider::Claude => read_claude(app, request.task_id, running, lines.unwrap()),
-            Provider::Opencode => {
-                read_opencode(app, request.task_id, running, opencode_reader.unwrap())
-            }
-        }
-        Ok(session)
+        begin(&app, session, choices).inspect_err(|_| {
+            let _ = app.state::<Sessions>().cleanup_local_workspace(&workspace);
+        })
     })
     .await
 }
@@ -1801,7 +1726,7 @@ pub async fn task_agent_start_remote(
         effort: request.effort.clone(),
         extra_prompt: request.extra_prompt.take(),
     };
-    let options = agent_options(
+    agent_options(
         request.provider,
         request.model.take(),
         request.effort.take(),
@@ -1815,100 +1740,56 @@ pub async fn task_agent_start_remote(
             &request.source_branch,
         )
         .await?;
-    // The provider's handshake blocks until it answers: off the async runtime's threads.
-    let (provider, folder, prompt) = (
-        request.provider,
-        workspace.cache_path.clone(),
-        request.prompt.trim().to_owned(),
-    );
-    let started = match tauri::async_runtime::spawn_blocking(move || {
-        start_provider(provider, &folder, &prompt, &options, None)
-    })
-    .await
-    .map_err(|error| error.to_string())
-    .and_then(|started| started)
-    {
-        Ok(value) => value,
-        Err(error) => {
-            app.state::<GitLab>().discard_clone(&request.task_id);
-            return Err(error);
-        }
-    };
-    let provider_id = match &started {
-        Started::Lines { provider_id, .. } | Started::OpenCode { provider_id, .. } => {
-            provider_id.clone()
-        }
-    };
-    let mut session = Session::new(
-        request.task_id.clone(),
+    let task_id = request.task_id.clone();
+    let session = Session::new(
+        request.task_id,
         request.provider,
         Workspace::Remote(workspace),
         request.prompt,
     );
-    session.provider_session_id = Some(provider_id.clone());
-    session.start = Some(choices);
-    session.transition(AgentState::Running)?;
-    let session = app.state::<Sessions>().create(session)?.into_view();
-    move_card(&app, &request.task_id, session.state);
-    let (running, lines, opencode_reader) = match started {
-        Started::Lines {
-            mut child,
-            stdin,
-            reader,
-            provider_id,
-        } => (
-            Arc::new(Running {
-                provider: request.provider,
-                stdin: Some(Mutex::new(stdin)),
-                errors: error_tail(&mut child),
-                child: Mutex::new(child),
-                thread_id: provider_id,
-                next_id: Mutex::new(4),
-                opencode: None,
-            }),
-            Some(reader),
-            None,
-        ),
-        Started::OpenCode {
-            mut child,
-            reader,
-            api,
-            provider_id,
-        } => (
-            Arc::new(Running {
-                provider: request.provider,
-                stdin: None,
-                errors: error_tail(&mut child),
-                child: Mutex::new(child),
-                thread_id: provider_id,
-                next_id: Mutex::new(4),
-                opencode: Some(api),
-            }),
-            None,
-            Some(reader),
-        ),
+    // Starting a provider can wait for its server: off the async runtime's threads.
+    let started = {
+        let app = app.clone();
+        blocking(move || begin(&app, session, choices)).await
     };
-    app.state::<AgentProcesses>()
-        .running
-        .lock()
-        .map_err(|_| "Agent processes are unavailable")?
-        .insert(request.task_id.clone(), running.clone());
-    let _ = app.emit("task-agent-changed", &session);
-    match request.provider {
-        Provider::Codex => read_codex(app, request.task_id, running, lines.unwrap()),
-        Provider::Claude => read_claude(app, request.task_id, running, lines.unwrap()),
-        Provider::Opencode => {
-            read_opencode(app, request.task_id, running, opencode_reader.unwrap())
-        }
+    started.inspect_err(|_| app.state::<GitLab>().discard_clone(&task_id))
+}
+
+/// Saves the new session and opens its agent's terminal with the task's prompt. When that
+/// fails the session goes again (the caller removes its folder).
+fn begin(
+    app: &tauri::AppHandle,
+    mut session: Session,
+    choices: StartChoices,
+) -> Result<Session, String> {
+    let task_id = session.task_id.clone();
+    session.start = Some(choices);
+    if session.provider == Provider::Claude {
+        session.provider_session_id = Some(uuid::Uuid::new_v4().to_string());
     }
-    Ok(session)
+    session.transition(AgentState::Running)?;
+    let session = app.state::<Sessions>().create(session)?;
+    if let Err(error) = terminals::open(app, &session, None) {
+        let _ = app.state::<Sessions>().remove(&task_id);
+        let _ = app.emit("task-agent-removed", &task_id);
+        return Err(error);
+    }
+    move_card(app, &task_id, AgentState::Running);
+    app.state::<Sessions>()
+        .load(&task_id)?
+        .map(|session| terminals::view(app, session))
+        .ok_or_else(|| "That task has no agent session".into())
 }
 
 /// Whether closing this window would end running agents: only the last window's close does.
 /// Rust counts the windows, so the renderer needs no window-listing permission.
 #[tauri::command]
-pub fn task_agents_active(window: tauri::Window, processes: State<'_, AgentProcesses>) -> bool {
-    processes.has_active() && window.app_handle().webview_windows().len() <= 1
+pub fn task_agents_active(
+    window: tauri::Window,
+    processes: State<'_, AgentProcesses>,
+    open: State<'_, AgentTerminals>,
+) -> bool {
+    (open.any_busy() || processes.reporting()) && window.app_handle().webview_windows().len() <= 1
 }
 
 #[tauri::command]
@@ -1940,7 +1821,8 @@ pub fn task_agent_open_merge_request(
 
 /// The last window's close asked the user first (App's close handler): Stop Agents and Exit.
 #[tauri::command]
-pub fn task_agents_stop_all(processes: State<'_, AgentProcesses>) {
+pub fn task_agents_stop_all(app: tauri::AppHandle, processes: State<'_, AgentProcesses>) {
+    terminals::close_all(&app);
     processes.stop_all();
 }
 
@@ -1956,9 +1838,9 @@ pub async fn task_agent_follow_up(
         .map_err(|error| error.to_string())?
 }
 
-/// The next instruction in the same session: sent to the running provider, or, when its
-/// process has ended (a restart, an interruption), to the provider started again on the
-/// saved conversation in the task's folder. A stopped (cancelled) session continues the same way.
+/// The next instruction in the same session (Continue, or a program's): pasted into the
+/// agent's terminal, or, when that is closed, given to one opened again on the saved
+/// conversation. A stopped (cancelled) session continues the same way.
 fn follow_up(app: &tauri::AppHandle, task_id: &str, text: &str) -> Result<Session, String> {
     let text = text.trim();
     if text.is_empty() {
@@ -2004,13 +1886,6 @@ fn follow_up(app: &tauri::AppHandle, task_id: &str, text: &str) -> Result<Sessio
     if matches!(&current.workspace, Workspace::Remote(workspace) if workspace.merged()) {
         return Err("The merge request was merged; finish the task instead".into());
     }
-    // An interrupted or stopped session's process ended: it is started again, never written to.
-    if matches!(
-        current.state,
-        AgentState::Interrupted | AgentState::Cancelled
-    ) {
-        end_process(app, task_id)?;
-    }
     // Work pushed from elsewhere comes first, and the agent is told about it.
     let sent = match pull_task_branch(&current.workspace)? {
         Some((source, pulled)) => {
@@ -2031,51 +1906,123 @@ fn follow_up(app: &tauri::AppHandle, task_id: &str, text: &str) -> Result<Sessio
     };
     let shown = text;
     let text = sent.as_str();
-    let running = app
-        .state::<AgentProcesses>()
-        .running
-        .lock()
-        .map_err(|_| "Agent processes are unavailable")?
-        .get(task_id)
-        .cloned();
-    let Some(running) = running else {
-        return resume_session(app, &current, text, shown);
-    };
-    match running.provider {
-        Provider::Codex => {
-            let mut id = running
-                .next_id
-                .lock()
-                .map_err(|_| "The agent request counter is unavailable")?;
-            let request_id = *id;
-            *id += 1;
-            send(
-                stdio(&running)?,
-                &json!({"jsonrpc":"2.0","id":request_id,"method":"turn/start","params":{
-                    "threadId":running.thread_id,"input":[{"type":"text","text":text}]
-                }}),
-            )?;
-        }
-        Provider::Claude => send(stdio(&running)?, &claude_message(text))?,
-        Provider::Opencode => running
-            .opencode
-            .as_ref()
-            .ok_or("The OpenCode API is unavailable")?
-            .post(
-                &format!("/api/session/{}/prompt", running.thread_id),
-                json!({"text":text}),
-            )?,
+    if app.state::<AgentTerminals>().live(task_id) {
+        terminals::instruct(app, task_id, text)?;
+        terminals::turn_started(app, task_id);
+    } else {
+        terminals::open(app, &current, Some(text))?;
     }
     update(app, task_id, |session| {
-        session.add_message(MessageRole::User, shown.into())?;
-        session.transition(AgentState::Running)
+        session.add_message(MessageRole::User, shown.into())
     })
 }
 
-/// Starts the session's provider again on its saved conversation with the next instruction.
+/// A provider's server for its interface in a terminal.
+pub(crate) struct Served {
+    pub(crate) url: String,
+    pub(crate) password: String,
+    pub(crate) conversation: String,
+}
+
+/// Starts OpenCode's server on the session's conversation (or a new one) and follows its
+/// events. OpenCode takes no instructions beside its configuration: a new conversation's
+/// first message carries them.
+pub(crate) fn serve_opencode(
+    app: &tauri::AppHandle,
+    session: &Session,
+    options: &AgentOptions,
+    prompt: Option<&str>,
+) -> Result<Served, String> {
+    let saved = session.provider_session_id.as_deref();
+    let prompt = prompt.map(|prompt| match saved {
+        Some(_) => prompt.to_owned(),
+        None => format!("{TERMINAL_AUTONOMY}\n\n{prompt}"),
+    });
+    let (child, reader, api, conversation) = start_opencode(
+        session.workspace.folder(),
+        prompt.as_deref(),
+        options,
+        saved,
+    )?;
+    let served = Served {
+        url: api.base.clone(),
+        password: api.password.clone(),
+        conversation: conversation.clone(),
+    };
+    let follow = track(
+        app,
+        &session.task_id,
+        Provider::Opencode,
+        Started::OpenCode {
+            child,
+            reader,
+            api,
+            provider_id: conversation.clone(),
+        },
+        true,
+    )?;
+    update(app, &session.task_id, |session| {
+        session.provider_session_id = Some(conversation);
+        Ok(())
+    })?;
+    follow();
+    Ok(served)
+}
+
+/// Lists a started provider's process; the returned step follows its output.
+fn track(
+    app: &tauri::AppHandle,
+    task_id: &str,
+    provider: Provider,
+    started: Started,
+    shown: bool,
+) -> Result<Box<dyn FnOnce() + Send>, String> {
+    let list = |mut child: Child, stdin, thread_id, opencode| -> Result<Arc<Running>, String> {
+        let running = Arc::new(Running {
+            provider,
+            stdin,
+            errors: error_tail(&mut child),
+            child: Mutex::new(child),
+            thread_id,
+            opencode,
+            shown,
+        });
+        app.state::<AgentProcesses>()
+            .running
+            .lock()
+            .map_err(|_| "Agent processes are unavailable")?
+            .insert(task_id.to_owned(), running.clone());
+        Ok(running)
+    };
+    let (app, task_id) = (app.clone(), task_id.to_owned());
+    Ok(match started {
+        Started::Lines {
+            child,
+            stdin,
+            reader,
+            provider_id,
+        } => {
+            let running = list(child, Some(Mutex::new(stdin)), provider_id, None)?;
+            Box::new(move || match provider {
+                Provider::Claude => read_claude(app, task_id, running, reader),
+                _ => read_codex(app, task_id, running, reader),
+            })
+        }
+        Started::OpenCode {
+            child,
+            reader,
+            api,
+            provider_id,
+        } => {
+            let running = list(child, None, provider_id, Some(api))?;
+            Box::new(move || read_opencode(app, task_id, running, reader))
+        }
+    })
+}
+
+/// One turn in the background on the session's saved conversation: the report Done asks for.
 /// The model and effort are the conversation's own (Codex keeps them with the thread).
-/// `shown` is what the session keeps as the user's message (the instruction without what
-/// Mozaik added to it).
+/// `shown` is what the session keeps as the user's message.
 fn resume_session(
     app: &tauri::AppHandle,
     current: &Session,
@@ -2086,79 +2033,24 @@ fn resume_session(
         .provider_session_id
         .as_deref()
         .ok_or("This session has no conversation to continue")?;
-    let folder = match &current.workspace {
-        Workspace::Local(workspace) => workspace.worktree.clone(),
-        Workspace::Remote(workspace) => workspace.cache_path.clone(),
-    };
     let provider = current.provider;
     let started = start_provider(
         provider,
-        &folder,
+        current.workspace.folder(),
         text,
         &AgentOptions::default(),
         Some(conversation),
     )?;
-    let (running, lines, events) = match started {
-        Started::Lines {
-            mut child,
-            stdin,
-            reader,
-            provider_id,
-        } => (
-            Arc::new(Running {
-                provider,
-                stdin: Some(Mutex::new(stdin)),
-                errors: error_tail(&mut child),
-                child: Mutex::new(child),
-                thread_id: provider_id,
-                next_id: Mutex::new(4),
-                opencode: None,
-            }),
-            Some(reader),
-            None,
-        ),
-        Started::OpenCode {
-            mut child,
-            reader,
-            api,
-            provider_id,
-        } => (
-            Arc::new(Running {
-                provider,
-                stdin: None,
-                errors: error_tail(&mut child),
-                child: Mutex::new(child),
-                thread_id: provider_id,
-                next_id: Mutex::new(4),
-                opencode: Some(api),
-            }),
-            None,
-            Some(reader),
-        ),
-    };
-    app.state::<AgentProcesses>()
-        .running
-        .lock()
-        .map_err(|_| "Agent processes are unavailable")?
-        .insert(current.task_id.clone(), running.clone());
-    // Running before the reader starts, so a quick turn's end finds the session running.
+    let follow = track(app, &current.task_id, provider, started, false)?;
+    // Running before the output is read, so a quick turn's end finds the session running.
     let session = update(app, &current.task_id, |session| {
         session.add_message(MessageRole::User, shown.into())?;
         session.transition(AgentState::Running)
     })?;
-    let task_id = current.task_id.clone();
-    match (provider, lines, events) {
-        (Provider::Codex, Some(lines), _) => read_codex(app.clone(), task_id, running, lines),
-        (Provider::Claude, Some(lines), _) => read_claude(app.clone(), task_id, running, lines),
-        (Provider::Opencode, _, Some(events)) => {
-            read_opencode(app.clone(), task_id, running, events)
-        }
-        _ => return Err("The agent started without its output".into()),
-    }
+    follow();
     Ok(session)
 }
 
-/// Ends a task's provider process, if one is listed.
 /// A deleted task takes its agent work with it: the process ends, its folder (worktree or
 /// clone) is removed and then its session. A folder with uncommitted or unpushed work is
 /// kept, with its session, and the task is not deleted.
@@ -2215,7 +2107,9 @@ pub fn discard_orphans(app: &tauri::AppHandle) {
     }
 }
 
-fn end_process(app: &tauri::AppHandle, task_id: &str) -> Result<(), String> {
+/// Ends the task's agent: its terminal and its provider process, whichever are there.
+pub(crate) fn end_process(app: &tauri::AppHandle, task_id: &str) -> Result<(), String> {
+    terminals::close(app, task_id);
     let running = app
         .state::<AgentProcesses>()
         .running
@@ -2238,20 +2132,7 @@ pub async fn task_agent_stop(app: tauri::AppHandle, task_id: String) -> Result<S
 }
 
 fn stop(app: &tauri::AppHandle, task_id: &str) -> Result<Session, String> {
-    let running = app
-        .state::<AgentProcesses>()
-        .running
-        .lock()
-        .map_err(|_| "Agent processes are unavailable")?
-        .remove(task_id);
-    if let Some(running) = running {
-        let mut child = running
-            .child
-            .lock()
-            .map_err(|_| "The agent process is unavailable")?;
-        child.kill().map_err(|error| error.to_string())?;
-        let _ = child.wait();
-    }
+    end_process(app, task_id)?;
     // Stopping the report Done asked for closes the session without it.
     if app
         .state::<Sessions>()

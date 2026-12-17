@@ -123,6 +123,16 @@ pub enum Workspace {
     Remote(RemoteWorkspace),
 }
 
+impl Workspace {
+    /// The folder the agent works in.
+    pub fn folder(&self) -> &str {
+        match self {
+            Workspace::Local(workspace) => &workspace.worktree,
+            Workspace::Remote(workspace) => &workspace.cache_path,
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum MessageRole {
@@ -164,7 +174,7 @@ pub struct Approval {
     pub provider_method: Option<String>,
 }
 
-/// The choices Start work made, kept for the details; Rust has no other use for them.
+/// The choices Start work made, for the details and the agent's terminal.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct StartChoices {
@@ -199,6 +209,9 @@ pub struct Session {
     /// `None` in sessions started before the choices were kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<StartChoices>,
+    /// The agent's open terminal, only in the view a window gets.
+    #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -231,6 +244,7 @@ impl Session {
             cleanup_required: false,
             closing: false,
             start: None,
+            terminal: None,
             created_at: now.clone(),
             updated_at: now,
         }
@@ -465,6 +479,11 @@ impl Sessions {
     /// The folder holding the local tasks' worktrees.
     pub fn worktrees(&self) -> PathBuf {
         self.directory.join("worktrees")
+    }
+
+    /// The folder for prompts too long for a command line.
+    pub fn prompts(&self) -> PathBuf {
+        self.directory.join("prompts")
     }
 
     fn load_unlocked(&self, task_id: &str) -> Result<Option<Session>, String> {
@@ -1031,11 +1050,12 @@ pub fn storage(app: &tauri::AppHandle) -> Result<Sessions, String> {
 
 #[tauri::command]
 pub async fn task_agent_session(
-    sessions: tauri::State<'_, Sessions>,
+    app: tauri::AppHandle,
     task_id: String,
 ) -> Result<Option<Session>, String> {
-    let sessions = sessions.inner();
-    Ok(sessions.load(&task_id)?.map(Session::into_view))
+    use tauri::Manager;
+    let session = app.state::<Sessions>().load(&task_id)?;
+    Ok(session.map(|session| crate::task_agent_terminals::view(&app, session)))
 }
 
 /// Every window asks again when it gains focus: the files are read off the main thread.
@@ -1047,11 +1067,40 @@ pub async fn task_agent_sessions(app: tauri::AppHandle) -> Result<Vec<Session>, 
             .state::<Sessions>()
             .list()?
             .into_iter()
-            .map(Session::into_view)
+            .map(|session| crate::task_agent_terminals::view(&app, session))
             .collect())
     })
     .await
 }
+
+/// What both instructions below share: the agent decides itself, and it writes the turn's
+/// commit message, which Mozaik commits with (`commit_message`).
+macro_rules! work_rules {
+    () => {
+        "where something is unclear, make the most reasonable choice and continue. Finish the \
+         task in this turn, then list the assumptions you made, briefly, so the user can \
+         correct them when reviewing. Do not run git add, git commit, git push or change branches: when the turn \
+         ends, Mozaik commits your changes to the task branch with the message you write. End your \
+         final answer with that commit message in a fenced code block whose info string is \
+         `commit`. Write it in English, following Conventional Commits 1.0.0: a first line \
+         `<type>(<optional scope>): <summary>` with type feat, fix, docs, style, refactor, perf, \
+         test, build, ci, chore or revert, the summary in the imperative mood, lowercase, without \
+         a final period, the whole line at most 72 characters; then, if useful, a blank line and a \
+         short body saying what changed and why. Mozaik adds the issue key footer itself."
+    };
+}
+/// For the background turn that writes the JIRA report.
+pub const AUTONOMY: &str = concat!(
+    "You run inside Mozaik's task board, in the background, without a terminal. Do not ask the \
+     user questions and do not wait for an answer or a confirmation: ",
+    work_rules!()
+);
+/// For the agent in its terminal: the user may watch and write, but is often not there.
+pub const TERMINAL_AUTONOMY: &str = concat!(
+    "You run in a terminal inside Mozaik's task board. The user may be watching and can write to \
+     you at any time, but is often away: do not stop to ask questions or wait for a confirmation; ",
+    work_rules!()
+);
 
 /// The commit message the agent ends its answer with: a fenced block tagged `commit`
 /// (`AUTONOMY` asks for it). The last one counts.

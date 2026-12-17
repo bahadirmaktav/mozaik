@@ -2625,6 +2625,18 @@ Merged into `main` for v0.20.0.
 - **Tested**: Playwright `tasks.spec.ts` (browser, faked backend) and vitest. Not run in the
   native app: a real agent start and its saved choices, and resizing in WebView2.
 
+## Task agents in a terminal (2026-12-17)
+
+- **Implemented** ([048](decisions/048-task-agents-in-a-terminal.md)): Start work runs the agent's
+  own interface in an application-owned terminal shown in the Session tab; its turns move the
+  card.
+- **Tested**: Rust unit tests of the command lines, the conversation files' lines and the paste;
+  Playwright with a faked backend (attach, keys, tab switches, Expand). The options were
+  accepted by the installed CLIs' argument parsers (`--help`), and the kinds of lines were taken
+  from existing Claude and Codex conversation files, except Codex's `turn_aborted`.
+- **Not run**: any real agent in this terminal. No Claude, Codex or OpenCode turn was started, so
+  starting, following turns, resuming and OpenCode's attach are unverified.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

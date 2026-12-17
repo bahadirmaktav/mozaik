@@ -773,12 +773,14 @@ Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent s
 2. Start work → Cancel at each step: no worktree, clone, branch, process or request appears.
 3. Local: with uncommitted changes in the chosen clone, start a Codex, a Claude and an OpenCode
    task in parallel. Each runs in its own `task-agents/worktrees/<id>`; the main checkout,
-   its branch and its changes are unchanged. Ordinary edits and commands run without asking (auto modes); approve and deny a request when one comes, ask the agent to ask you something first: it decides itself, lists the assumption and the task
-   reaches Review (the Codex instruction was checked against codex-cli 0.172.0 directly, not
-   yet inside Mozaik),
-   watch the last message, the newest step and the current activity while the
-   agent runs, Stop it and Continue (the same conversation goes on), send a message from the details after Review (no `codex`, `claude` or `opencode` process of the task runs while it waits in Review; the message starts one on the same conversation) (and once more after restarting Mozaik: the
-   same conversation continues). In Review, Open in IDE opens the project folder (merge the task
+   its branch and its changes are unchanged. Ordinary edits and commands run without asking (auto modes); each shows in its Session tab's terminal
+   ([048](decisions/048-task-agents-in-a-terminal.md)). For each agent: the prompt arrives
+   whole (also one over 16,000 characters), the folder trust question shows Needs Input, the turn's end
+   commits and moves the card to In Review, a message typed there moves it back to In Progress,
+   Escape gives Cancelled, To Review ends it, Stop and Open Terminal return to the same
+   conversation, also after restarting Mozaik. The terminal goes on while the panel or its window is
+   closed, and resizing the details resizes it.
+   In Review, Open in IDE opens the project folder (merge the task
    branch there) and Open Worktree the worktree, each in a new IDE window. Each turn with changes
    adds one commit to the task branch (visible with `git log <branch>` in the main checkout), a
    turn without changes none; a failing commit hook keeps the changes and says so. Without Git

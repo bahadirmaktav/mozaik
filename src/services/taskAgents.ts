@@ -84,6 +84,8 @@ export interface AgentSession {
     effort: string | null;
     extraPrompt: string | null;
   };
+  /** The agent's open terminal (decision 048). */
+  terminal?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -159,6 +161,12 @@ export const taskAgentsBackend = {
   stopAll: () => native<void>("task_agents_stop_all"),
   followUp: (taskId: string, text: string) =>
     native<AgentSession>("task_agent_follow_up", { taskId, text }),
+  /** Opens the agent's interface again on the session's conversation. */
+  openTerminal: (taskId: string) =>
+    native<void>("task_agent_open_terminal", { taskId }),
+  /** Ends the turn by hand: commits what is done and moves the task to In Review. */
+  toReview: (taskId: string) =>
+    native<void>("task_agent_to_review", { taskId }),
   stop: (taskId: string) => native<AgentSession>("task_agent_stop", { taskId }),
   /** Finish (or a move to Done): never held back by the merge request's state. */
   complete: (taskId: string) =>
