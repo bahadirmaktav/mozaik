@@ -30,7 +30,7 @@ import {
   updateDocument,
 } from "../../documents/documents";
 import { ideBackend } from "../../services/ide";
-import { documentFor, host, message } from "./editors";
+import { documentFor, host, message, navigate, recordPlace } from "./editors";
 import { DiffOverview } from "./diffOverview";
 import { DiffSides } from "./diffSides";
 import { lineDiff } from "./lineDiff";
@@ -100,7 +100,7 @@ function difference(old: string, next: string) {
   return { from, to, insert: next.slice(from, end) };
 }
 
-export default function Diff({ instanceId }: ViewProps) {
+export default function Diff({ instanceId, focused }: ViewProps) {
   useSyncExternalStore(subscribe, version);
   const source = diffSource(instanceId);
   const path = source?.path ?? "";
@@ -121,6 +121,16 @@ export default function Diff({ instanceId }: ViewProps) {
       collapseUnchanged: changesOnly ? COLLAPSE : undefined,
     });
   }, [changesOnly]);
+  // A comparison is a place of Back and Forward too.
+  useEffect(() => {
+    if (focused && path)
+      recordPlace({
+        path,
+        line: 0,
+        character: 0,
+        diff: { staged, commit: commit ?? undefined },
+      });
+  }, [focused, path, staged, commit]);
   useEffect(() => {
     if (!path) return;
     let merge: MergeView | null = null,
@@ -303,7 +313,16 @@ export default function Diff({ instanceId }: ViewProps) {
     };
   }, [path, staged, commit, round]);
   return (
-    <div className="diff diff-compare">
+    <div
+      className="diff diff-compare"
+      onKeyDownCapture={(event) => {
+        const back = matches(event.nativeEvent, "code.back");
+        if (!back && !matches(event.nativeEvent, "code.forward")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        void navigate(back ? "back" : "forward");
+      }}
+    >
       <div className="code-bar">
         <span className="code-path">{path ? displayPath(path) : ""}</span>
         <span className="code-status">

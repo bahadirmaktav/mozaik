@@ -3,14 +3,14 @@ import { Text } from "@codemirror/state";
 import {
   applyEdits,
   decorations,
+  dropPlace,
   emptyTrail,
   ignoredBy,
   fileEdits,
-  goBack,
-  goForward,
   offsetAt,
   offsetIn,
   rank,
+  step,
   visit,
 } from "./model";
 import { rows, sortEntries } from "../../lib/tree";
@@ -119,19 +119,43 @@ describe("quick open", () => {
 });
 
 describe("location history", () => {
-  it("goes back and forward and a new jump clears forward", () => {
-    const a = { path: "/a", pos: 1 },
-      b = { path: "/b", pos: 2 },
-      c = { path: "/c", pos: 3 };
-    let trail = visit(emptyTrail(), a);
-    const back = goBack(trail, b)!;
-    expect(back.target).toEqual(a);
-    const forward = goForward(back.trail, a)!;
-    expect(forward.target).toEqual(b);
-    expect(goBack(forward.trail, b)!.target).toEqual(a);
-    trail = visit(back.trail, c);
-    expect(trail.forward).toEqual([]);
-    expect(goForward(trail, c)).toBeNull();
+  const at = (path: string, line: number) => ({ path, line, character: 0 });
+  const lines = (trail: ReturnType<typeof emptyTrail>) =>
+    trail.places.map((p) => `${p.path}:${p.line}`);
+  it("keeps a move of ten lines, another file and a jump as places, as VS Code does", () => {
+    let trail = visit(emptyTrail(), at("/a", 1));
+    // Near moves only update the present place; a far one is a place of its own.
+    trail = visit(trail, at("/a", 8));
+    trail = visit(trail, at("/a", 18));
+    expect(lines(trail)).toEqual(["/a:8", "/a:18"]);
+    // A jump counts from the next line on.
+    trail = visit(trail, at("/a", 20), true);
+    trail = visit(trail, at("/a", 20), true);
+    trail = visit(trail, at("/b", 20));
+    expect(lines(trail)).toEqual(["/a:8", "/a:18", "/a:20", "/b:20"]);
+    // A comparison of a file is not the file.
+    expect(
+      visit(trail, { ...at("/b", 20), diff: { staged: false } }).places,
+    ).toHaveLength(5);
+  });
+  it("goes back and forward; a new place drops the ones ahead", () => {
+    let trail = ["/a", "/b", "/c"].reduce(
+      (t, path) => visit(t, at(path, 0)),
+      emptyTrail(),
+    );
+    expect(step(trail, 1)).toBeNull();
+    trail = step(step(trail, -1)!, -1)!;
+    expect(trail.index).toBe(0);
+    expect(step(trail, -1)).toBeNull();
+    // A near move on the way keeps the places ahead.
+    trail = visit(trail, at("/a", 3));
+    expect(lines(trail)).toEqual(["/a:3", "/b:0", "/c:0"]);
+    // A place whose file is gone is left out and the next one is stepped to.
+    expect(step(dropPlace(step(trail, 1)!, 1), 1)).toEqual({
+      places: [at("/a", 3), at("/c", 0)],
+      index: 1,
+    });
+    expect(lines(visit(trail, at("/d", 0)))).toEqual(["/a:3", "/d:0"]);
   });
 });
 

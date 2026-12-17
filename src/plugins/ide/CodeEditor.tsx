@@ -56,6 +56,7 @@ import type { ViewProps } from "../contract";
 import { Menu, type MenuItem } from "../../components/Menu";
 import {
   canNavigate,
+  recordCursor,
   isEmptyArea,
   host,
   message,
@@ -459,8 +460,13 @@ function CodeEditorView({ instanceId, focused }: ViewProps) {
         editorStates.set(instanceId, view.state);
         if (transaction.docChanged)
           updateDocument(documentId, { text: view.state.doc.toString() });
-        if ((transaction.selection || transaction.docChanged) && view.hasFocus)
+        if (
+          (transaction.selection || transaction.docChanged) &&
+          view.hasFocus
+        ) {
           setCursor(documentId, view);
+          recordCursor(documentId, view);
+        }
       },
     });
     bindView(view, documentId);
@@ -621,7 +627,10 @@ function CodeEditorView({ instanceId, focused }: ViewProps) {
       if (viewRef.current)
         followView(viewRef.current, getDocument(documentId).path);
       setCurrent(documentId);
-      if (viewRef.current) setCursor(documentId, viewRef.current);
+      if (viewRef.current) {
+        setCursor(documentId, viewRef.current);
+        recordCursor(documentId, viewRef.current);
+      }
     }
   }, [focused, instanceId]);
 
@@ -903,7 +912,7 @@ function CodeEditorView({ instanceId, focused }: ViewProps) {
       nextPreviewMode(documentId);
       return;
     }
-    // Back and forward through the places the cursor jumped from, as in VS Code.
+    // Back and forward through the places the cursor was at, as in VS Code.
     const direction = matches(key, "code.back")
       ? "back"
       : matches(key, "code.forward")

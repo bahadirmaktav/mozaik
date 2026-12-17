@@ -3050,6 +3050,93 @@ test("a comparison's sides resize by their line and scroll sideways together fro
   expect(endB).toBeGreaterThan(endA);
   await page.waitForTimeout(100);
   expect(await scrollerB.evaluate((e) => e.scrollLeft)).toBe(endB);
+
+  // A sideways wheel or touchpad scroll over a side moves both in the same frame.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await barB.evaluate((e) => (e.scrollLeft = 0));
+  await expect.poll(() => scrollerA.evaluate((e) => e.scrollLeft)).toBe(0);
+  await expect.poll(() => scrollerB.evaluate((e) => e.scrollLeft)).toBe(0);
+  await page.evaluate(() => {
+    const side = (name: string) =>
+      document.querySelector(`.diff-compare .cm-merge-${name} .cm-scroller`)!;
+    const frames: number[][] = ((window as any).__frames = []);
+    const read = () => {
+      frames.push([side("a").scrollLeft, side("b").scrollLeft]);
+      if (frames.length < 60) requestAnimationFrame(read);
+    };
+    requestAnimationFrame(read);
+  });
+  const over = (await scrollerB.boundingBox())!;
+  await page.mouse.move(over.x + 60, over.y + 60);
+  for (const delta of [10, 14, 20, 120]) await page.mouse.wheel(delta, 0);
+  await expect.poll(() => scrollerB.evaluate((e) => e.scrollLeft)).toBe(164);
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__frames.length))
+    .toBe(60);
+  const frames: number[][] = await page.evaluate(
+    () => (window as any).__frames,
+  );
+  expect(frames.filter(([a, b]) => Math.abs(a - b) > 1)).toEqual([]);
+  // A mouse wheel's notch glides there instead of jumping.
+  expect(new Set(frames.map(([, b]) => Math.round(b))).size).toBeGreaterThan(5);
+  // Over the old side, stopped at its end, the new side still scrolls on.
+  const left = (await scrollerA.boundingBox())!;
+  await page.mouse.move(left.x + 60, left.y + 60);
+  await page.mouse.wheel(endB, 0);
+  await expect.poll(() => scrollerB.evaluate((e) => e.scrollLeft)).toBe(endB);
+  expect(await scrollerA.evaluate((e) => e.scrollLeft)).toBe(endA);
+});
+
+test("Alt+Left and Alt+Right go through the places the cursor was at, as in VS Code", async ({
+  page,
+}) => {
+  await start(page, { server: false });
+  await openProject(page);
+  await page.evaluate(() => {
+    const fake = (window as any).__ide;
+    const text =
+      Array.from({ length: 80 }, (_, i) => `int v${i + 1};`).join("\n") + "\n";
+    fake.head.set("/proj/src/main.cpp", text);
+    fake.disk.set("/proj/src/main.cpp", { text: text + "//\n", revision: "n" });
+  });
+  await page.getByRole("treeitem", { name: /^src/ }).click();
+  await page.getByRole("treeitem", { name: /main\.cpp/ }).dblclick();
+  const view = code(page, "main.cpp");
+  await expect(view).toBeVisible();
+  const at = (line: number) =>
+    expect(page.locator(".ide-status")).toContainText(`Ln ${line},`);
+  const down = async (lines: number) => {
+    for (let i = 0; i < lines; i++) await page.keyboard.press("ArrowDown");
+  };
+  await view.click();
+  await page.keyboard.press("Control+Home");
+  await at(1);
+  // No jump is needed: a move far enough is a place, a near one is not.
+  await page.keyboard.press("Control+End");
+  await at(82);
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  await at(80);
+  await page.keyboard.press("Alt+ArrowLeft");
+  await at(1);
+  await down(3);
+  await page.keyboard.press("Alt+ArrowRight");
+  await at(80);
+  await page.keyboard.press("Alt+ArrowLeft");
+  await at(4);
+  // A comparison is a place too.
+  await page.getByRole("tab", { name: "Source Control" }).click();
+  await page
+    .getByRole("list", { name: "Changes", exact: true })
+    .getByRole("button", { name: /^main\.cpp/ })
+    .click();
+  const diff = page.locator(".diff-compare");
+  await diff.locator(".cm-merge-b .cm-content").click();
+  await page.keyboard.press("Alt+ArrowLeft");
+  await expect(view).toBeFocused();
+  await at(4);
+  await page.keyboard.press("Alt+ArrowRight");
+  await expect(diff).toBeVisible();
 });
 
 test("the IDE keeps its code editor; Ctrl+Shift+C closes the whole IDE after asking", async ({

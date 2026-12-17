@@ -1,3 +1,4 @@
+import type { CommitSide } from "./diffs";
 import type { Text } from "@codemirror/state";
 import type { GitState } from "../../services/ide";
 import { parent, pathKey, within } from "../../lib/paths";
@@ -93,45 +94,56 @@ export function rank(query: string, files: string[], limit = 50) {
     .map((r) => r.file);
 }
 
-/** A visited code location: a file and an editor offset. */
+/** A visited place: a file and a position from 0, or a comparison of the file. */
 export interface Place {
   path: string;
-  pos: number;
+  line: number;
+  character: number;
+  /** The place is the file's comparison: with the index, or of a commit. */
+  diff?: { staged: boolean; commit?: CommitSide };
 }
+/** The visited places; `index` is where the user is now (-1 without any). */
 export interface Trail {
-  back: Place[];
-  forward: Place[];
+  places: Place[];
+  index: number;
 }
 const LIMIT = 50;
-export const emptyTrail = (): Trail => ({ back: [], forward: [] });
-const same = (a: Place | undefined, b: Place) =>
-  !!a && pathKey(a.path) === pathKey(b.path) && a.pos === b.pos;
-/** Records where a jump started; a new jump clears the forward list. */
-export function visit(trail: Trail, from: Place): Trail {
-  if (same(trail.back[trail.back.length - 1], from))
-    return { ...trail, forward: [] };
-  return { back: [...trail.back, from].slice(-LIMIT), forward: [] };
+/** As in VS Code, a move within this many lines is not a place of its own. */
+const NEAR = 10;
+export const emptyTrail = (): Trail => ({ places: [], index: -1 });
+const sameView = (a: Place, b: Place) =>
+  pathKey(a.path) === pathKey(b.path) &&
+  !a.diff === !b.diff &&
+  a.diff?.staged === b.diff?.staged &&
+  a.diff?.commit?.hash === b.diff?.commit?.hash;
+/**
+ * The trail with the user at `place`, by VS Code's rules: another file, or a line at least ten
+ * lines away, is a new place and drops the ones ahead; a nearer move only updates the present
+ * one, unless it `jumped` there (a definition, a search result) to another line.
+ */
+export function visit(trail: Trail, place: Place, jumped = false): Trail {
+  const { places, index } = trail;
+  const now = places[index];
+  const lines =
+    now && sameView(now, place) ? Math.abs(now.line - place.line) : NEAR;
+  if (lines === 0 || (lines < NEAR && !jumped))
+    return {
+      places: places.map((old, i) => (i === index ? place : old)),
+      index,
+    };
+  const next = [...places.slice(0, index + 1), place].slice(-LIMIT);
+  return { places: next, index: next.length - 1 };
 }
-export function goBack(trail: Trail, current: Place | null) {
-  const target = trail.back[trail.back.length - 1];
-  if (!target) return null;
-  return {
-    target,
-    trail: {
-      back: trail.back.slice(0, -1),
-      forward: current ? [current, ...trail.forward] : trail.forward,
-    },
-  };
+/** The trail one place back (-1) or forward (1), or null at its end. */
+export function step(trail: Trail, by: -1 | 1): Trail | null {
+  const index = trail.index + by;
+  return trail.places[index] ? { ...trail, index } : null;
 }
-export function goForward(trail: Trail, current: Place | null) {
-  const [target, ...forward] = trail.forward;
-  if (!target) return null;
+/** The trail without its present place, which can no longer be shown, after a step `by`. */
+export function dropPlace({ places, index }: Trail, by: -1 | 1): Trail {
   return {
-    target,
-    trail: {
-      back: current ? [...trail.back, current].slice(-LIMIT) : trail.back,
-      forward,
-    },
+    places: places.filter((_, i) => i !== index),
+    index: by < 0 ? index : index - 1,
   };
 }
 

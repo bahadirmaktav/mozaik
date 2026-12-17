@@ -9,10 +9,10 @@ import {
 } from "../../documents/documents";
 import { ideBackend } from "../../services/ide";
 import {
+  dropPlace,
   emptyTrail,
-  goBack,
-  goForward,
   offsetAt,
+  step,
   visit,
   type LspPosition,
   type Place,
@@ -291,11 +291,29 @@ export async function documentFor(path: string) {
   );
   return again?.id ?? createDocument({ ...file, saved: file.text });
 }
-function here(): Place | null {
-  const id = current();
-  const view = id && viewOf(id);
-  const path = id && getDocument(id).path;
-  return view && path ? { path, pos: view.state.selection.main.head } : null;
+/** Jumps under way: the places they pass through (a file opening at its old cursor) are not kept. */
+let jumps = 0;
+/** Keeps a place the user is at now for Back and Forward (`visit`). */
+export function recordPlace(place: Place, jumped = false) {
+  if (jumps) return;
+  const { index, places } = store.trail;
+  store.trail = visit(store.trail, place, jumped);
+  if (
+    store.trail.index !== index ||
+    store.trail.places.length !== places.length
+  )
+    emit();
+}
+/** Keeps the cursor's place in a code view; a document without a file has none. */
+export function recordCursor(id: string, view: EditorView, jumped = false) {
+  const path = hasDocument(id) && getDocument(id).path;
+  if (!path) return;
+  const { head } = view.state.selection.main;
+  const line = view.state.doc.lineAt(head);
+  recordPlace(
+    { path, line: line.number - 1, character: head - line.from },
+    jumped,
+  );
 }
 type Target = number | LspPosition | { line: number; column: number };
 async function jump(
@@ -334,7 +352,7 @@ async function jump(
   return view;
 }
 /**
- * Opens a file and records where the jump started for Back. Without a `target` the file shows
+ * Opens a file and keeps the place it shows for Back and Forward. Without a `target` the file shows
  * where it was left, as in VS Code. A location other than the file's start (a definition,
  * reference, result or symbol) is briefly highlighted unless `highlight` is false.
  */
@@ -349,8 +367,8 @@ export async function reveal(
     if ((imageType(path) || !textLike(path)) && host().showFile(path, options))
       return null;
   }
-  const from = here();
   let view: EditorView | null;
+  jumps++;
   try {
     view = await jump(path, target, {
       highlight: target !== undefined && target !== 0,
@@ -365,34 +383,44 @@ export async function reveal(
     )
       return null;
     throw error;
+  } finally {
+    jumps--;
   }
-  if (view && from) {
-    const to = view.state.selection.main.head;
-    if (pathKey(from.path) !== pathKey(path) || from.pos !== to) {
-      store.trail = visit(store.trail, from);
-      emit();
-    }
-  }
+  const id = current();
+  if (view && id) recordCursor(id, view, true);
   return view;
 }
+/** One place back or forward; a place whose file is gone is left out, as in VS Code. */
 export async function navigate(direction: "back" | "forward") {
-  const now = here();
-  const step =
-    direction === "back"
-      ? goBack(store.trail, now)
-      : goForward(store.trail, now);
-  if (!step) return;
-  store.trail = step.trail;
-  emit();
-  try {
-    await jump(step.target.path, step.target.pos, { center: "outside" });
-  } catch (e) {
-    host().report(e);
+  const by = direction === "back" ? -1 : 1;
+  for (let next = step(store.trail, by); next; next = step(store.trail, by)) {
+    store.trail = next;
+    emit();
+    const place = next.places[next.index];
+    if (place.diff) {
+      const { staged, commit } = place.diff;
+      if (commit) host().showCommitDiff(place.path, commit);
+      else host().showDiff(place.path, staged);
+      return;
+    }
+    jumps++;
+    try {
+      const { line, character } = place;
+      await jump(place.path, { line, character }, { center: "outside" });
+      return;
+    } catch {
+      // Another step may have been taken meanwhile: only this place goes.
+      if (store.trail !== next) return;
+      store.trail = dropPlace(next, by);
+      emit();
+    } finally {
+      jumps--;
+    }
   }
 }
 export const canNavigate = () => ({
-  back: store.trail.back.length > 0,
-  forward: store.trail.forward.length > 0,
+  back: !!step(store.trail, -1),
+  forward: !!step(store.trail, 1),
 });
 
 /** Changes when any problem changes, so a long list is worked out again only then. */
