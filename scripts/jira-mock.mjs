@@ -2,7 +2,7 @@
 // try adding JIRA issues without a JIRA server. Development only: it keeps its issues in
 // memory and listens on the loopback interface.
 //
-//   node scripts/jira-mock.mjs [--port 8089] [--issues 18] [--delay 0]
+//   node scripts/jira-mock.mjs [--port 8089] [--delay 0]
 //
 // Comments and worklogs a Done adds are printed here. In Mozaik (Settings → Tasks) connect JIRA with origin http://127.0.0.1:8089 and any token
 // (the token "bad" is refused with 401). Every issue is the user's; those not Done are open.
@@ -22,7 +22,6 @@ const option = (name, fallback) => {
     : fallback;
 };
 const PORT = option("port", 8089);
-const ISSUE_COUNT = option("issues", 18);
 const DELAY = option("delay", 0);
 const BOARD_ID = 1;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
@@ -57,42 +56,71 @@ const workflow = {
   10002: ["1", "3"],
 };
 
-const descriptions = [
-  "",
-  "h2. Context\nThe *parser* drops the last line when the file has no newline.\n\n* reproduce with {{empty.txt}}\n* check CRLF files too\n\n{code:rust}\nfn main() {}\n{code}",
-  "Plain text description.\nSecond line with a [link|https://example.com].",
-  "# first step\n# second step\n\n||Column||Value||\n|a|1|\n|b|2|",
-];
-const labelSets = [
-  [],
-  ["backend"],
-  ["frontend", "ui"],
-  ["bug"],
-  ["backend", "urgent"],
-  ["infra"],
-  ["docs"],
-  ["frontend", "accessibility"],
-  ["bug", "regression", "customer"],
-  ["performance"],
-  ["security", "backend"],
-  ["tech-debt"],
-];
-// The board's filter spans several projects, as a team board often does.
-const projects = ["MOZ", "WEB", "OPS"];
-const summaries = [
-  "Parser drops the last line of a file without a trailing newline",
-  "Add dark mode to the settings page",
-  "Login fails when the token has expired",
-  "Upgrade the CI runners to the new image",
-  "Document the release checklist",
-  "Search results flicker while typing",
-  "Rate limit the public API",
-  "Rename the legacy export module",
-  "Crash on startup when the config folder is read-only and the user has no home directory set",
-  "Keyboard focus is lost after closing a dialog",
-  "Speed up the board query",
-  "Rotate the deployment keys",
-];
+// The one issue the server starts with: about debug-playground's crasher, with a short
+// text and then a long Markdown description inside {noformat}.
+const description = `crasher hedefi argümansız çalıştırılınca SIGSEGV ile çöküyor. Ayrıntılar aşağıda.
+
+{noformat}
+# crasher: sumList listenin sonunda çöküyor
+
+## Özet
+
+\`debug-playground\` içindeki \`crasher\` hedefi varsayılan argümanla (\`null\`) çalıştırıldığında
+toplamı yazdırmadan **SIGSEGV** alıyor. Sorun \`src/crasher.cpp\` içindeki \`sumList\`
+fonksiyonunda.
+
+## Yeniden üretme
+
+1. \`gcc-debug\` preset'i ile configure edin.
+2. \`crasher\` hedefini build edin.
+3. Argüman vermeden çalıştırın.
+
+\`\`\`bash
+cmake --preset gcc-debug
+cmake --build build/gcc-debug --target crasher
+./build/gcc-debug/crasher
+\`\`\`
+
+## Beklenen ve gerçekleşen
+
+| Durum       | Çıktı                                  |
+| ----------- | -------------------------------------- |
+| Beklenen    | \`Crashing with: null\` ve ardından \`6\`  |
+| Gerçekleşen | \`Crashing with: null\` ve ardından çökme |
+
+## İnceleme
+
+\`\`\`cpp
+int sumList(const Node* node) {
+    int a;
+    int sum = 0;
+    while (true) {
+        sum += node->value; // node nullptr olunca çöküyor
+        node = node->next;
+    }
+    return sum;
+}
+\`\`\`
+
+- \`while (true)\` döngüsünün bir çıkış koşulu yok.
+- Son düğümde \`node->next\` değeri \`nullptr\` olduğu için bir sonraki adım geçersiz erişim.
+- \`int a;\` kullanılmıyor; derleyici uyarısı üretmeli.
+- Döngüden sonraki \`return sum;\` satırına hiç ulaşılmıyor.
+
+## Önerilen çözüm
+
+- [ ] Döngü koşulunu \`node != nullptr\` yapın.
+- [ ] Kullanılmayan \`a\` değişkenini silin.
+- [ ] Boş liste (\`sumList(nullptr)\`) için \`0\` döndüğünü doğrulayın.
+
+## Kabul kriterleri
+
+- \`crasher\` argümansız çalıştığında \`6\` yazdırıp \`0\` ile çıkıyor.
+- \`divide\`, \`abort\` ve \`throw\` senaryoları aynı kalıyor; bunlar bilerek çöküyor.
+- \`-Wall -Wextra\` ile \`sumList\` için uyarı çıkmıyor.
+
+> Not: Call Stack ve değişkenleri görmek için hedefi Run and Debug ile başlatın.
+{noformat}`;
 
 let counter = 0;
 const stamp = () => {
@@ -103,7 +131,7 @@ const stamp = () => {
 const issues = new Map();
 const projectNumbers = new Map();
 let nextNumber = 1;
-const addIssue = (summary, statusId, index = nextNumber, project = "MOZ") => {
+const addIssue = (summary, statusId, fields = {}, project = "MOZ") => {
   const number = (projectNumbers.get(project) ?? 0) + 1;
   projectNumbers.set(project, number);
   const key = `${project}-${number}`;
@@ -111,25 +139,22 @@ const addIssue = (summary, statusId, index = nextNumber, project = "MOZ") => {
     id: String(nextNumber++),
     key,
     summary,
-    description: descriptions[index % descriptions.length],
+    description: "",
     statusId,
-    priorityId: String((index % 5) + 1),
-    labels: [...labelSets[index % labelSets.length]],
+    priorityId: "3",
+    labels: [],
+    ...fields,
     updated: stamp(),
     comments: [],
     worklogs: [],
   });
   return key;
 };
-const order = ["1", "10000", "3", "10001", "10002"];
-for (let index = 0; index < ISSUE_COUNT; index++) {
-  addIssue(
-    summaries[index % summaries.length],
-    order[index % order.length],
-    index,
-    projects[index % projects.length],
-  );
-}
+addIssue("crasher: sumList listenin sonunda SIGSEGV veriyor", "1", {
+  description,
+  priorityId: "2",
+  labels: ["bug"],
+});
 
 let failing = false;
 
