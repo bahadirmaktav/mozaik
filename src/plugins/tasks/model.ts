@@ -122,9 +122,21 @@ export function taskPrompt(task: Task) {
   return described ? `${heading}\n\n${described}` : heading;
 }
 
-/** What Start work gives the agent: the user's prompt once they changed it, otherwise the
- * one made from the task. */
-export const agentPrompt = (task: Task) => task.agentPrompt ?? taskPrompt(task);
+/** What the user adds to the task for its agent (`agentPrompt`). Earlier versions kept the
+ * whole prompt there: the part made from the task is left out. */
+export function extraPrompt(task: Task) {
+  const stored = task.agentPrompt ?? "";
+  const made = taskPrompt(task);
+  return stored.startsWith(made)
+    ? stored.slice(made.length).replace(/^\s+/, "")
+    : stored;
+}
+
+/** What Start work gives the agent: the prompt made from the task, then the user's text. */
+export function agentPrompt(task: Task, extra = extraPrompt(task)) {
+  const made = taskPrompt(task);
+  return extra.trim() ? `${made}\n\n${extra.trim()}` : made;
+}
 
 /** ASCII text for a Git branch. Turkish's dotless i does not decompose with NFD, so map the
  * Turkish alphabet first and then strip the accents from the remaining Latin letters. */

@@ -1125,8 +1125,40 @@ button.danger:hover {
 }
 @container (min-width: 620px) {
   .task-detail {
-    width: clamp(380px, 45%, 640px);
+    width: clamp(
+      380px,
+      var(--task-detail-width, min(45%, 640px)),
+      calc(100% - 120px)
+    );
   }
+}
+/* The details' left edge, dragged to resize them; a narrow panel is all details. */
+.task-detail-resize {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 5px;
+  cursor: col-resize;
+  touch-action: none;
+}
+@container (min-width: 620px) {
+  .task-detail-resize {
+    display: block;
+  }
+}
+.task-detail-resize:hover,
+.task-detail-resize:active,
+.task-detail-resize:focus-visible {
+  background: var(--accent);
+  outline: none;
+}
+.task-agent-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 @keyframes task-detail-in {
   from {
@@ -1786,13 +1818,6 @@ button.danger:hover {
 /* The prompt, at the form's end, in the description's Edit/Preview box. */
 .task-start-form .task-description-box {
   min-height: 160px;
-}
-/* The prompt's name, with Reset at its right once the user changed it. */
-.task-start-prompt-name {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 22px;
 }
 /* The repository field opens the palette's pick list when pressed. */
 .task-path-picker {

@@ -2,7 +2,7 @@
 use crate::background::NoWindow;
 use crate::{
     directory::blocking,
-    task_agents::{AgentState, MessageRole, Provider, Session, Sessions, Workspace},
+    task_agents::{AgentState, MessageRole, Provider, Session, Sessions, StartChoices, Workspace},
     task_gitlab::GitLab,
     tasks::Tasks,
 };
@@ -31,6 +31,9 @@ pub struct StartLocalRequest {
     pub(crate) branch: String,
     pub(crate) existing_branch: bool,
     pub(crate) prompt: String,
+    /// What the user added to the prompt, kept with the session for its details.
+    #[serde(default)]
+    extra_prompt: Option<String>,
     #[serde(default)]
     model: Option<String>,
     #[serde(default)]
@@ -46,6 +49,9 @@ pub struct StartRemoteRequest {
     pub(crate) target_branch: String,
     pub(crate) source_branch: String,
     pub(crate) prompt: String,
+    /// What the user added to the prompt, kept with the session for its details.
+    #[serde(default)]
+    extra_prompt: Option<String>,
     #[serde(default)]
     model: Option<String>,
     #[serde(default)]
@@ -1671,6 +1677,11 @@ pub async fn task_agent_start_local(
         if !request.existing_branch {
             crate::preferences::check_task_branch(&app, request.branch.trim())?;
         }
+        let choices = StartChoices {
+            model: request.model.clone(),
+            effort: request.effort.clone(),
+            extra_prompt: request.extra_prompt.take(),
+        };
         let options = agent_options(
             request.provider,
             request.model.take(),
@@ -1708,6 +1719,7 @@ pub async fn task_agent_start_local(
             request.prompt,
         );
         session.provider_session_id = Some(thread.clone());
+        session.start = Some(choices);
         session.transition(AgentState::Running)?;
         let session = app.state::<Sessions>().create(session)?.into_view();
         move_card(&app, &request.task_id, session.state);
@@ -1784,6 +1796,11 @@ pub async fn task_agent_start_remote(
     if app.state::<Sessions>().load(&request.task_id)?.is_some() {
         return Err("That task already has an agent session".into());
     }
+    let choices = StartChoices {
+        model: request.model.clone(),
+        effort: request.effort.clone(),
+        extra_prompt: request.extra_prompt.take(),
+    };
     let options = agent_options(
         request.provider,
         request.model.take(),
@@ -1829,6 +1846,7 @@ pub async fn task_agent_start_remote(
         request.prompt,
     );
     session.provider_session_id = Some(provider_id.clone());
+    session.start = Some(choices);
     session.transition(AgentState::Running)?;
     let session = app.state::<Sessions>().create(session)?.into_view();
     move_card(&app, &request.task_id, session.state);

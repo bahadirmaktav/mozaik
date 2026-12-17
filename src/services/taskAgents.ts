@@ -78,6 +78,12 @@ export interface AgentSession {
   activity?: string | null;
   /** Done asked the agent for its JIRA report; the session closes when that turn ends. */
   closing?: boolean;
+  /** Start work's choices; missing in sessions started before they were kept. */
+  start?: {
+    model: string | null;
+    effort: string | null;
+    extraPrompt: string | null;
+  };
   createdAt: string;
   updatedAt: string;
 }
@@ -90,6 +96,7 @@ export interface StartLocalRequest {
   branch: string;
   existingBranch: boolean;
   prompt: string;
+  extraPrompt: string;
   model: string | null;
   effort: string | null;
 }
@@ -100,6 +107,7 @@ export interface StartRemoteRequest {
   targetBranch: string;
   sourceBranch: string;
   prompt: string;
+  extraPrompt: string;
   model: string | null;
   effort: string | null;
 }

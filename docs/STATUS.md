@@ -2113,9 +2113,9 @@ Merged into `main` for v0.20.0.
   searches the user's open assigned issues (`task_jira_search`) and adds the one picked
   (`task_jira_add`).
 - **JIRA tasks are read only:** their title, priority, labels and description are shown as text.
-- **The agent's prompt** is the last field of Start work (Markdown, Edit and Preview as the description), made from the task (a JIRA task's
-  key, summary and description) and editable; the user's text is saved with the task
-  (`agentPrompt`) and Reset makes it from the task again.
+- **The agent's prompt** is made from the task (a JIRA task's key, summary and description),
+  followed by **Additional prompt**, the last field of Start work (Markdown, Edit and Preview,
+  empty at first), saved with the task (`agentPrompt`).
 - **Refresh** (`task_jira_refresh`) re-reads only the issues on the board and marks missing ones.
 - **Removed:** moves, edits, Log work, time tracking and the board ID.
 - **Agent work moves the card:** a start or follow-up moves it to In Progress, the turn's end
@@ -2616,6 +2616,14 @@ Merged into `main` for v0.20.0.
     File Manager spec passed after the fix.
   - Not done: the installer was not built here. A real JIRA transition after a comment and
     the WebView2 layout of long blocks were not run ([VALIDATION](VALIDATION.md) item 67).
+
+## Tasks details: Agent, Session and width (2026-12-17)
+
+- **Implemented**: the details have Task, Agent and Session groups. Start work's prompt field
+  holds only the user's additional text. Once started, Agent shows the choices read only and
+  Session the agent's work. The details are resized at their left edge.
+- **Tested**: Playwright `tasks.spec.ts` (browser, faked backend) and vitest. Not run in the
+  native app: a real agent start and its saved choices, and resizing in WebView2.
 
 ## Platform checks still required
 

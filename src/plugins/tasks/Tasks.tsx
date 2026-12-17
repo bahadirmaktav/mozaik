@@ -43,6 +43,7 @@ import {
   isCollapsed,
   labelColor,
   agentPrompt,
+  extraPrompt,
   priorityLevel,
   projectColors,
   projectKey,
@@ -991,9 +992,9 @@ async function startKept(
   const picked = { model: kept.model ?? null, effort: kept.effort ?? null };
   try {
     if (draftOf(task.id, "agentPrompt")) await commit(task.id, "agentPrompt");
-    const prompt = agentPrompt(
-      doc.tasks.find((item) => item.id === task.id) ?? task,
-    );
+    const current = doc.tasks.find((item) => item.id === task.id) ?? task;
+    const extra = extraPrompt(current);
+    const prompt = agentPrompt(current, extra);
     const replaceSchedule = async () => {
       if (agentScheduleFor(task.id)) await taskSchedulesBackend.cancel(task.id);
     };
@@ -1014,6 +1015,7 @@ async function startKept(
         branch,
         existingBranch,
         prompt,
+        extraPrompt: extra,
         ...picked,
       });
     } else {
@@ -1029,6 +1031,7 @@ async function startKept(
         targetBranch: kept.targetBranch,
         sourceBranch: branch,
         prompt,
+        extraPrompt: extra,
         ...picked,
       });
     }
@@ -1252,6 +1255,8 @@ function QuickAdd({
   );
 }
 
+const DETAIL_WIDTH = "--task-detail-width";
+
 function TaskDetail({
   doc,
   task,
@@ -1272,9 +1277,23 @@ function TaskDetail({
   const [mode, setMode] = useState<"edit" | "preview">(
     task.descriptionMarkdown ? "preview" : "edit",
   );
+  // The width the user dragged the details to, for every card (CSS keeps it in bounds).
+  const panel = useRef<HTMLElement>(null);
+  const dragged = useRef(false);
+  const [width, setWidth] = useState(
+    () => Number(localStorage.getItem(DETAIL_WIDTH)) || null,
+  );
+  function keepWidth(next: number | null) {
+    if (next) localStorage.setItem(DETAIL_WIDTH, String(next));
+    else {
+      localStorage.removeItem(DETAIL_WIDTH);
+      panel.current!.style.removeProperty(DETAIL_WIDTH);
+    }
+    setWidth(next);
+  }
   const titleField = useRef<HTMLInputElement>(null);
   const statusField = useRef<HTMLSelectElement>(null);
-  // Task and Agent fold as Workspace Settings' sections do; both start open.
+  // Task, Agent and Session fold as Workspace Settings' sections do; all start open.
   const [closedGroups, setClosedGroups] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -1326,8 +1345,12 @@ function TaskDetail({
     : null;
   return (
     <aside
+      ref={panel}
       className={`task-detail${closing ? " closing" : ""}${projectColor ? " in-project" : ""}`}
-      style={projectColor ? tint(projectColor) : undefined}
+      style={{
+        ...(projectColor ? tint(projectColor) : undefined),
+        ...(width ? { [DETAIL_WIDTH]: `${width}px` } : undefined),
+      }}
       onAnimationEnd={(event) => {
         if (closing && event.target === event.currentTarget) back();
       }}
@@ -1345,6 +1368,46 @@ function TaskDetail({
         void leave();
       }}
     >
+      <div
+        className="task-detail-resize"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize task details"
+        title="Drag to resize; double-click for the default width"
+        tabIndex={0}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={(event) => {
+          // Set on the element alone: nothing renders again while dragging.
+          if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+          dragged.current = true;
+          panel.current!.style.setProperty(
+            DETAIL_WIDTH,
+            `${panel.current!.getBoundingClientRect().right - event.clientX}px`,
+          );
+        }}
+        onLostPointerCapture={() => {
+          // A click alone keeps the default width.
+          if (dragged.current) keepWidth(panel.current!.offsetWidth);
+          dragged.current = false;
+        }}
+        onDoubleClick={() => keepWidth(null)}
+        onKeyDown={(event) => {
+          const step =
+            event.key === "ArrowLeft"
+              ? 32
+              : event.key === "ArrowRight"
+                ? -32
+                : 0;
+          if (!step) return;
+          event.preventDefault();
+          event.stopPropagation();
+          keepWidth(panel.current!.offsetWidth + step);
+        }}
+      />
       <div className="tasks-toolbar">
         <span
           className={`task-detail-key${task.jira ? " jira" : ""}`}
@@ -1636,7 +1699,7 @@ function TaskDetail({
           {!closedGroups.has("agent") && (
             <>
               {agentSession ? (
-                <AgentWork session={agentSession} task={task} />
+                <AgentSetup session={agentSession} />
               ) : agentSchedule ? (
                 <ScheduledStart schedule={agentSchedule} />
               ) : (
@@ -1649,12 +1712,96 @@ function TaskDetail({
             </>
           )}
         </section>
+        {/* The agent's work, once it started. */}
+        {agentSession && (
+          <section
+            className="task-group"
+            aria-labelledby={`task-group-session-${task.id}`}
+          >
+            <h3 className="task-group-title">
+              <button
+                type="button"
+                id={`task-group-session-${task.id}`}
+                aria-expanded={!closedGroups.has("session")}
+                onClick={() => toggleGroup("session")}
+              >
+                <span aria-hidden>
+                  {closedGroups.has("session") ? "▸" : "▾"}
+                </span>{" "}
+                Session
+              </button>
+            </h3>
+            {!closedGroups.has("session") && (
+              <AgentWork session={agentSession} task={task} />
+            )}
+          </section>
+        )}
       </div>
     </aside>
   );
 }
 
 type AgentSessionData = import("../../services/taskAgents").AgentSession;
+
+const providerName: Record<AgentProvider, string> = {
+  codex: "Codex",
+  claude: "Claude",
+  opencode: "OpenCode",
+};
+
+/** What the agent was started with; read only once it started. */
+function AgentSetup({ session }: { session: AgentSessionData }) {
+  const { start } = session;
+  const place = session.workspace;
+  const picked = (value: string | null | undefined) =>
+    start ? value || "Default" : "Not recorded";
+  const rows: [string, string][] = [
+    [
+      "Workspace",
+      place.mode === "local" ? "Local Repository" : "Remote Repository",
+    ],
+    ["Agent", providerName[session.provider]],
+    ["Model", picked(start?.model)],
+    ["Effort", picked(start?.effort)],
+    ...(place.mode === "local"
+      ? ([
+          ["Repository", plainPath(place.workspace.repository)],
+          ["Base ref", place.workspace.baseRef],
+          ["Branch", place.workspace.branch],
+        ] as [string, string][])
+      : ([
+          ["GitLab", place.workspace.gitlabOrigin],
+          ["Project ID", String(place.workspace.projectId)],
+          ["Target branch", place.workspace.targetBranch],
+          ["Source branch", place.workspace.sourceBranch],
+        ] as [string, string][])),
+  ];
+  return (
+    <div className="task-agent-setup" role="region" aria-label="Agent settings">
+      <dl className="task-schedule">
+        {rows.map(([name, value]) => (
+          <Fragment key={name}>
+            <dt>{name}</dt>
+            <dd>{value}</dd>
+          </Fragment>
+        ))}
+      </dl>
+      {start?.extraPrompt?.trim() && (
+        <div className="task-start-field">
+          <span>Additional prompt</span>
+          <div className="task-description-box">
+            <Markdown
+              source={start.extraPrompt}
+              className="task-preview"
+              label="Additional prompt"
+              empty=""
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 const activeStates = ["starting", "running", "needs_input", "needs_approval"];
 
@@ -2249,16 +2396,15 @@ function StartWorkForm({
       (initial?.mode === "remote" && keptBranch) ||
       defaultBranch,
   );
-  /** The agent is given the prompt at the form's end: made from the task (its title and
-   * description; a JIRA task's key, summary and JIRA's description) until the user changes
-   * it, then the user's text, saved with the task. How it works (on its own, without asking)
-   * is Rust's instruction to every agent. */
+  /** The agent is given the task (its title and description; a JIRA task's key, summary and
+   * JIRA's description), then what the user writes at the form's end, saved with the task.
+   * How it works (on its own, without asking) is Rust's instruction to every agent. */
   const promptDraft = draftOf(task.id, "agentPrompt");
-  const prompt = promptDraft?.value ?? agentPrompt(task);
-  const promptChanged = !!promptDraft || task.agentPrompt !== undefined;
+  const extra = promptDraft?.value ?? extraPrompt(task);
+  const prompt = agentPrompt(task, extra);
   // As the description: shown as Markdown when there is text, Edit to change it.
   const [promptMode, setPromptMode] = useState<"edit" | "preview">(
-    prompt.trim() ? "preview" : "edit",
+    extra.trim() ? "preview" : "edit",
   );
   /** Empty: Start runs now; otherwise the local date and time it runs at (Schedule). */
   const [runAt, setRunAt] = useState(() =>
@@ -2467,6 +2613,7 @@ function StartWorkForm({
       branch: branch.trim(),
       existingBranch,
       prompt,
+      extraPrompt: extra,
       ...picked,
     };
     const remote: StartRemoteRequest = {
@@ -2476,6 +2623,7 @@ function StartWorkForm({
       targetBranch,
       sourceBranch,
       prompt,
+      extraPrompt: extra,
       ...picked,
     };
     // The next tasks with one of these labels start the same way (the branch named for them).
@@ -2812,22 +2960,7 @@ function StartWorkForm({
         </>
       )}
       <div className="task-start-field">
-        <span className="task-start-prompt-name">
-          <span>Prompt</span>
-          {promptChanged && (
-            <button
-              type="button"
-              className="task-start-prompt-reset"
-              title="Make the prompt from the task again"
-              onClick={() => {
-                discardDraft(task.id, "agentPrompt");
-                void tasks.update(task.id, { agentPrompt: null });
-              }}
-            >
-              Reset
-            </button>
-          )}
-        </span>
+        <span>Additional prompt</span>
         {/* Markdown, with Edit and Preview in its box as the description has. */}
         <div className="task-description-box">
           <div className="task-modes" role="group" aria-label="Prompt">
@@ -2850,8 +2983,9 @@ function StartWorkForm({
             <textarea
               className="task-markdown"
               aria-label="Prompt (Markdown)"
+              placeholder="Instructions for the agent, added after the task's description"
               spellCheck={false}
-              value={prompt}
+              value={extra}
               onChange={(event) =>
                 setDraft(task.id, "agentPrompt", event.target.value)
               }
@@ -2859,10 +2993,10 @@ function StartWorkForm({
             />
           ) : (
             <Markdown
-              source={prompt}
+              source={extra}
               className="task-preview"
               label="Prompt preview"
-              empty="No prompt"
+              empty="Nothing added"
             />
           )}
         </div>
@@ -2904,7 +3038,6 @@ function StartWorkForm({
             busy ||
             ruleRefuses ||
             !!branchConflict ||
-            !prompt.trim() ||
             (mode === "local"
               ? !repository ||
                 !branch.trim() ||

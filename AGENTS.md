@@ -195,7 +195,7 @@ These invariants must remain true:
   Start work choices kept for it. A new task is local or
   one of the user's assigned JIRA issues, picked by searching; a JIRA task's title,
   description, priority and labels are JIRA's and read only, Start work's prompt is made from
-  the task and the user may edit it, and its column is Mozaik's alone (`docs/decisions/040-tasks-one-board.md`).
+  the task and the user may only add to it, its choices are read only once started, and its column is Mozaik's alone (`docs/decisions/040-tasks-one-board.md`).
 - Excalidraw is the unmodified Excalidraw editor in a panel, pinned to an exact version. Its
   toolbar, canvas, menus and shortcuts stay as they are; only file actions that would write
   outside Mozaik's save path are replaced. Drawings are local `.excalidraw` files with one

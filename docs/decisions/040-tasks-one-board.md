@@ -36,16 +36,13 @@ JIRA's fields are only shown, and the agent's work moves the card.
     status as a badge.
   - JIRA's description is the task's description; the task's own `descriptionMarkdown` stays
     empty.
-- **The agent's prompt is the last field of Start work, under Agent** (the user asked on
-  2026-12-03, replacing a separate "agent brief" field in the task's details). It shows the
-  whole text the agent is given, so nothing is added out of sight. It is Markdown in the
-  description's box: shown as a preview, with Edit and Preview at its bottom right.
-  - Made from the task until the user edits it: `Task: KEY summary` and JIRA's description for
-    a JIRA task, `Task: title` and the description for a local one.
-  - Edited, it is the task's `agentPrompt`, saved 600 ms after typing pauses and on Start; a
-    refresh or a description change leaves it. **Reset** forgets it (`agentPrompt: null`) and
-    the made prompt shows again, with the task's current text.
-  - Start needs a prompt that is not empty. How the agent works (on its own, without asking)
+- **Additional prompt is the last field of Start work, under Agent** (changed 2026-12-17;
+  before, the field held the whole prompt and could replace the task's text). The agent gets the
+  prompt made from the task, then this text:
+  - It is the task's `agentPrompt`, saved 600 ms after typing pauses and on Start, and starts
+    empty. There is no Reset. A whole prompt saved by an earlier version loses its leading part
+    when that still equals the prompt made from the task; otherwise it shows as it is.
+  - How the agent works (on its own, without asking)
     stays Rust's instruction to every agent.
 - **Status is the board's.** Moving a JIRA card (drag, the details' Status, the agent) changes
   nothing in JIRA. Writing the column back to JIRA through a transition may become a setting

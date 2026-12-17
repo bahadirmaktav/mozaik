@@ -84,10 +84,15 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   only in Plan mode, and one that comes anyway gets "no answer, decide yourself" for each
   question (Claude's likewise, denied), noted in the conversation. A question written in a
   last message is answered the same way, with the next message.
-- The task's details have two groups, **Task** and **Agent**, titled and folding as Workspace Settings' sections. Without a
-  session it holds **Start work** (no dialog), which asks for the workspace
-  mode, provider, model and effort; the prompt is the task's title and description (`Task: <title>`, then the description), with no
-  separate field. Model and Effort sit beside Agent; Default keeps
+- The task's details have the groups **Task**, **Agent** and, once work started, **Session**,
+  titled and folding as Workspace Settings' sections. Without a session Agent holds **Start
+  work** (no dialog), which asks for the workspace mode, provider, model and effort. The agent
+  is given the task's title and description (`Task: <title>`, then the description), followed
+  by what the user wrote under **Additional prompt**, which starts empty. Once started, Agent
+  shows those choices read only (kept with the session; older sessions show "Not recorded")
+  and Session holds the agent's work. The details' left edge is dragged (or moved with the
+  arrow keys) to resize them; the width is kept in the WebView's local storage, and a double
+  click restores the default. Model and Effort sit beside Agent; Default keeps
   the provider's own choice. Codex's models and their effort levels come from its app-server's
   `model/list` (asked once per session when the form shows Codex; the server is then ended, a
   watchdog ends it after 20 s), Claude's are its aliases (`fable`, `opus`, `sonnet`, `haiku`)

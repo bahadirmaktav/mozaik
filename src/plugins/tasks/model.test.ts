@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Selection, Task, TasksDocument } from "../../services/tasks";
 import {
   agentPrompt,
+  extraPrompt,
   allLabels,
   anchors,
   branchSlug,
@@ -146,14 +147,19 @@ describe("JIRA tasks on the board", () => {
     expect(priorityLevel(" Lowest ")).toBe("lowest");
     expect(priorityLevel("Urgent")).toBe("medium");
   });
-  it("give the agent the issue and JIRA's description, or the user's prompt", () => {
+  it("give the agent the issue and JIRA's description, then the user's text", () => {
     const jira = issue("MOZ-1", 0);
     jira.title = "Fix it";
     expect(agentPrompt(jira)).toBe("Task: MOZ-1 Fix it");
     jira.jira!.descriptionMarkdown = " Steps ";
     expect(agentPrompt(jira)).toBe("Task: MOZ-1 Fix it\n\nSteps");
     jira.agentPrompt = "Only the backend";
-    expect(agentPrompt(jira)).toBe("Only the backend");
+    expect(agentPrompt(jira)).toBe(
+      "Task: MOZ-1 Fix it\n\nSteps\n\nOnly the backend",
+    );
+    // A whole prompt saved by an earlier version is not given twice.
+    jira.agentPrompt = "Task: MOZ-1 Fix it\n\nSteps\n\nAnd tests";
+    expect(extraPrompt(jira)).toBe("And tests");
     expect(taskPrompt(jira)).toBe("Task: MOZ-1 Fix it\n\nSteps");
     const local = { ...task("a", [], 0), descriptionMarkdown: "Why" };
     expect(agentPrompt(local)).toBe("Task: a\n\nWhy");

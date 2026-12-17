@@ -164,6 +164,15 @@ pub struct Approval {
     pub provider_method: Option<String>,
 }
 
+/// The choices Start work made, kept for the details; Rust has no other use for them.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct StartChoices {
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub extra_prompt: Option<String>,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Session {
@@ -187,6 +196,9 @@ pub struct Session {
     /// sends the report and closes the session.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub closing: bool,
+    /// `None` in sessions started before the choices were kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<StartChoices>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -218,6 +230,7 @@ impl Session {
             publish_error: None,
             cleanup_required: false,
             closing: false,
+            start: None,
             created_at: now.clone(),
             updated_at: now,
         }

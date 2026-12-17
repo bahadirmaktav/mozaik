@@ -1394,36 +1394,24 @@ test("a JIRA issue is added by searching the user's issues and is read only but 
   await expect(
     details.getByRole("textbox", { name: "Description (Markdown)" }),
   ).toHaveCount(0);
-  // The prompt Start work gives the agent is made from the issue until the user edits it;
-  // the edit is saved with the task and Reset makes it from the issue again.
-  // It shows as Markdown first, with Edit and Preview as the description has.
+  // Start work's prompt starts empty: what the user writes is added after the issue's text
+  // and saved with the task.
   const startForm = details.getByRole("region", { name: "Start work" });
-  const preview = startForm.getByLabel("Prompt preview");
-  await expect(preview.getByRole("heading", { name: "Why" })).toBeVisible();
-  await expect(preview).toContainText("Task: MOZ-7 Imported issue");
-  await startForm
-    .getByRole("group", { name: "Prompt" })
-    .getByRole("button", { name: "Edit" })
-    .click();
   const prompt = startForm.getByRole("textbox", { name: "Prompt (Markdown)" });
-  const made =
-    "Task: MOZ-7 Imported issue\n\n## Why\n\nBecause **JIRA** says so";
-  await expect(prompt).toHaveValue(made);
-  await prompt.fill("Only touch the backend");
+  await expect(prompt).toHaveValue("");
+  await prompt.fill("Only touch the **backend**");
   await expect
     .poll(async () =>
       (await fake(page)).tasks.find((t: any) => t.id === "Issue"),
     )
-    .toMatchObject({ agentPrompt: "Only touch the backend" });
-  await details.getByRole("button", { name: "Reset" }).click();
-  await expect(prompt).toHaveValue(made);
-  await expect
-    .poll(
-      async () =>
-        (await fake(page)).tasks.find((t: any) => t.id === "Issue").agentPrompt,
-    )
-    .toBeUndefined();
-  await expect(details.getByRole("button", { name: "Reset" })).toHaveCount(0);
+    .toMatchObject({ agentPrompt: "Only touch the **backend**" });
+  await startForm
+    .getByRole("group", { name: "Prompt" })
+    .getByRole("button", { name: "Preview" })
+    .click();
+  await expect(
+    startForm.getByLabel("Prompt preview").locator("strong"),
+  ).toHaveText("backend");
 
   // Moving a JIRA card is the board's alone: nothing is sent to JIRA.
   const sent = (await page.evaluate(() => (window as any).__tasks.jira)).length;
@@ -1511,4 +1499,105 @@ test("Settings keep the saved connections and reconnect with the kept token", as
   await expect(
     page.getByRole("button", { name: "Connect JIRA" }),
   ).toBeDisabled();
+});
+
+test("a started task shows its settings read only, its session, and resizes", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.goto("/");
+  await expect(page.locator(".titlebar")).toBeVisible();
+  await installFakeBackend(page, true);
+  await installIntegrationFakes(page);
+  await page.evaluate(async () => {
+    const path = "/src/services/taskAgents.ts";
+    const loaded =
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find((url) => new URL(url).pathname === path) ?? path;
+    const { taskAgentsBackend, taskSchedulesBackend } = await import(loaded);
+    // Sessions are read only in the app: enough of Tauri for that and its events.
+    (window as any).isTauri = true;
+    (window as any).__TAURI_INTERNALS__ = {
+      invoke: async () => 1,
+      transformCallback: () => 1,
+    };
+    taskSchedulesBackend.list = async () => [];
+    taskAgentsBackend.sessions = async () => [
+      {
+        taskId: "Alpha",
+        provider: "claude",
+        workMode: "local",
+        state: "review",
+        workspace: {
+          mode: "local",
+          workspace: {
+            repository: "/work/api",
+            worktree: "/data/alpha",
+            baseRef: "main",
+            branch: "mozaik/alpha",
+          },
+        },
+        messages: [],
+        approvals: [],
+        start: {
+          model: "opus",
+          effort: null,
+          extraPrompt: "Keep it **small**",
+        },
+      },
+    ];
+  });
+  // The events were set up as the page loaded, before the lines above: read the sessions.
+  await page.evaluate(async () => {
+    const path = "/src/plugins/tasks/agentSessions.ts";
+    const loaded =
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find((url) => new URL(url).pathname === path) ?? path;
+    await (await import(loaded)).refreshAgentSessions();
+  });
+  await openTasks(page);
+  const card = page
+    .locator(".task-row", { hasText: "Alpha" })
+    .getByRole("button")
+    .first();
+  await card.click();
+  const details = page.getByRole("complementary", { name: "Task details" });
+  for (const name of ["Task", "Agent", "Session"])
+    await expect(
+      details.getByRole("button", { name, exact: true }),
+    ).toBeVisible();
+  const setup = details.getByRole("region", { name: "Agent settings" });
+  await expect(setup).toContainText("opus");
+  await expect(setup).toContainText("mozaik/alpha");
+  await expect(
+    setup.getByLabel("Additional prompt").locator("strong"),
+  ).toHaveText("small");
+  await expect(setup.locator("input, select, textarea")).toHaveCount(0);
+  await expect(details.getByLabel("Message to the agent")).toBeEnabled();
+
+  const handle = details.getByRole("separator", {
+    name: "Resize task details",
+  });
+  const width = async () => (await details.boundingBox())!.width;
+  await expect
+    .poll(async () => (await details.boundingBox())!.x + (await width()))
+    .toBeLessThanOrEqual(1400);
+  const before = await width();
+  const grip = (await handle.boundingBox())!;
+  await page.mouse.move(grip.x + 2, grip.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(grip.x - 120, grip.y + 200);
+  await page.mouse.up();
+  await expect.poll(width).toBeGreaterThan(before + 100);
+  const wider = await width();
+  // The width stays for the next card opened.
+  await details.getByRole("button", { name: "Close task details" }).click();
+  await card.click();
+  await expect.poll(width).toBeCloseTo(wider, -1);
+  await handle.dblclick();
+  await expect.poll(width).toBeCloseTo(before, -1);
 });
