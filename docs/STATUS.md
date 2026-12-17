@@ -2668,3 +2668,13 @@ Merged into `main` for v0.20.0.
 - **Verified**: Rust tests (the release of a dirty and of a broken worktree with real Git), Clippy,
   unit tests, the production build and the Playwright suite with a fake backend.
 - **Not verified**: the native app with a real agent, and cancelling a GitLab clone.
+
+## Claude profiles, editor history and comparison scrolling (2026-12-17)
+
+- **Implemented** ([051](decisions/051-tasks-claude-profiles.md)): Start work picks a Claude
+  profile; Alt+Left/Right follow VS Code's rules; a comparison's sides scroll sideways in the same
+  frame. `scripts/jira-mock.mjs` starts without issues; `--sample` (the tasks sandbox) adds one.
+- **Verified**: the Rust task tests, Clippy, the history's unit tests and the related Playwright
+  scenarios with a fake backend.
+- **Not verified**: the native app, a real Claude started with a second profile, and a real
+  touchpad or mouse wheel in a comparison.

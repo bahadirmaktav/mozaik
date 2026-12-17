@@ -6,8 +6,9 @@
 use crate::{
     directory::blocking,
     task_agent_processes::{
-        AgentOptions, CODEX_TASK_CONFIG, agent_options, agent_program, complete_turn, end_process,
-        sandbox_path, serve_opencode, update,
+        AgentOptions, CLAUDE_CONFIG_DIR, CODEX_TASK_CONFIG, ClaudeHome, agent_options,
+        agent_program, claude_home, complete_turn, end_process, sandbox_path, serve_opencode,
+        update,
     },
     task_agents::{
         AgentState, COMMIT_REQUEST, MessageRole, Provider, Session, Sessions, TERMINAL_AUTONOMY,
@@ -262,7 +263,7 @@ fn codex_turn(line: &Value) -> Option<Turn> {
 }
 
 /// The folder an agent keeps its data in: its own variable, else `name` in the home folder.
-fn agent_home(variable: &str, name: &str) -> Option<PathBuf> {
+pub(crate) fn agent_home(variable: &str, name: &str) -> Option<PathBuf> {
     std::env::var_os(variable)
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
@@ -453,10 +454,24 @@ pub fn open(app: &tauri::AppHandle, session: &Session, prompt: Option<&str>) -> 
     });
     let mut place = None;
     let mut env = Vec::new();
+    let mut unset = None;
     let mut served = false;
     let (name, args, asked) = match session.provider {
         Provider::Claude => {
-            let home = agent_home("CLAUDE_CONFIG_DIR", ".claude").ok_or(no_home)?;
+            let home = match choices.and_then(|start| start.profile.as_deref()) {
+                Some(profile) => {
+                    let ClaudeHome { folder, variable } = claude_home(profile)?;
+                    match variable {
+                        Some(value) => env.push((
+                            CLAUDE_CONFIG_DIR.into(),
+                            value.to_string_lossy().into_owned(),
+                        )),
+                        None => unset = Some(CLAUDE_CONFIG_DIR),
+                    }
+                    folder
+                }
+                None => agent_home(CLAUDE_CONFIG_DIR, ".claude").ok_or(no_home)?,
+            };
             let conversation = saved.ok_or("This session has no conversation to continue")?;
             // Claude writes a conversation's file with its first prompt, so one without a
             // file (the terminal closed before) starts with the task.
@@ -547,7 +562,7 @@ pub fn open(app: &tauri::AppHandle, session: &Session, prompt: Option<&str>) -> 
         app.state::<TerminalSessions>().start(
             AGENT_WINDOW,
             &terminal.id,
-            &Shell::program(&program, name, args, env),
+            &Shell::program(&program, name, args, env).without(unset),
             &crate::git::plain(Path::new(folder)),
             cols,
             rows,
@@ -944,6 +959,7 @@ mod tests {
         let options = AgentOptions {
             model: Some("opus".into()),
             effort: Some("high".into()),
+            profile: None,
         };
         let args = claude_args("id", true, &options, Some("--help"));
         assert_eq!(args[..2], ["--session-id", "id"]);

@@ -330,6 +330,7 @@ pub fn run() {
             task_agent_processes::task_agent_discard,
             task_agent_processes::task_agent_cancel,
             task_agent_processes::task_agent_models,
+            task_agent_processes::task_agent_claude_profiles,
             task_schedules::task_schedules,
             task_schedules::task_schedule_local,
             task_schedules::task_schedule_remote,

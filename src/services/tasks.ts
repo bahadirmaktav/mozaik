@@ -69,6 +69,8 @@ export interface AgentDefaults {
   provider: "codex" | "claude" | "opencode";
   model?: string;
   effort?: string;
+  /** Claude's profile folder, such as `.claude2`; none is Claude's own choice. */
+  profile?: string;
   repository?: string;
   baseRef?: string;
   branch?: string;

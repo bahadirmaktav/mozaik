@@ -82,6 +82,7 @@ import {
   taskAgentsBackend,
   taskSchedulesBackend,
   type AgentModel,
+  type ClaudeProfile,
   type AgentProvider,
   type AgentSchedule,
   type AgentSession,
@@ -999,7 +1000,11 @@ async function startKept(
     });
   if (!kept) return "none";
   const branch = kept.branch?.trim() || `mozaik/${slug}`;
-  const picked = { model: kept.model ?? null, effort: kept.effort ?? null };
+  const picked = {
+    model: kept.model ?? null,
+    effort: kept.effort ?? null,
+    profile: (kept.provider === "claude" && kept.profile) || null,
+  };
   try {
     if (draftOf(task.id, "agentPrompt")) await commit(task.id, "agentPrompt");
     const current = doc.tasks.find((item) => item.id === task.id) ?? task;
@@ -1775,6 +1780,7 @@ function AgentSetup({ session }: { session: AgentSession }) {
         {choice("Model", picked(start?.model))}
         {choice("Effort", picked(start?.effort))}
       </div>
+      {start?.profile && choice("Claude profile", start.profile)}
       {place.mode === "local" ? (
         <>
           {locked("Repository", plainPath(place.workspace.repository))}
@@ -1996,6 +2002,10 @@ function StartWorkForm({
   const [modelsError, setModelsError] = useState<string | null>(null);
   const [model, setModel] = useState("");
   const [effort, setEffort] = useState("");
+  const [profiles, setProfiles] = useState<ClaudeProfile[]>([]);
+  const [profile, setProfile] = useState(
+    (cancelledRequest ? cancelledRequest.profile : initial?.profile) ?? "",
+  );
   const [repository, setRepository] = useState(
     cancelledLocal?.repository ?? initial?.repository ?? "",
   );
@@ -2088,6 +2098,20 @@ function StartWorkForm({
       live = false;
     };
   }, [provider]);
+  // Read with each form: a profile may have been added since.
+  useEffect(() => {
+    if (provider !== "claude") return;
+    let live = true;
+    taskAgentsBackend.claudeProfiles().then(
+      (found) => live && setProfiles(found),
+      // Without the list Claude's own choice stays.
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [provider]);
+  const pickedProfile = provider === "claude" ? profile : "";
   /** Without a picked model the effort levels are the provider's default model's. */
   const effortModel =
     models?.find((item) => item.id === model) ??
@@ -2191,6 +2215,7 @@ function StartWorkForm({
       provider,
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),
+      ...(pickedProfile ? { profile: pickedProfile } : {}),
       ...(mode === "local"
         ? {
             ...(repository ? { repository } : {}),
@@ -2213,6 +2238,7 @@ function StartWorkForm({
     provider,
     model,
     effort,
+    pickedProfile,
     repository,
     baseRef,
     branch,
@@ -2223,7 +2249,11 @@ function StartWorkForm({
 
   async function start() {
     setBusy(true);
-    const picked = { model: model || null, effort: effort || null };
+    const picked = {
+      model: model || null,
+      effort: effort || null,
+      profile: pickedProfile || null,
+    };
     // The prompt the agent starts with stays the task's.
     await commit(task.id, "agentPrompt");
     const local: StartLocalRequest = {
@@ -2255,6 +2285,7 @@ function StartWorkForm({
         provider,
         ...(model ? { model } : {}),
         ...(effort ? { effort } : {}),
+        ...(pickedProfile ? { profile: pickedProfile } : {}),
         ...(mode === "local"
           ? {
               repository,
@@ -2340,6 +2371,13 @@ function StartWorkForm({
     touched.current = true;
     setProjectId(Number(choice));
   }
+  const defaultProfile = profiles.find((item) => item.isDefault)?.name;
+  const otherProfiles = profiles
+    .filter((item) => !item.isDefault)
+    .map((item) => item.name);
+  // A kept profile stays in the list even when its folder is gone: Start then says so.
+  if (pickedProfile && !otherProfiles.includes(pickedProfile))
+    otherProfiles.push(pickedProfile);
   const defaultModel = models?.find((item) => item.isDefault);
   const defaultEffort = model ? undefined : effortModel?.defaultEffort;
   // Started: the form waits for the session that replaces it, and cannot start twice.
@@ -2422,6 +2460,25 @@ function StartWorkForm({
         </label>
       </div>
       {modelsError && <p className="muted">{modelsError}</p>}
+      {provider === "claude" && otherProfiles.length > 0 && (
+        <label>
+          <span>Claude profile</span>
+          <Select
+            value={profile}
+            title="The account, settings and conversations Claude works with"
+            onChange={(event) => touch(setProfile)(event.target.value)}
+          >
+            <option value="">
+              {`Default${defaultProfile ? ` (${defaultProfile})` : ""}`}
+            </option>
+            {otherProfiles.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </Select>
+        </label>
+      )}
       {mode === "local" && (
         <>
           <label>
@@ -2753,6 +2810,7 @@ function ScheduledStart({ schedule }: { schedule: AgentSchedule }) {
           {providerNames[request.provider]}
           {request.model ? ` · ${request.model}` : ""}
           {request.effort ? ` · ${request.effort}` : ""}
+          {request.profile ? ` · ${request.profile}` : ""}
         </dd>
         {start.mode === "local" ? (
           <>

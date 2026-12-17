@@ -105,7 +105,8 @@ These invariants must remain true:
   the user's `claude`, `codex` or `opencode` in an application-owned terminal (OpenCode attached
   to its own `opencode serve` on loopback with a random password; the JIRA report's turn runs
   without a terminal, `task_agent_processes.rs`) in the task's own worktree or cache clone, started by the user's Start work, at
-  once or at the time the user scheduled while Mozaik runs (`task_schedules.rs`, decision 041; whose
+  once or at the time the user scheduled while Mozaik runs (`task_schedules.rs`, decision 041; Claude with
+  the user's picked profile folder, validated by Rust, as `CLAUDE_CONFIG_DIR`, decision 051; whose
   form lists models through `codex app-server`'s `model/list` or `opencode models`, and a chosen
   repository's branches through `git for-each-ref` and its checked-out ones through
   `git worktree list --porcelain`); Git

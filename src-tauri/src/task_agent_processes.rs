@@ -18,6 +18,7 @@ use std::{
     collections::HashMap,
     io::{BufRead, BufReader, Read, Write},
     net::TcpListener,
+    path::{Path, PathBuf},
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
     sync::{
         Arc, Mutex,
@@ -44,6 +45,9 @@ pub struct StartLocalRequest {
     model: Option<String>,
     #[serde(default)]
     effort: Option<String>,
+    /// Claude's profile folder in the home folder, such as `.claude2`.
+    #[serde(default)]
+    profile: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -62,6 +66,9 @@ pub struct StartRemoteRequest {
     model: Option<String>,
     #[serde(default)]
     effort: Option<String>,
+    /// Claude's profile folder in the home folder, such as `.claude2`.
+    #[serde(default)]
+    profile: Option<String>,
 }
 
 /// The model and effort level the user picked for a session; `None` keeps the provider's own.
@@ -69,6 +76,89 @@ pub struct StartRemoteRequest {
 pub(crate) struct AgentOptions {
     pub(crate) model: Option<String>,
     pub(crate) effort: Option<String>,
+    /// Claude's profile; the other agents have none.
+    pub(crate) profile: Option<String>,
+}
+
+/// Claude Code keeps an account, its settings and conversations in one folder: `.claude` in
+/// the home folder, or the one `CLAUDE_CONFIG_DIR` names. Users with several accounts keep
+/// them beside it (`.claude2`), so those are the profiles offered.
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaudeProfile {
+    name: String,
+    /// The one Claude uses when none is picked.
+    is_default: bool,
+}
+
+fn claude_profiles(home: &Path, default: Option<&Path>) -> Vec<ClaudeProfile> {
+    let mut found: Vec<ClaudeProfile> = std::fs::read_dir(home)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let folder = entry.path();
+            // Folders Claude has used, not any folder with such a name.
+            let used = [".credentials.json", ".claude.json", "projects"]
+                .iter()
+                .any(|file| folder.join(file).exists());
+            (name.starts_with(".claude") && used).then(|| ClaudeProfile {
+                is_default: default == Some(folder.as_path()),
+                name,
+            })
+        })
+        .collect();
+    found.sort_by(|a, b| a.name.cmp(&b.name));
+    found
+}
+
+/// The Claude profiles the Start work form offers.
+#[tauri::command]
+pub async fn task_agent_claude_profiles() -> Result<Vec<ClaudeProfile>, String> {
+    blocking(|| {
+        let home = std::env::home_dir().ok_or("The home folder was not found")?;
+        let default = terminals::agent_home(CLAUDE_CONFIG_DIR, ".claude");
+        Ok(claude_profiles(&home, default.as_deref()))
+    })
+    .await
+}
+
+pub(crate) const CLAUDE_CONFIG_DIR: &str = "CLAUDE_CONFIG_DIR";
+/// A profile's folder and the `CLAUDE_CONFIG_DIR` to start Claude with: `None` takes the
+/// variable away, which is not the same as naming `.claude` (Claude then looks for its
+/// account file inside that folder instead of beside it).
+#[derive(Debug, PartialEq)]
+pub(crate) struct ClaudeHome {
+    pub(crate) folder: PathBuf,
+    pub(crate) variable: Option<PathBuf>,
+}
+
+/// The picked profile's folder, only when it is one of those offered.
+pub(crate) fn claude_home(profile: &str) -> Result<ClaudeHome, String> {
+    let home = std::env::home_dir().ok_or("The home folder was not found")?;
+    claude_home_in(&home, profile)
+}
+fn claude_home_in(home: &Path, profile: &str) -> Result<ClaudeHome, String> {
+    if !claude_profiles(home, None)
+        .iter()
+        .any(|found| found.name == profile)
+    {
+        return Err(format!("The Claude profile {profile} was not found"));
+    }
+    let folder = home.join(profile);
+    Ok(ClaudeHome {
+        variable: (profile != ".claude").then(|| folder.clone()),
+        folder,
+    })
+}
+/// A request's profile, checked before anything is prepared for it.
+fn picked_profile(provider: Provider, profile: Option<String>) -> Result<Option<String>, String> {
+    let profile = profile.filter(|name| provider == Provider::Claude && !name.is_empty());
+    if let Some(name) = &profile {
+        claude_home(name)?;
+    }
+    Ok(profile)
 }
 
 /// Checks the picked names before they reach a command line or a protocol request: a model is
@@ -102,7 +192,11 @@ pub(crate) fn agent_options(
             return Err("Invalid effort level".into());
         }
     }
-    Ok(AgentOptions { model, effort })
+    Ok(AgentOptions {
+        model,
+        effort,
+        profile: None,
+    })
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -684,7 +778,14 @@ fn start_claude(
     let session_id = resume
         .map(str::to_owned)
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let mut child = Command::new(agent_program("claude"))
+    let mut command = Command::new(agent_program("claude"));
+    if let Some(profile) = &options.profile {
+        match claude_home(profile)?.variable {
+            Some(folder) => command.env(CLAUDE_CONFIG_DIR, folder),
+            None => command.env_remove(CLAUDE_CONFIG_DIR),
+        };
+    }
+    let mut child = command
         .no_window()
         .args(claude_args(&session_id, resume.is_some(), options))
         .current_dir(directory)
@@ -1757,6 +1858,7 @@ pub async fn task_agent_start_local(
             model: request.model.clone(),
             effort: request.effort.clone(),
             extra_prompt: request.extra_prompt.take(),
+            profile: picked_profile(request.provider, request.profile.take())?,
         };
         agent_options(
             request.provider,
@@ -1804,6 +1906,7 @@ pub async fn task_agent_start_remote(
         model: request.model.clone(),
         effort: request.effort.clone(),
         extra_prompt: request.extra_prompt.take(),
+        profile: picked_profile(request.provider, request.profile.take())?,
     };
     agent_options(
         request.provider,
@@ -2100,7 +2203,8 @@ fn track(
 }
 
 /// One turn in the background on the session's saved conversation: the report Done asks for.
-/// The model and effort are the conversation's own (Codex keeps them with the thread).
+/// The model and effort are the conversation's own (Codex keeps them with the thread); the
+/// conversation is in the profile it was started with.
 /// `shown` is what the session keeps as the user's message.
 fn resume_session(
     app: &tauri::AppHandle,
@@ -2117,7 +2221,13 @@ fn resume_session(
         provider,
         current.workspace.folder(),
         text,
-        &AgentOptions::default(),
+        &AgentOptions {
+            profile: current
+                .start
+                .as_ref()
+                .and_then(|start| start.profile.clone()),
+            ..AgentOptions::default()
+        },
         Some(conversation),
     )?;
     let follow = track(app, &current.task_id, provider, started, false)?;
@@ -2718,6 +2828,41 @@ mod tests {
     }
 
     #[test]
+    fn claude_profiles_are_the_used_folders_beside_its_own() {
+        let home = tempfile::tempdir().unwrap();
+        for used in [".claude/projects", ".claude2/projects", "work/projects"] {
+            std::fs::create_dir_all(home.path().join(used)).unwrap();
+        }
+        std::fs::create_dir(home.path().join(".claude-empty")).unwrap();
+        std::fs::write(home.path().join(".claude.json"), "{}").unwrap();
+        let default = home.path().join(".claude");
+        let found: Vec<_> = claude_profiles(home.path(), Some(&default))
+            .into_iter()
+            .map(|profile| (profile.name, profile.is_default))
+            .collect();
+        assert_eq!(
+            found,
+            [(".claude".to_owned(), true), (".claude2".to_owned(), false)]
+        );
+        let second = home.path().join(".claude2");
+        assert_eq!(
+            claude_home_in(home.path(), ".claude2").unwrap(),
+            ClaudeHome {
+                folder: second.clone(),
+                variable: Some(second)
+            }
+        );
+        // Claude's own folder is named by no variable at all.
+        assert_eq!(
+            claude_home_in(home.path(), ".claude").unwrap().variable,
+            None
+        );
+        for refused in ["", "..", "work", ".claude-empty", ".claude/../work"] {
+            assert!(claude_home_in(home.path(), refused).is_err(), "{refused}");
+        }
+    }
+
+    #[test]
     fn an_npm_shim_starts_the_executable_it_runs() {
         use std::fs;
         let root = tempfile::tempdir().unwrap();
@@ -2810,6 +2955,7 @@ mod tests {
         let options = AgentOptions {
             model: Some("sonnet".into()),
             effort: Some("max".into()),
+            profile: None,
         };
         let args = claude_args("id", false, &options);
         assert_eq!(

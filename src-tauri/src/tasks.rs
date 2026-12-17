@@ -140,6 +140,8 @@ pub struct AgentDefaults {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repository: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_ref: Option<String>,
@@ -162,6 +164,7 @@ impl AgentDefaults {
         let texts = [
             &self.model,
             &self.effort,
+            &self.profile,
             &self.repository,
             &self.base_ref,
             &self.branch,

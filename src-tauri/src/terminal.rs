@@ -44,9 +44,15 @@ pub struct Shell {
     /// Variables set for this program only (a CMake kit's environment).
     #[serde(skip)]
     env: Vec<(String, String)>,
+    /// A variable of Mozaik's own environment this program must not see.
+    #[serde(skip)]
+    unset: Option<&'static str>,
 }
 
 impl Shell {
+    pub fn without(self, unset: Option<&'static str>) -> Self {
+        Self { unset, ..self }
+    }
     /// A program Rust chose, with its own arguments and variables.
     pub fn program(path: &Path, name: &str, args: Vec<String>, env: Vec<(String, String)>) -> Self {
         Self {
@@ -54,6 +60,7 @@ impl Shell {
             name: name.into(),
             args,
             env,
+            unset: None,
         }
     }
 }
@@ -220,6 +227,9 @@ impl TerminalSessions {
         let mut command = CommandBuilder::new(&shell.id);
         command.args(&shell.args);
         command.cwd(cwd);
+        if let Some(name) = shell.unset {
+            command.env_remove(name);
+        }
         for (name, value) in &shell.env {
             command.env(name, value);
         }
@@ -439,6 +449,7 @@ fn shell(path: &Path) -> Shell {
         name: name.to_owned(),
         args: args.into_iter().map(str::to_owned).collect(),
         env: Vec::new(),
+        unset: None,
     }
 }
 
@@ -788,6 +799,7 @@ pub async fn create_terminal(
                     name: run.target,
                     args: launch.args,
                     env: launch.env,
+                    unset: None,
                 };
                 (shell, launch.cwd)
             }

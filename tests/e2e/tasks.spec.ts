@@ -1015,6 +1015,58 @@ test("a task keeps its Start work choices and a move to In Progress starts the a
   await expect(form.getByLabel("Workspace")).toHaveValue("remote");
 });
 
+test("Start work offers Claude's other profiles and starts with the picked one", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".titlebar")).toBeVisible();
+  await installFakeBackend(page, true);
+  await installIntegrationFakes(page);
+  await page.evaluate(async () => {
+    const path = "/src/services/taskAgents.ts";
+    const loaded =
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find((url) => new URL(url).pathname === path) ?? path;
+    const { taskAgentsBackend } = await import(loaded);
+    taskAgentsBackend.claudeProfiles = async () => [
+      { name: ".claude", isDefault: true },
+      { name: ".claude2", isDefault: false },
+    ];
+  });
+  await openTasks(page);
+  await page
+    .locator(".task-row", { hasText: "Alpha" })
+    .getByRole("button")
+    .click();
+  const form = page.getByRole("region", { name: "Start work" });
+  await page.getByRole("tab", { name: "Agent" }).click();
+  // Only Claude has profiles.
+  const profile = form.getByLabel("Claude profile");
+  await expect(form.getByLabel("Model")).toBeEnabled();
+  await expect(profile).toHaveCount(0);
+  await form.getByRole("combobox", { name: /^Agent/ }).selectOption("claude");
+  await expect(profile.locator("option")).toHaveText([
+    "Default (.claude)",
+    ".claude2",
+  ]);
+  await profile.selectOption(".claude2");
+  // Kept with the task, as the other choices.
+  await expect
+    .poll(
+      async () =>
+        (await fake(page)).tasks.find((t: any) => t.id === "Alpha").agentStart,
+    )
+    .toMatchObject({ provider: "claude", profile: ".claude2" });
+  await form.getByLabel("Workspace").selectOption("remote");
+  await expect(form.getByLabel("Target branch")).toHaveValue("develop");
+  await form.getByRole("button", { name: "Start", exact: true }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__integrations.started))
+    .toMatchObject({ provider: "claude", profile: ".claude2" });
+});
+
 test("Start work with a time schedules the start instead of starting it", async ({
   page,
 }) => {

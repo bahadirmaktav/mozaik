@@ -82,6 +82,7 @@ export interface AgentSession {
   start?: {
     model: string | null;
     effort: string | null;
+    profile?: string | null;
     extraPrompt: string | null;
   };
   /** The agent's open terminal (decision 048). */
@@ -101,6 +102,8 @@ export interface StartLocalRequest {
   extraPrompt: string;
   model: string | null;
   effort: string | null;
+  /** Claude's profile folder; null is the one Claude uses by itself. */
+  profile: string | null;
 }
 export interface StartRemoteRequest {
   taskId: string;
@@ -112,6 +115,13 @@ export interface StartRemoteRequest {
   extraPrompt: string;
   model: string | null;
   effort: string | null;
+  /** Claude's profile folder; null is the one Claude uses by itself. */
+  profile: string | null;
+}
+/** An account of Claude Code: a folder in the home folder (`.claude`, `.claude2`). */
+export interface ClaudeProfile {
+  name: string;
+  isDefault: boolean;
 }
 /** A model the provider offers, with the effort levels it takes. */
 export interface AgentModel {
@@ -140,6 +150,7 @@ export interface AgentCompletionResult {
 export const taskAgentsBackend = {
   models: (provider: AgentProvider) =>
     native<AgentModel[]>("task_agent_models", { provider }),
+  claudeProfiles: () => native<ClaudeProfile[]>("task_agent_claude_profiles"),
   localBranches: (repository: string) =>
     native<LocalBranches>("task_local_branches", { repository }),
   /** The repositories to offer for a local task: the tasks' own, then the IDE's recent

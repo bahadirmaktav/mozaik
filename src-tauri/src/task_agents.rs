@@ -187,6 +187,9 @@ pub struct StartChoices {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub extra_prompt: Option<String>,
+    /// Claude's profile folder; `None` is the one Claude uses by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
