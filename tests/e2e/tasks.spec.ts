@@ -1784,6 +1784,14 @@ test("a card's dot and the details say where its agent session stands, and a sto
   await expect(row("Delta").locator(".task-open")).toHaveAccessibleDescription(
     /The agent is working/,
   );
+  // The dot is centered above the priority icon, on the title's line.
+  const middle = async (selector: string) => {
+    const box = (await row("Delta").locator(selector).boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const dot = await middle(".task-dot");
+  expect(Math.abs(dot.x - (await middle(".task-priority")).x)).toBeLessThan(1);
+  expect(Math.abs(dot.y - (await middle(".task-title")).y)).toBeLessThan(1.5);
   await page.screenshot({ path: "test-results/task-board-sessions.png" });
 
   // The details open on Task; Session holds the agent's state and actions.

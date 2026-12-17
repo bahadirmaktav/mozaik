@@ -32,7 +32,7 @@ a new turn, Cancel left its card there without a session, and a Done card could 
 
 ## The session on the card and in the details
 
-- A small **dot** in the card's top right corner: blinking while the agent works, amber when it
+- A small **dot** at the card's right, on the title's line and centered above the priority icon: blinking while the agent works, amber when it
   needs the user, red after a failure, green while its terminal is open, gray when only the
   conversation is kept, none without a session or once it closed. The words beside it stay only where the column
   does not say it already. Screen readers get them as the card's description.

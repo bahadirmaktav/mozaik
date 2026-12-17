@@ -1571,8 +1571,8 @@ button.danger:hover {
    gray once only the conversation is kept. */
 .task-dot {
   flex: none;
-  width: calc(6px * var(--ide-zoom));
-  height: calc(6px * var(--ide-zoom));
+  width: calc(8px * var(--ide-zoom));
+  height: calc(8px * var(--ide-zoom));
   border-radius: 50%;
   background: var(--success);
 }
@@ -2137,16 +2137,16 @@ p.task-start-hint {
   .task-open:hover {
     background: transparent;
   }
-  /* In the card's corner. */
+  /* On the title's first line, centered above the priority icon (16px wide). */
   .task-dot {
     position: absolute;
-    top: 9px;
-    right: 9px;
+    top: calc(10px + 0.725em - 4px * var(--ide-zoom));
+    right: calc(12px + 4px * var(--ide-zoom));
   }
   .task-title {
     display: -webkit-box;
     flex: none;
-    padding-right: 14px;
+    padding-right: calc(20px * var(--ide-zoom));
     line-height: 1.45;
     white-space: normal;
     -webkit-box-orient: vertical;
