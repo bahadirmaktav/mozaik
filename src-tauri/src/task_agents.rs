@@ -585,7 +585,7 @@ impl Sessions {
             return Err("That task already has a managed worktree".into());
         }
         let repository = repository_root(repository)?;
-        check_ref(base_ref, "base ref")?;
+        check_ref(base_ref, "base branch")?;
         check_ref(branch, "branch")?;
         check_distinct_branches(base_ref, branch, SAME_LOCAL_BRANCH)?;
         git(&repository, ["check-ref-format", "--branch", branch])?;
@@ -731,6 +731,68 @@ impl Sessions {
         // folder: keep the worktree and let Done finish with its cleanup warning.
         Ok(git(&repository, ["worktree", "remove", &path]).is_ok())
     }
+
+    /// Cancel: the worktree goes and nothing in it is lost, so the task can start again.
+    /// Unfinished changes are committed to the task branch with `message`; a folder that still
+    /// cannot be removed (a refused commit, a broken Git link) is set aside. Returns what was
+    /// kept and where, if anything was.
+    pub fn release_local_workspace(
+        &self,
+        workspace: &LocalWorkspace,
+        message: &str,
+    ) -> Result<Option<String>, String> {
+        let worktree = self.managed_worktree(workspace)?;
+        // Without its own .git Git would look for a repository in the parent folders.
+        let committed = if worktree.join(".git").exists() {
+            self.commit_local_turn(workspace, message).ok().flatten()
+        } else {
+            None
+        };
+        if self.cleanup_local_workspace(workspace)? {
+            return Ok(committed.map(|sha| {
+                format!(
+                    "The unfinished changes were committed to {} ({sha}).",
+                    workspace.branch
+                )
+            }));
+        }
+        let kept = set_aside(&worktree)?;
+        // Git forgets the moved folder, which frees the task branch.
+        let _ = git(
+            Path::new(&workspace.repository),
+            ["worktree", "prune", "--expire=now"],
+        );
+        Ok(Some(kept_note(&kept)))
+    }
+}
+
+/// Renames a task folder that cannot be removed safely, so its files stay on the disk and the
+/// task's own folder name is free again.
+pub fn set_aside(folder: &Path) -> Result<PathBuf, String> {
+    let name = folder
+        .file_name()
+        .ok_or("Invalid task folder")?
+        .to_string_lossy();
+    let kept = (1..)
+        .map(|n| folder.with_file_name(format!("{name}-kept-{n}")))
+        .find(|path| !path.exists())
+        .ok_or("Invalid task folder")?;
+    fs::rename(folder, &kept)
+        .map_err(|error| format!("The task's folder could not be set aside: {error}"))?;
+    Ok(kept)
+}
+
+pub fn kept_note(folder: &Path) -> String {
+    format!(
+        "The task's folder has work that is not committed or pushed, or could not be checked; it was kept in {}.",
+        folder.display()
+    )
+}
+
+/// The subject of the commit that keeps a cancelled task's unfinished changes.
+pub fn unfinished_title(title: &str) -> String {
+    let title: String = title.trim().chars().take(64).collect();
+    format!("chore: keep unfinished work on {title}")
 }
 
 /// Whether a task's folder has changes a turn's end would commit.
@@ -795,7 +857,7 @@ fn checked_out(repository: &Path) -> Result<Vec<(String, String)>, String> {
 }
 
 pub(crate) const SAME_LOCAL_BRANCH: &str =
-    "The branch must differ from the base ref; give the task a new branch";
+    "The branch must differ from the base branch; give the task a new branch";
 pub(crate) const SAME_REMOTE_BRANCH: &str =
     "The source branch must differ from the target branch; give the task a new branch";
 
@@ -1882,7 +1944,47 @@ locked
         );
         assert!(!repository.join("new.txt").exists());
         assert_eq!(sessions.commit_local_turn(&workspace, "Fix").unwrap(), None);
-        assert!(sessions.cleanup_local_workspace(&workspace).unwrap());
-        assert!(git(&repository, ["show-ref", "--verify", "refs/heads/task/x"]).is_ok());
+
+        // Cancel keeps unfinished changes on the branch and removes the worktree.
+        fs::write(Path::new(&workspace.worktree).join("half.txt"), "half\n").unwrap();
+        let message = unfinished_title("Add a file");
+        let note = sessions
+            .release_local_workspace(&workspace, &message)
+            .unwrap()
+            .unwrap();
+        assert!(note.contains("committed to task/x"), "{note}");
+        assert!(!Path::new(&workspace.worktree).exists());
+        let half = git(&repository, ["show", "task/x:half.txt"]).unwrap();
+        assert_eq!(text(&half).unwrap(), "half");
+
+        // The task starts again on that branch; nothing to keep then says nothing.
+        let again = sessions
+            .prepare_local_workspace(&task, &repository_text, "main", "task/x", true)
+            .unwrap();
+        assert_eq!(
+            sessions.release_local_workspace(&again, &message).unwrap(),
+            None
+        );
+
+        // A folder whose Git link is broken is set aside with its files, and the branch is free.
+        let broken = sessions
+            .prepare_local_workspace(&task, &repository_text, "main", "task/x", true)
+            .unwrap();
+        fs::write(Path::new(&broken.worktree).join("late.txt"), "late\n").unwrap();
+        fs::write(
+            Path::new(&broken.worktree).join(".git"),
+            "gitdir: /nowhere\n",
+        )
+        .unwrap();
+        let note = sessions
+            .release_local_workspace(&broken, &message)
+            .unwrap()
+            .unwrap();
+        let kept = PathBuf::from(format!("{}-kept-1", broken.worktree));
+        assert!(note.contains(&kept.display().to_string()), "{note}");
+        assert_eq!(fs::read_to_string(kept.join("late.txt")).unwrap(), "late\n");
+        sessions
+            .prepare_local_workspace(&task, &repository_text, "main", "task/x", true)
+            .unwrap();
     }
 }

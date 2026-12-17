@@ -2132,37 +2132,110 @@ fn resume_session(
 
 /// A deleted task takes its agent work with it: the process ends, its folder (worktree or
 /// clone) is removed and then its session. A folder with uncommitted or unpushed work is
-/// kept, with its session, and the task is not deleted.
-fn discard(app: &tauri::AppHandle, task_id: &str) -> Result<(), String> {
+/// kept, with its session, and the task is not deleted; with `force` (a Done task) only the
+/// folder is kept, whatever stands in its way, and its note is returned.
+fn discard(app: &tauri::AppHandle, task_id: &str, force: bool) -> Result<Option<String>, String> {
     crate::task_schedules::forget(app, task_id)?;
     end_process(app, task_id)?;
     let sessions = app.state::<Sessions>();
     let Some(session) = sessions.load(task_id)? else {
-        return Ok(());
+        return Ok(None);
     };
     let removed = match &session.workspace {
-        Workspace::Local(workspace) => sessions.cleanup_local_workspace(workspace)?,
-        Workspace::Remote(workspace) => {
-            app.state::<GitLab>()
-                .remove_clean_clone(task_id, workspace)?
-                .removed
-        }
+        Workspace::Local(workspace) => sessions.cleanup_local_workspace(workspace),
+        Workspace::Remote(workspace) => app
+            .state::<GitLab>()
+            .remove_clean_clone(task_id, workspace)
+            .map(|cleanup| cleanup.removed),
     };
-    if !removed {
+    let kept = if force && !matches!(removed, Ok(true)) {
+        Some(crate::task_agents::kept_note(std::path::Path::new(
+            session.workspace.folder(),
+        )))
+    } else if removed? {
+        None
+    } else {
         return Err(
             "The task's folder has changes that are not committed or pushed, so it and the agent session were kept. Commit or clean them in the folder first, or finish the task with Done."
                 .into(),
         );
-    }
+    };
     sessions.remove(task_id)?;
     let _ = app.emit("task-agent-removed", task_id);
-    Ok(())
+    Ok(kept)
 }
 
 /// Before a task is deleted: its agent work goes (`discard`).
 #[tauri::command]
-pub async fn task_agent_discard(app: tauri::AppHandle, task_id: String) -> Result<(), String> {
-    blocking(move || discard(&app, &task_id)).await
+pub async fn task_agent_discard(
+    app: tauri::AppHandle,
+    task_id: String,
+    force: bool,
+) -> Result<Option<String>, String> {
+    blocking(move || discard(&app, &task_id, force)).await
+}
+
+/// Cancel: the work goes back to To Do (the caller moves the card). The agent is stopped, its
+/// session is removed, and so is its folder, after what it holds was kept: committed to a
+/// local task's branch, or the folder set aside. Returns what was kept and where.
+#[tauri::command]
+pub async fn task_agent_cancel(
+    app: tauri::AppHandle,
+    task_id: String,
+) -> Result<Option<String>, String> {
+    blocking(move || cancel(&app, &task_id)).await
+}
+
+fn cancel(app: &tauri::AppHandle, task_id: &str) -> Result<Option<String>, String> {
+    let sessions = app.state::<Sessions>();
+    let Some(session) = sessions.load(task_id)? else {
+        return Ok(None);
+    };
+    if session.closing {
+        return Err("The agent is writing the JIRA comment; the task is Done after it".into());
+    }
+    // Stopped first, so the end of its process is not taken for the end of a turn.
+    if matches!(
+        session.state,
+        AgentState::Starting
+            | AgentState::Running
+            | AgentState::NeedsInput
+            | AgentState::NeedsApproval
+    ) {
+        stop(app, task_id)?;
+    } else {
+        end_process(app, task_id)?;
+    }
+    let kept = match &session.workspace {
+        Workspace::Local(workspace) => {
+            let document = app.state::<Tasks>().snapshot()?;
+            let task = document.tasks.iter().find(|task| task.id == task_id);
+            let (message, _) = crate::task_agents::commit_message(
+                "",
+                &crate::task_agents::unfinished_title(
+                    task.map(|task| task.title.as_str()).unwrap_or_default(),
+                ),
+                task.and_then(|task| task.jira.as_ref())
+                    .map(|jira| jira.key.as_str()),
+            );
+            sessions.release_local_workspace(workspace, &message)?
+        }
+        Workspace::Remote(workspace) => {
+            match app.state::<GitLab>().remove_clean_clone(task_id, workspace) {
+                Ok(cleanup) if cleanup.removed => None,
+                // The clone of a task is always `clones()/<task id>`.
+                _ => {
+                    let clone = app.state::<GitLab>().clones().join(&session.task_id);
+                    Some(crate::task_agents::kept_note(
+                        &crate::task_agents::set_aside(&clone)?,
+                    ))
+                }
+            }
+        }
+    };
+    sessions.remove(task_id)?;
+    let _ = app.emit("task-agent-removed", task_id);
+    Ok(kept)
 }
 
 /// The lock that says whose sessions these are, for as long as Mozaik runs.
@@ -2222,7 +2295,7 @@ pub fn discard_orphans(app: &tauri::AppHandle) {
     };
     for session in sessions {
         if !document.tasks.iter().any(|task| task.id == session.task_id)
-            && let Err(error) = discard(app, &session.task_id)
+            && let Err(error) = discard(app, &session.task_id, false)
         {
             eprintln!(
                 "Agent work of deleted task {} kept: {error}",

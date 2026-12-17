@@ -2658,3 +2658,13 @@ Merged into `main` for v0.20.0.
   GTK file dialogs and WebKitGTK rendering. No Linux session is available in this workspace.
 - Measure startup, idle memory/CPU, resizing and large files on each target; no arbitrary
   performance acceptance threshold.
+
+## Tasks: Cancel, Clear Done and corner notices (2026-12-17)
+
+- **Implemented** ([050](decisions/050-tasks-cancel-clear-and-notices.md)): Cancel stops a working
+  agent and takes its task to To Do, keeping unfinished changes; Clear and Delete always remove a
+  Done task; questions and failures are toasts; even fields, a full-height description, icon
+  actions, the local header's color and Base branch.
+- **Verified**: Rust tests (the release of a dirty and of a broken worktree with real Git), Clippy,
+  unit tests, the production build and the Playwright suite with a fake backend.
+- **Not verified**: the native app with a real agent, and cancelling a GitLab clone.

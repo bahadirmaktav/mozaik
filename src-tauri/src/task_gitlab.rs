@@ -623,10 +623,16 @@ impl GitLab {
                 warning: Some("The task clone has uncommitted changes and was preserved.".into()),
             });
         }
-        if workspace.pushed_sha.is_some() {
-            let head = String::from_utf8_lossy(&git(&path, &["rev-parse", "HEAD"])?.stdout)
-                .trim()
-                .to_owned();
+        let head = String::from_utf8_lossy(&git(&path, &["rev-parse", "HEAD"])?.stdout)
+            .trim()
+            .to_owned();
+        // Never pushed, but with commits of its own (a push that failed): they exist only here.
+        let unpushed = workspace.pushed_sha.is_none()
+            && workspace
+                .base_sha
+                .as_ref()
+                .is_some_and(|base| *base != head);
+        if workspace.pushed_sha.is_some() || unpushed {
             let upstream = git(&path, &["rev-parse", "@{upstream}"])
                 .ok()
                 .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned());

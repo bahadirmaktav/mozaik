@@ -145,8 +145,15 @@ export const taskAgentsBackend = {
   /** The repositories to offer for a local task: the tasks' own, then the IDE's recent
    * folders, without Mozaik's task folders. */
   recentRepositories: () => native<string[]>("task_recent_repositories"),
-  /** Before a task is deleted: ends its agent and removes its clean folder and session. */
-  discard: (taskId: string) => native<void>("task_agent_discard", { taskId }),
+  /** Before a task is deleted: ends its agent and removes its clean folder and session. A
+   * folder with changes refuses it; with `force` (a Done task) only the folder stays, and a
+   * note says where. */
+  discard: (taskId: string, force = false) =>
+    native<string | null>("task_agent_discard", { taskId, force }),
+  /** Cancel: stops the agent and removes its session and folder, so the task can go back to
+   * To Do. Resolves with a note of what was kept and where (a commit or a folder), if any. */
+  cancel: (taskId: string) =>
+    native<string | null>("task_agent_cancel", { taskId }),
   sessions: () => native<AgentSession[]>("task_agent_sessions"),
   session: (taskId: string) =>
     native<AgentSession | null>("task_agent_session", { taskId }),

@@ -819,7 +819,7 @@ test("a local task's repository is typed or browsed to in the palette", async ({
   await page.keyboard.press("Enter");
   await expect(browser).toHaveCount(0);
   await expect(field).toHaveValue("/work/api");
-  await expect(form.getByLabel("Base ref")).toHaveValue("develop");
+  await expect(form.getByLabel("Base branch")).toHaveValue("develop");
 
   // The recent repositories follow Browse…, and one is picked at once.
   // Rust's list: the tasks' repositories, then the IDE's recent folders, no task folders.
@@ -844,10 +844,10 @@ test("a local task's repository is typed or browsed to in the palette", async ({
   await expect(options.nth(2)).toContainText("/work/api");
   await options.nth(1).click();
   await expect(field).toHaveValue("/work/web");
-  await expect(form.getByLabel("Base ref")).toHaveValue("main");
+  await expect(form.getByLabel("Base branch")).toHaveValue("main");
 
   // The branch is typed (a new one) or picked from the local branches (an existing one).
-  const branch = form.getByRole("combobox", { name: "Branch" });
+  const branch = form.getByRole("combobox", { name: "Branch", exact: true });
   const hint = form.getByRole("note");
   await expect(hint).toHaveText("New branch from main.");
   await branch.click();
@@ -856,7 +856,7 @@ test("a local task's repository is typed or browsed to in the palette", async ({
   await branches.nth(1).click();
   await expect(branch).toHaveValue("feature/x");
   await expect(hint).toContainText("Existing branch");
-  await expect(form.getByLabel("Base ref")).toBeDisabled();
+  await expect(form.getByLabel("Base branch")).toBeDisabled();
   // A task never works on a branch checked out in a worktree, nor on the one it starts from.
   const startButton = form.getByRole("button", { name: "Start", exact: true });
   const refused = form.getByRole("alert");
@@ -868,12 +868,12 @@ test("a local task's repository is typed or browsed to in the palette", async ({
   await expect(startButton).toBeDisabled();
   await branch.fill("main");
   await expect(refused).toHaveText(
-    "The branch must differ from the base ref; give the task a new branch.",
+    "The branch must differ from the base branch; give the task a new branch.",
   );
   await expect(startButton).toBeDisabled();
   await branch.fill("mozaik/alpha-2");
   await expect(hint).toHaveText("New branch from main.");
-  await expect(form.getByLabel("Base ref")).toBeEnabled();
+  await expect(form.getByLabel("Base branch")).toBeEnabled();
 });
 
 /** Fake GitLab, JIRA and agent adapters: GitLab connected with a group, JIRA not connected. */
@@ -1380,31 +1380,35 @@ test("a JIRA issue is added by searching the user's issues and is read only but 
   await expect(
     details.getByRole("textbox", { name: "Task title" }),
   ).toHaveCount(0);
-  await expect(details.getByRole("combobox", { name: "Priority" })).toHaveCount(
-    0,
-  );
-  // JIRA's priority, with the card's icon, in the middle of the Status select's height.
-  const priority = details.locator(".task-readonly-value");
-  await expect(priority).toHaveText("Medium");
+  // JIRA's priority looks as a local task's, with the card's icon, but cannot be changed.
+  const priority = details.getByRole("combobox", { name: "Priority" });
+  await expect(priority).toBeDisabled();
+  await expect(priority.locator("option:checked")).toHaveText("Medium");
   await expect(
-    priority.locator(".task-priority.priority-medium"),
+    details.locator(".task-priority-select .task-priority.priority-medium"),
   ).toBeVisible();
-  const middle = async (box: Promise<{ y: number; height: number } | null>) => {
-    const b = (await box)!;
-    return b.y + b.height / 2;
-  };
-  expect(
-    Math.abs(
-      (await middle(priority.boundingBox())) -
-        (await middle(
-          details.getByRole("combobox", { name: "Status" }).boundingBox(),
-        )),
-    ),
-  ).toBeLessThan(1.5);
+  // Every field has one height, and the description reaches the panel's bottom.
+  const boxOf = async (selector: string) =>
+    (await details.locator(selector).boundingBox())!;
+  const heights = await Promise.all(
+    [
+      ".task-title-text",
+      ".task-priority-select select",
+      ".task-label-chips",
+    ].map(async (selector) => (await boxOf(selector)).height),
+  );
+  for (const height of heights)
+    expect(Math.abs(height - heights[0])).toBeLessThan(1);
+  const panelBox = (await details.boundingBox())!;
+  const text = await boxOf(".task-description .task-preview");
+  expect(panelBox.y + panelBox.height - (text.y + text.height)).toBeLessThan(
+    16,
+  );
+  await page.screenshot({ path: "test-results/task-detail-jira.png" });
   await expect(details.getByRole("textbox", { name: "Add label" })).toHaveCount(
     0,
   );
-  await expect(details.locator(".task-jira-description")).toContainText(
+  await expect(details.getByLabel("JIRA description")).toContainText(
     "Because JIRA says so",
   );
   await expect(
@@ -1755,8 +1759,18 @@ test("a card's dot and the details say where its agent session stands, and a sto
     taskSchedulesBackend.list = async () => [];
     taskAgentsBackend.sessions = async () => structuredClone(w.__sessions);
     taskAgentsBackend.refreshMergeRequest = async () => {};
-    for (const name of ["toReview", "complete", "discard", "retryPublish"])
+    for (const name of ["toReview", "complete", "retryPublish"])
       (taskAgentsBackend as any)[name] = note(name);
+    // Ended work leaves the sessions; what could not be removed is named.
+    for (const name of ["cancel", "discard"])
+      (taskAgentsBackend as any)[name] = async (id: string) => {
+        w.__done.push([name, id]);
+        w.__sessions = w.__sessions.filter((s: any) => s.taskId !== id);
+        return id === "Finished" ? "It was kept in /data/finished." : null;
+      };
+    taskAgentsBackend.stop = async () => {
+      throw new Error("The agent did not stop");
+    };
   });
   await page.evaluate(async () => {
     const path = "/src/plugins/tasks/agentSessions.ts";
@@ -1818,6 +1832,30 @@ test("a card's dot and the details say where its agent session stands, and a sto
   await expect(status.locator("option:disabled")).toHaveCount(3);
   await tab("Session");
   await expect(work).toContainText("Working");
+  // A failed action is the window's notice, not a line in the details.
+  const toasts = page.locator(".toast:not(.leaving)");
+  await work.getByRole("button", { name: "Stop agent" }).click();
+  await expect(toasts).toContainText("The agent did not stop");
+  await expect(work.getByRole("alert")).toHaveCount(0);
+  await page.getByRole("button", { name: "Dismiss notification" }).click();
+  await expect(page.locator(".toast")).toHaveCount(0);
+  // Cancel asks in the corner, then ends the running work and takes the card to To Do.
+  await work.getByRole("button", { name: "Cancel" }).click();
+  await expect(toasts).toContainText("the task goes back to To Do");
+  await expect(
+    toasts.getByRole("button", { name: "Keep as is" }),
+  ).toBeFocused();
+  await page.screenshot({ path: "test-results/task-cancel-question.png" });
+  await page.keyboard.press("Escape");
+  await expect(toasts).toHaveCount(0);
+  await expect(details).toBeVisible();
+  expect(await done()).toEqual([]);
+  await work.getByRole("button", { name: "Cancel" }).click();
+  await toasts.getByRole("button", { name: "Move to To Do" }).click();
+  await expect.poll(done).toEqual([["cancel", "Delta"]]);
+  await expect(page.locator(".toast")).toHaveCount(0);
+  await expect(titles(page, "To Do")).toContainText(["Delta"]);
+  await page.evaluate(() => ((window as any).__done = []));
   await row("Imported issue").locator(".task-open").click();
   await page.screenshot({ path: "test-results/task-detail.png" });
   await tab("Session");
@@ -1828,11 +1866,11 @@ test("a card's dot and the details say where its agent session stands, and a sto
   await status.selectOption("in_review");
   await expect.poll(done).toEqual([["toReview", "Issue"]]);
   // Finishing work that was not committed asks first.
-  page.once("dialog", (dialog) => void dialog.dismiss());
   await status.selectOption("done");
+  await toasts.getByRole("button", { name: "Keep as is" }).click();
   expect(await done()).toHaveLength(1);
-  page.once("dialog", (dialog) => void dialog.accept());
   await status.selectOption("done");
+  await toasts.getByRole("button", { name: "Mark Done" }).click();
   await expect.poll(done).toContainEqual(["complete", "Issue"]);
 
   // Back to To Do ends the session, for a finished task too.
@@ -1840,8 +1878,81 @@ test("a card's dot and the details say where its agent session stands, and a sto
   await page.getByRole("button", { name: "Show 1 task" }).click();
   await row("Finished").locator(".task-open").click();
   await expect(status.locator("option:disabled")).toHaveCount(2);
-  page.once("dialog", (dialog) => void dialog.accept());
   await status.selectOption("todo");
-  await expect.poll(done).toContainEqual(["discard", "Finished"]);
-  await expect(titles(page, "To Do")).toContainText(["Finished"]);
+  await toasts.getByRole("button", { name: "Move to To Do" }).click();
+  await expect.poll(done).toContainEqual(["cancel", "Finished"]);
+  await expect(
+    titles(page, "To Do").filter({ hasText: "Finished" }),
+  ).toHaveCount(1);
+  await expect(toasts).toContainText("It was kept in /data/finished.");
+});
+
+test("Clear Done deletes tasks whose agent folder could not be removed", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".titlebar")).toBeVisible();
+  await installFakeBackend(page);
+  await page.evaluate(async () => {
+    const loaded = (path: string) =>
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find((url) => new URL(url).pathname === path) ?? path;
+    const { taskAgentsBackend, taskSchedulesBackend } = await import(
+      loaded("/src/services/taskAgents.ts")
+    );
+    const w = window as any;
+    w.isTauri = true;
+    w.__TAURI_INTERNALS__ = {
+      invoke: async () => 1,
+      transformCallback: () => 0,
+    };
+    w.__forced = [];
+    const template = w.__tasks.doc.tasks[0] ?? {
+      descriptionMarkdown: "",
+      priority: "medium",
+      labels: [],
+    };
+    w.__tasks.doc.tasks = ["Kept", "Broken"].map((id, orderKey) => ({
+      ...template,
+      id,
+      title: id,
+      status: "done",
+      orderKey,
+    }));
+    taskSchedulesBackend.list = async () => [];
+    taskAgentsBackend.sessions = async () =>
+      ["Kept", "Broken"].map((taskId) => ({
+        taskId,
+        provider: "claude",
+        state: "closed",
+        workspace: { mode: "local", workspace: { branch: "x" } },
+        messages: [],
+        approvals: [],
+        terminal: null,
+      })) as any;
+    taskAgentsBackend.discard = async (id: string, force?: boolean) => {
+      w.__forced.push([id, force]);
+      if (id === "Broken") throw new Error("not a git repository");
+      return "It was kept in /data/kept.";
+    };
+    await (
+      await import(loaded("/src/plugins/tasks/agentSessions.ts"))
+    ).refreshAgentSessions();
+  });
+  await openTasks(page);
+  await section(page, "Done").getByRole("button", { name: "Clear" }).click();
+  await page
+    .getByRole("dialog", { name: "Clear Done tasks" })
+    .getByRole("button", { name: "Delete" })
+    .click();
+  await expect.poll(async () => (await fake(page)).tasks).toHaveLength(0);
+  expect(await page.evaluate(() => (window as any).__forced)).toEqual([
+    ["Kept", true],
+    ["Broken", true],
+  ]);
+  const toast = page.locator(".toast");
+  await expect(toast).toContainText("It was kept in /data/kept.");
+  await expect(toast).toContainText("not a git repository");
 });

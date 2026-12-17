@@ -63,6 +63,7 @@ import {
 import { createSession } from "./terminal-core/sessions";
 import {
   setFolderBrowser,
+  setConfirm,
   setReporter,
   setModuleFiles,
   setPicker,
@@ -235,6 +236,14 @@ type PickOptions = {
   selected?: string;
   preview?: (id: string | null) => void;
 };
+/** A module's question over the corner (`confirmAction`). */
+type CornerQuestion = {
+  title: string;
+  text: string;
+  action: string;
+  at: number;
+  answer: (yes: boolean) => void;
+};
 type Question = {
   title: string;
   message: string;
@@ -329,6 +338,10 @@ export default function App() {
       null,
     ),
     [question, setQuestion] = useState<Question | null>(null);
+  const [cornerQuestion, setCornerQuestion] = useState<CornerQuestion | null>(
+    null,
+  );
+  const askedInCorner = useRef<CornerQuestion | null>(null);
   const [about, setAbout] = useState(false);
   const [recoveries, setRecoveries] = useState<Recovery[]>([]);
   const [preferences, setPreferences] = useState(defaultPreferences);
@@ -850,6 +863,27 @@ export default function App() {
     if (bound) void bound.module.files.save(bound.item.id, as).catch(report);
     // The IDE's empty code area has nothing to save.
     if (active && !isEmptyArea(active.id)) void save(active.id, as);
+  }
+  /** A module's yes/no question as a toast; a newer question cancels the one shown. */
+  function confirmInCorner(title: string, text: string, action: string) {
+    askedInCorner.current?.answer(false);
+    return new Promise<boolean>((resolve) => {
+      const opener = document.activeElement as HTMLElement | null;
+      const question: CornerQuestion = {
+        title,
+        text,
+        action,
+        at: Date.now(),
+        answer(yes) {
+          askedInCorner.current = null;
+          setCornerQuestion(null);
+          if (opener?.isConnected) opener.focus({ preventScroll: true });
+          resolve(yes);
+        },
+      };
+      askedInCorner.current = question;
+      setCornerQuestion(question);
+    });
   }
   function ask(title: string, message: string, choices: string[]) {
     return new Promise<string>((resolve) =>
@@ -2024,6 +2058,7 @@ export default function App() {
     setPicker((title, items, options) => choose(title, items, options));
     setFolderBrowser((title) => browseFolder(title));
     setReporter(report);
+    setConfirm(confirmInCorner);
     setHost({
       showCode: (id, options) => place(id, codeEditor, options?.side),
       showDrawing: (path, options) => {
@@ -2147,6 +2182,7 @@ export default function App() {
       setPicker(null);
       setFolderBrowser(null);
       setReporter(null);
+      setConfirm(null);
       beforeSave.delete(formatBeforeSave);
       afterSave.delete(analyzeAfterSave);
     };
@@ -3259,6 +3295,37 @@ export default function App() {
                 )}
               </div>
             </>
+          )}
+        </Toast>
+        {/* Its user pressed something to get here, so it takes the focus (the button that changes nothing). */}
+        <Toast value={cornerQuestion}>
+          {(question) => (
+            <div
+              key={question.at}
+              className="toast-question"
+              role="group"
+              aria-label={question.title}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape") return;
+                event.preventDefault();
+                event.stopPropagation();
+                question.answer(false);
+              }}
+            >
+              <span className="toast-title">{question.title}</span>
+              <span className="toast-text">{question.text}</span>
+              <div className="toast-actions">
+                <button autoFocus onClick={() => question.answer(false)}>
+                  Keep as is
+                </button>
+                <button
+                  className="primary"
+                  onClick={() => question.answer(true)}
+                >
+                  {question.action}
+                </button>
+              </div>
+            </div>
           )}
         </Toast>
         <Toast

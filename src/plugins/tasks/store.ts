@@ -99,7 +99,10 @@ export async function refresh() {
   try {
     apply(await tasksBackend.snapshot());
   } catch (error) {
-    store.loadError = message(error);
+    const reason = message(error);
+    // With tasks shown the reason is a notice, once; without them the panel says it.
+    if (store.document && reason !== store.loadError) report(reason);
+    store.loadError = reason;
   } finally {
     store.loading = false;
     emit();
@@ -127,6 +130,20 @@ async function run(request: () => Promise<TasksDocument>) {
   const error = await attempt(request);
   if (error !== null) report(error);
   return error === null;
+}
+/** Ends the agent work of Done tasks; what stayed (or went wrong) holds nothing back. */
+async function dropWork(ids: string[]) {
+  const notes: string[] = [];
+  for (const id of ids) {
+    if (!agentSessionFor(id)) continue;
+    try {
+      const kept = await taskAgentsBackend.discard(id, true);
+      if (kept) notes.push(kept);
+    } catch (failure) {
+      notes.push(message(failure));
+    }
+  }
+  return notes;
 }
 export const tasks = {
   select: (selection: Selection) => run(() => tasksBackend.select(selection)),
@@ -163,33 +180,36 @@ export const tasks = {
     after: string | null,
   ) => run(() => tasksBackend.moveTask(id, status, before, after)),
   // A task with agent work loses it first (its clean folder, its session); a folder with
-  // changes keeps the task, with the reason as the error.
-  remove: (id: string) =>
-    run(async () => {
-      if (agentSessionFor(id)) await taskAgentsBackend.discard(id);
+  // changes keeps the task, with the reason as the error. A Done task always goes.
+  async remove(id: string) {
+    const done =
+      store.document?.tasks.find((task) => task.id === id)?.status === "done";
+    const notes = done ? await dropWork([id]) : [];
+    const removed = await run(async () => {
+      if (!done && agentSessionFor(id)) await taskAgentsBackend.discard(id);
       return tasksBackend.deleteTask(id);
-    }),
-  /** Clear Done: tasks with agent work lose it first; one whose folder has changes keeps
-   * its task, and the first such reason is shown. */
-  clearDone: (ids: string[]) =>
-    run(async () => {
-      const clear: string[] = [];
-      let kept: unknown = null;
-      for (const id of ids) {
-        try {
-          if (agentSessionFor(id)) await taskAgentsBackend.discard(id);
-          clear.push(id);
-        } catch (failure) {
-          kept ??= failure;
-        }
-      }
-      const document = await tasksBackend.clearDone(clear);
-      if (kept) {
-        apply(document);
-        throw kept;
-      }
-      return document;
-    }),
+    });
+    if (removed && notes.length) report(notes.join("\n"));
+    return removed;
+  },
+  /** Clear Done: the tasks go whatever their agent work looks like; a folder that could not
+   * be removed safely stays on the disk, and a notice says where. */
+  async clearDone(ids: string[]) {
+    const notes = await dropWork(ids);
+    const cleared = await run(() => tasksBackend.clearDone(ids));
+    if (cleared && notes.length) report(notes.join("\n"));
+    return cleared;
+  },
+  /** Cancel: the agent stops, its session goes and the task is in To Do again (`move` puts
+   * it there). A notice says what was kept, and where. Throws why it could not. */
+  async cancelWork(
+    id: string,
+    move: () => Promise<unknown> = () => tasks.update(id, { status: "todo" }),
+  ) {
+    const kept = await taskAgentsBackend.cancel(id);
+    await move();
+    if (kept) report(kept);
+  },
 };
 
 const key = (task: string, field: DraftField) => `${task}:${field}`;
@@ -242,8 +262,10 @@ export function commit(task: string, field: DraftField): Promise<boolean> {
     );
     draft.saving = null;
     if (drafts.get(id) === draft) {
-      if (error) draft.error = error;
-      else if (draft.value === value) drafts.delete(id);
+      if (error) {
+        draft.error = error;
+        report(error);
+      } else if (draft.value === value) drafts.delete(id);
     }
     emit();
     return error === null;

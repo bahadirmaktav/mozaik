@@ -40,7 +40,14 @@ interface Handlers {
   pick: Picker | null;
   browse: FolderBrowse | null;
   report: ((error: unknown) => void) | null;
+  confirm: Confirm | null;
 }
+/** A question over the window's corner; `action` names the button that says yes. */
+export type Confirm = (
+  title: string,
+  text: string,
+  action: string,
+) => Promise<boolean>;
 /** A folder typed or browsed to in the palette, from the new terminals' start folder. */
 export type FolderBrowse = (title: string) => Promise<string | null>;
 const handlers: Handlers = {
@@ -50,6 +57,7 @@ const handlers: Handlers = {
   pick: null,
   browse: null,
   report: null,
+  confirm: null,
 };
 
 export function setTextOpener(opener: TextOpener | null) {
@@ -71,6 +79,13 @@ export function setFolderBrowser(browse: FolderBrowse | null) {
 }
 export function setReporter(report: ((error: unknown) => void) | null) {
   handlers.report = report;
+}
+export function setConfirm(confirm: Confirm | null) {
+  handlers.confirm = confirm;
+}
+/** Asks in the window's corner, as its notices show; false when cancelled. */
+export function confirmAction(title: string, text: string, action: string) {
+  return handlers.confirm?.(title, text, action) ?? Promise.resolve(false);
 }
 /** Shows a failure as the workspace's notice. */
 export function report(error: unknown) {

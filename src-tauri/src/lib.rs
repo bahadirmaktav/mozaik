@@ -328,6 +328,7 @@ pub fn run() {
             task_agents::task_local_branches,
             task_agents::task_recent_repositories,
             task_agent_processes::task_agent_discard,
+            task_agent_processes::task_agent_cancel,
             task_agent_processes::task_agent_models,
             task_schedules::task_schedules,
             task_schedules::task_schedule_local,

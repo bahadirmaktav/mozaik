@@ -354,6 +354,46 @@ export const ComputerIcon = () => (
   </Icon>
 );
 
+/** A prompt in a window: a terminal. */
+export const TerminalIcon = () => (
+  <Icon>
+    <path d="M0.5 1.5h9v7h-9zM2.2 3.5L3.8 5 2.2 6.5M4.8 6.5h2.4" />
+  </Icon>
+);
+
+/** Arrows to two corners: show over the whole board; and back. */
+export const ExpandIcon = () => (
+  <Icon>
+    <path d="M6 0.8h3.2V4M9.2 0.8L5.8 4.2M4 9.2H0.8V6M0.8 9.2l3.4-3.4" />
+  </Icon>
+);
+export const ShrinkIcon = () => (
+  <Icon>
+    <path d="M9 4.2H5.8V1M5.8 4.2L9.4 0.6M1 5.8h3.2V9M4.2 5.8L0.6 9.4" />
+  </Icon>
+);
+
+/** Angle brackets: open in the IDE. */
+export const CodeIcon = () => (
+  <Icon>
+    <path d="M3 2L0.5 5 3 8M7 2l2.5 3L7 8" />
+  </Icon>
+);
+
+export const CheckIcon = () => (
+  <Icon>
+    <path d="M1 5.5l2.7 2.7L9 2" strokeWidth="1.4" />
+  </Icon>
+);
+
+/** An eye: hand over for review. */
+export const ReviewIcon = () => (
+  <Icon>
+    <path d="M0.5 5C2.5 1.2 7.5 1.2 9.5 5 7.5 8.8 2.5 8.8 0.5 5z" />
+    <circle cx="5" cy="5" r="1.4" />
+  </Icon>
+);
+
 /** A circular arrow: refresh. */
 export const RefreshIcon = () => (
   <Icon>

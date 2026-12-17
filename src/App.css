@@ -1177,11 +1177,15 @@ button.danger:hover {
     animation: none;
   }
 }
-/* A JIRA task's details: a line and the key in its project's color, as on its card. */
-.task-detail.in-project {
+/* The details' header between two lines, with the key, in its source's color: a JIRA task's
+   project, as on its card, or the accent for a local task. */
+.task-detail {
   border-top: 2px solid var(--label-color);
 }
-.task-detail.in-project .task-detail-key {
+.task-detail > .tasks-toolbar {
+  border-bottom: 2px solid var(--label-color);
+}
+.task-detail .task-detail-key {
   color: var(--label-color);
 }
 .task-detail-key {
@@ -1619,14 +1623,30 @@ button.danger:hover {
 .task-mr-state.mr-closed {
   color: var(--warning);
 }
-.task-mr-refresh {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 4px;
+/* The session's actions: icons of one size, named on hover. */
+.task-icon-action {
+  display: inline-grid;
+  place-items: center;
+  width: calc(26px * var(--ide-zoom));
+  height: calc(26px * var(--ide-zoom));
+  padding: 0;
 }
-.task-mr-refresh svg {
-  width: 12px;
-  height: 12px;
+.task-icon-action .icon {
+  width: calc(12px * var(--ide-zoom));
+  height: calc(12px * var(--ide-zoom));
+}
+.task-icon-action.primary {
+  color: var(--accent);
+}
+.task-icon-action.danger {
+  color: var(--danger);
+}
+.task-icon-action[aria-pressed="true"] {
+  background: var(--selected);
+}
+.task-icon-action:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 /* Start work under the description's Agent name. */
 .task-start-form {
@@ -1658,7 +1678,7 @@ button.danger:hover {
 .task-start-row .select-field {
   min-width: 0;
 }
-/* Base ref and Branch side by side. */
+/* Base branch and Branch side by side. */
 .task-start-row.pair {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -2241,41 +2261,32 @@ p.task-start-hint {
   color: var(--text);
   font-weight: 600;
 }
+/* Every field of the details has one height and text size, read only or not. */
+.task-title-input,
+.task-title-text,
+.task-fields select,
+.task-label-chips,
+.task-start-form input,
+.task-start-form select {
+  box-sizing: border-box;
+  min-height: calc(32px * var(--ide-zoom));
+  font-size: calc(12px * var(--ide-zoom));
+}
 .task-title-input {
   width: 100%;
   padding: 6px 8px;
-  font-size: calc(15px * var(--ide-zoom));
 }
 .task-title-input[aria-invalid="true"] {
   border-color: var(--warning);
 }
-/* A JIRA task's fields are JIRA's: shown as text, not fields. */
+/* A JIRA task's title is JIRA's: text in the field's box, which grows when it wraps. */
 .task-title-text {
   margin: 0;
-  padding: 6px 0;
-  font-size: calc(15px * var(--ide-zoom));
-  font-weight: 600;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--canvas);
   overflow-wrap: anywhere;
-}
-.task-readonly-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-/* As tall as the Status select beside it, the text in its middle: the select's padding,
-   border and line, whatever height the platform's font gives them. */
-.task-readonly-value {
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 0;
-  border-block: 1px solid transparent;
-  font-size: calc(12px * var(--ide-zoom));
-}
-/* The icon is taller than the line: it takes no height, as the select's icon. */
-.task-readonly-value .task-priority {
-  margin-block: calc(-8px * var(--ide-zoom));
 }
 /* The priority's icon inside its select, at the left. */
 .task-priority-select {
@@ -2307,21 +2318,12 @@ p.task-start-hint {
   font-size: calc(11px * var(--ide-zoom));
   white-space: nowrap;
 }
-/* A long description scrolls inside its own box, so the detail's layout stays put. */
-.task-jira-description {
-  flex: none;
-  min-width: 0;
-  max-height: min(45vh, 420px);
-  overflow: auto;
-  padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--canvas);
-}
+/* Status, Priority and Labels in equal columns, as the Agent form's rows. */
 .task-fields {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  align-items: start;
+  gap: 8px;
 }
 /* A field's name above it, as the Agent form's labels: Title and Description. */
 .task-field-name {
@@ -2337,14 +2339,9 @@ p.task-start-hint {
   gap: 4px;
 }
 .task-fields select {
-  min-width: 110px;
-  max-width: 220px;
   color: var(--text);
-  font-size: calc(12px * var(--ide-zoom));
 }
-/* Labels take the rest of the Status and Priority row, and wrap under them when narrow. */
 .task-labels-field {
-  flex: 1 1 220px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -2358,7 +2355,6 @@ p.task-start-hint {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  min-height: 32px;
   padding: 4px;
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -2386,8 +2382,8 @@ p.task-start-hint {
 }
 .task-label-input {
   box-sizing: border-box;
-  flex: 1 1 90px;
-  min-width: 90px;
+  flex: 1 1 60px;
+  min-width: 60px;
   height: 22px;
   padding: 0 4px;
   border: 0;
@@ -2397,9 +2393,10 @@ p.task-start-hint {
 .task-label-input:focus-visible {
   outline: none;
 }
+/* The description takes the details' height down to the bottom; a long one scrolls in its box. */
 .task-description {
-  flex: none;
-  min-height: 140px;
+  flex: 1 0 0;
+  min-height: 200px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -2449,6 +2446,18 @@ p.task-start-hint {
   max-height: min(45vh, 420px);
   overflow: auto;
 }
+.task-description > .task-description-box,
+.task-description .task-markdown,
+.task-description .task-preview {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+  overflow: auto;
+}
+.task-description .task-markdown {
+  height: auto;
+  resize: none;
+}
 .task-description-box > .task-modes {
   position: absolute;
   z-index: 1;
@@ -2468,6 +2477,7 @@ p.task-start-hint {
 }
 .task-markdown:focus-visible,
 .task-title-input:focus-visible,
+.task-fields select:focus-visible,
 .tasks-quick-add input:focus-visible,
 .tasks-name-input:focus-visible {
   outline: 2px solid var(--accent);
@@ -3012,6 +3022,10 @@ p.task-start-hint {
 }
 .toast.leaving {
   animation: toast-out 0.18s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+/* A question's parts are laid out as a message's. */
+.toast-question {
+  display: contents;
 }
 .toast-title {
   flex: 1 0 100%;

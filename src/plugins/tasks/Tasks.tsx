@@ -68,7 +68,7 @@ import {
   AgentDot,
   agentDotId,
   AgentWork,
-  discardQuestion,
+  askDiscard,
   failureText,
   finishWork,
   mergeRequestLabel,
@@ -301,12 +301,6 @@ export default function TasksPanel({ instanceId, focused }: ViewProps) {
     );
   return (
     <div className="tasks" ref={root} tabIndex={-1}>
-      {loadError && (
-        <div className="tasks-notice" role="alert">
-          <span>{loadError}</span>
-          <button onClick={() => void refresh()}>Retry</button>
-        </div>
-      )}
       <ListScreen
         doc={doc}
         view={view}
@@ -366,7 +360,10 @@ export default function TasksPanel({ instanceId, focused }: ViewProps) {
             <p>
               Its agent work goes too: the agent stops and its worktree or clone
               is removed (the branch stays). A folder with uncommitted or
-              unpushed changes keeps the task.
+              unpushed changes{" "}
+              {prompt.task.status === "done"
+                ? "stays on the disk."
+                : "keeps the task."}
             </p>
           )}
           <div className="dialog-actions">
@@ -416,7 +413,7 @@ function ClearDoneDialog({
   scope: string;
   onClose: () => void;
 }) {
-  const withAgents = done.filter((t) => agentSessionFor(t.id)).length;
+  const withAgents = done.some((t) => agentSessionFor(t.id));
   const count = done.length === 1 ? "1 Done task" : `${done.length} Done tasks`;
   return (
     <Dialog title="Clear Done tasks" onCancel={onClose}>
@@ -424,11 +421,11 @@ function ClearDoneDialog({
         {count}
         {scope} will be deleted permanently. This cannot be undone.
       </p>
-      {withAgents > 0 && (
+      {withAgents && (
         <p>
           Their agent work goes too: the worktree or clone is removed (the
-          branch stays). A folder with uncommitted or unpushed changes keeps its
-          task.
+          branch stays). Only a folder with uncommitted or unpushed changes, or
+          one that cannot be checked, stays on the disk.
         </p>
       )}
       <div className="dialog-actions">
@@ -960,10 +957,8 @@ async function changeColumn(
           await taskAgentsBackend.toReview(task.id);
         else if (next.kind === "publish")
           await taskAgentsBackend.retryPublish(task.id);
-        else if (window.confirm(discardQuestion(session))) {
-          await taskAgentsBackend.discard(task.id);
-          await move();
-        }
+        else if (await askDiscard(session))
+          await tasks.cancelWork(task.id, move);
       } catch (failure) {
         report(failureText(failure));
       }
@@ -1020,7 +1015,7 @@ async function startKept(
       const existingBranch = branches.local.includes(branch);
       const baseRef = kept.baseRef || branches.current || "";
       if (!existingBranch && !baseRef)
-        throw new Error("Choose the base ref in the task's details first");
+        throw new Error("Choose the base branch in the task's details first");
       await replaceSchedule();
       await taskAgentsBackend.startLocal({
         taskId: task.id,
@@ -1094,7 +1089,6 @@ function QuickAdd({
   onClose: () => void;
 }) {
   const [title, setTitle] = useState(""),
-    [error, setError] = useState<string | null>(null),
     [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<JiraSearchResult[] | null>(null);
@@ -1113,9 +1107,8 @@ function QuickAdd({
           if (!live) return;
           setResults(found);
           setActive(0);
-          setError(null);
         } catch (failure) {
-          if (live) setError(failureText(failure));
+          if (live) report(failureText(failure));
         } finally {
           if (live) setSearching(false);
         }
@@ -1132,7 +1125,7 @@ function QuickAdd({
     setBusy(true);
     const failure = await tasks.jiraAdd(issue.key, status);
     setBusy(false);
-    setError(failure);
+    if (failure) report(failure);
   }
   async function submit() {
     if (kind === "jira") return add(results?.[active]);
@@ -1140,8 +1133,8 @@ function QuickAdd({
     setBusy(true);
     const failure = await tasks.createTask(labels, status, title);
     setBusy(false);
-    setError(failure);
-    if (!failure) setTitle("");
+    if (failure) report(failure);
+    else setTitle("");
   }
   const typed = kind === "jira" ? query : title;
   return (
@@ -1188,7 +1181,6 @@ function QuickAdd({
               type="button"
               aria-pressed={kind === option}
               onClick={() => {
-                setError(null);
                 setKind(option);
               }}
             >
@@ -1260,11 +1252,6 @@ function QuickAdd({
                 : ""}
           </p>
         </>
-      )}
-      {error && (
-        <p className="tasks-error" role="alert">
-          {error}
-        </p>
       )}
     </form>
   );
@@ -1366,16 +1353,17 @@ function TaskDetail({
       : title || description
         ? "Unsaved changes"
         : "Saved";
-  // A JIRA task's header takes its project's color, as its key on the card.
-  const projectColor = task.jira
-    ? (projectColors(doc).get(projectKey(task.jira.key)) ?? null)
-    : null;
+  // The header takes the color of a JIRA task's project, as its key on the card; a local
+  // task's is the accent.
+  const sourceColor =
+    (task.jira && projectColors(doc).get(projectKey(task.jira.key))) ||
+    "var(--accent)";
   return (
     <aside
       ref={panel}
-      className={`task-detail${closing ? " closing" : ""}${expanded && tab === "session" ? " expanded" : ""}${projectColor ? " in-project" : ""}`}
+      className={`task-detail${closing ? " closing" : ""}${expanded && tab === "session" ? " expanded" : ""}`}
       style={{
-        ...(projectColor ? tint(projectColor) : undefined),
+        ...tint(sourceColor),
         ...(width ? { [DETAIL_WIDTH]: `${width}px` } : undefined),
       }}
       onAnimationEnd={(event) => {
@@ -1444,7 +1432,7 @@ function TaskDetail({
               : undefined
           }
         >
-          {projectColor && <span className="task-project" aria-hidden="true" />}
+          <span className="task-project" aria-hidden="true" />
           <span>{task.jira ? `JIRA · ${task.jira.key}` : "Local"}</span>
         </span>
         {task.jira && (
@@ -1555,7 +1543,8 @@ function TaskDetail({
                 }
               }}
             />
-            {title?.error && (
+            {/* Only what the field itself refuses; a failed save is the window's notice. */}
+            {title?.error && !title.value.trim() && (
               <p className="tasks-error" role="alert">
                 {title.error}
               </p>
@@ -1588,22 +1577,30 @@ function TaskDetail({
               ))}
             </Select>
           </label>
-          {task.jira ? (
-            <div className="task-readonly-field">
-              <span>Priority</span>
-              <span className="task-readonly-value">
-                {task.jira.priorityName && (
-                  <PriorityIcon level={priorityLevel(task.jira.priorityName)} />
-                )}
-                {task.jira.priorityName || "None"}
-              </span>
-            </div>
-          ) : (
-            // The card's icon inside the select, before the chosen level.
-            <label>
-              <span>Priority</span>
-              <span className="task-priority-select">
-                <PriorityIcon level={task.priority} />
+          {/* The card's icon inside the select, before the level; JIRA's cannot be changed. */}
+          <label>
+            <span>Priority</span>
+            <span className="task-priority-select">
+              {(!task.jira || task.jira.priorityName) && (
+                <PriorityIcon
+                  level={
+                    task.jira
+                      ? priorityLevel(task.jira.priorityName)
+                      : task.priority
+                  }
+                />
+              )}
+              {task.jira ? (
+                <Select
+                  disabled
+                  title="JIRA's priority, read only"
+                  value="jira"
+                >
+                  <option value="jira">
+                    {task.jira.priorityName || "None"}
+                  </option>
+                </Select>
+              ) : (
                 <Select
                   value={task.priority}
                   onChange={(event) =>
@@ -1618,9 +1615,9 @@ function TaskDetail({
                     </option>
                   ))}
                 </Select>
-              </span>
-            </label>
-          )}
+              )}
+            </span>
+          </label>
           {/* Beside Priority; it wraps under them when the panel is narrow. */}
           {task.jira ? (
             <div className="task-labels-field" role="group" aria-label="Labels">
@@ -1653,7 +1650,7 @@ function TaskDetail({
             </span>
             <Markdown
               source={task.jira.descriptionMarkdown}
-              className="task-preview task-jira-description"
+              className="task-preview"
               label="JIRA description"
               empty="No description in JIRA"
             />
@@ -1700,11 +1697,6 @@ function TaskDetail({
                 />
               )}
             </div>
-            {description?.error && (
-              <p className="tasks-error" role="alert">
-                {description.error}
-              </p>
-            )}
           </div>
         )}
       </div>
@@ -1787,7 +1779,7 @@ function AgentSetup({ session }: { session: AgentSession }) {
         <>
           {locked("Repository", plainPath(place.workspace.repository))}
           <div className="task-start-row pair">
-            {choice("Base ref", place.workspace.baseRef)}
+            {choice("Base branch", place.workspace.baseRef)}
             {locked("Branch", place.workspace.branch)}
           </div>
         </>
@@ -2016,7 +2008,7 @@ function StartWorkForm({
       defaultBranch,
   );
   // A typed name that is one of the repository's local branches checks that branch out;
-  // any other name is a new branch from the base ref.
+  // any other name is a new branch from the base branch.
   const existingBranch = !!branches?.local.includes(branch.trim());
   const [projects, setProjects] = useState<GitLabProject[] | null>(null);
   const [projectId, setProjectId] = useState(0);
@@ -2042,7 +2034,6 @@ function StartWorkForm({
     cancelled ? scheduleInputTime(cancelled.at) : "",
   );
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   // A new branch must follow the branch name rule (Rust checks it again on start).
   const branchRule = useBranchRule();
   const newBranch =
@@ -2064,7 +2055,7 @@ function StartWorkForm({
         : branches.checkedOut.includes(branch.trim())
           ? `${branch.trim()} is checked out in another worktree; give the task a new branch.`
           : branch.trim() === baseRef
-            ? "The branch must differ from the base ref; give the task a new branch."
+            ? "The branch must differ from the base branch; give the task a new branch."
             : null
       : targetBranch && sourceBranch.trim() === targetBranch
         ? "The source branch must differ from the target branch; give the task a new branch."
@@ -2129,7 +2120,7 @@ function StartWorkForm({
             "",
         );
       },
-      (failure) => live && setError(failureText(failure)),
+      (failure) => live && report(failureText(failure)),
     );
     return () => {
       live = false;
@@ -2152,7 +2143,7 @@ function StartWorkForm({
       (failure) => {
         if (!live) return;
         setProjects([]);
-        setError(failureText(failure));
+        report(failureText(failure));
       },
     );
     return () => {
@@ -2182,7 +2173,7 @@ function StartWorkForm({
       (failure) => {
         if (!live) return;
         setRemoteBranches([]);
-        setError(failureText(failure));
+        report(failureText(failure));
       },
     );
     return () => {
@@ -2232,7 +2223,6 @@ function StartWorkForm({
 
   async function start() {
     setBusy(true);
-    setError(null);
     const picked = { model: model || null, effort: effort || null };
     // The prompt the agent starts with stays the task's.
     await commit(task.id, "agentPrompt");
@@ -2295,7 +2285,7 @@ function StartWorkForm({
       setStarted(true);
       remember();
     } catch (failure) {
-      setError(failureText(failure));
+      report(failureText(failure));
     } finally {
       setBusy(false);
     }
@@ -2331,7 +2321,6 @@ function StartWorkForm({
     const path =
       choice === BROWSE ? await browseFolder("Choose Repository") : choice;
     if (!path) return;
-    setError(null);
     touched.current = true;
     setRepository(path);
   }
@@ -2348,7 +2337,6 @@ function StartWorkForm({
       projectId ? { selected: String(projectId) } : undefined,
     );
     if (!choice) return;
-    setError(null);
     touched.current = true;
     setProjectId(Number(choice));
   }
@@ -2453,7 +2441,7 @@ function StartWorkForm({
           </label>
           <div className="task-start-row pair">
             <label>
-              <span>Base ref</span>
+              <span>Base branch</span>
               <Select
                 value={baseRef}
                 disabled={!branches || existingBranch}
@@ -2500,7 +2488,7 @@ function StartWorkForm({
           {branches && branch.trim() && !branchConflict && (
             <span className="task-start-hint" role="note">
               {existingBranch
-                ? "Existing branch: the agent works on it; Base ref is not used."
+                ? "Existing branch: the agent works on it; Base branch is not used."
                 : baseRef
                   ? `New branch from ${baseRef}.`
                   : "New branch."}
@@ -2613,11 +2601,6 @@ function StartWorkForm({
             />
           )}
         </div>
-        {promptDraft?.error && (
-          <p className="tasks-error" role="alert">
-            {promptDraft.error}
-          </p>
-        )}
       </div>
       {ruleRefuses && (
         <p className="tasks-error" role="alert">
@@ -2628,11 +2611,6 @@ function StartWorkForm({
       {branchConflict && (
         <p className="tasks-error" role="alert">
           {branchConflict}
-        </p>
-      )}
-      {error && (
-        <p className="tasks-error" role="alert">
-          {error}
         </p>
       )}
       <div className="task-start-actions">
@@ -2741,7 +2719,7 @@ const scheduleInputTime = (at: number) => {
 
 /** A Start work waiting for its time (or one whose start failed), in place of the form. */
 function ScheduledStart({ schedule }: { schedule: AgentSchedule }) {
-  const { busy, error, act } = useAgentAction();
+  const { busy, act } = useAgentAction();
   const { start } = schedule;
   const request = start.request;
   return (
@@ -2805,11 +2783,6 @@ function ScheduledStart({ schedule }: { schedule: AgentSchedule }) {
         <p className="muted">
           It starts at that time while Mozaik runs, or when Mozaik next starts.
           Cancel it to change the time or the settings.
-        </p>
-      )}
-      {error && (
-        <p className="tasks-error" role="alert">
-          {error}
         </p>
       )}
     </div>

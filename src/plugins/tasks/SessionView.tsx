@@ -1,6 +1,20 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { Markdown } from "../../components/Markdown";
-import { RefreshIcon } from "../../components/Icons";
+import {
+  CheckIcon,
+  CloseIcon,
+  CodeIcon,
+  ContinueIcon,
+  ShrinkIcon,
+  FolderIcon,
+  LinkIcon,
+  ExpandIcon,
+  RefreshIcon,
+  RestartIcon,
+  ReviewIcon,
+  StopIcon,
+  TerminalIcon,
+} from "../../components/Icons";
 import type { Task } from "../../services/tasks";
 import {
   taskAgentsBackend,
@@ -8,7 +22,7 @@ import {
   type AgentSession,
 } from "../../services/taskAgents";
 import { windowBackend } from "../../services/windows";
-import { report } from "../contract/workspace";
+import { confirmAction, report } from "../contract/workspace";
 import {
   agentStateLabel,
   isActive,
@@ -44,24 +58,22 @@ const mergeRequestStates: Record<string, string> = {
 export const mergeRequestLabel = (state: string | null) =>
   state ? (mergeRequestStates[state] ?? state) : "Unknown";
 
-/** Runs one agent action at a time and keeps its error for the view. */
+/** Runs one agent action at a time; a failure is the window's notice. */
 export function useAgentAction() {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   async function act(action: () => Promise<unknown>) {
     setBusy(true);
-    setError(null);
     try {
       await action();
       return true;
     } catch (failure) {
-      setError(failureText(failure));
+      report(failureText(failure));
       return false;
     } finally {
       setBusy(false);
     }
   }
-  return { busy, error, act };
+  return { busy, act };
 }
 
 const presenceText: Record<Presence, string> = {
@@ -112,18 +124,28 @@ const noChanges = (session: AgentSession) =>
 /** What Continue asks of a stopped, failed or interrupted agent. */
 const continueInstruction = "Continue where you stopped and finish the task.";
 
-/** What discarding a session confirms: it and its folder go (Rust keeps a folder with
- * changes), and the work can start again from To Do. */
-export function discardQuestion(session: AgentSession) {
+/** Asks before a session goes and its task is in To Do again (Cancel, or the card moved
+ * there): nothing the agent wrote is lost (`task_agent_cancel`). */
+export function askDiscard(session: AgentSession) {
   if (session.state === "closed")
-    return "Move this finished task back to To Do? The record of its agent session is removed; its branch and merge request stay.";
+    return confirmAction(
+      "Move back to To Do",
+      "The record of this task's agent session is removed; its branch and merge request stay.",
+      "Move to To Do",
+    );
   const kept =
     session.workspace.mode === "local"
-      ? `The worktree is removed; branch ${session.workspace.workspace.branch} and its commits stay.`
-      : session.workspace.workspace.mergeRequestUrl
-        ? "The task's clone is removed; the merge request stays on GitLab."
-        : "The task's clone is removed.";
-  return `Discard this agent session and move the task back to To Do? ${kept} A folder with uncommitted or unpushed changes is kept, and the session stays.`;
+      ? `Unfinished changes are committed to ${session.workspace.workspace.branch}, then the worktree is removed.`
+      : `The task's clone is removed, or kept aside if it has work that was not pushed.${
+          session.workspace.workspace.mergeRequestUrl
+            ? " The merge request stays on GitLab."
+            : ""
+        }`;
+  return confirmAction(
+    "Cancel the agent's work",
+    `The agent stops, its session closes and the task goes back to To Do. ${kept}`,
+    "Move to To Do",
+  );
 }
 
 /** Finish, or a move to Done, of a task with agent work (decision 047): never held back by
@@ -133,9 +155,11 @@ export function discardQuestion(session: AgentSession) {
 export async function finishWork(session: AgentSession) {
   if (
     session.state !== "review" &&
-    !window.confirm(
-      "The agent's last turn was not committed or published. Mark the task Done anyway? A folder with changes is kept for you to clean up.",
-    )
+    !(await confirmAction(
+      "Finish without a published turn",
+      "The agent's last turn was not committed or published. A folder with changes is kept for you to clean up.",
+      "Mark Done",
+    ))
   )
     return;
   const result = await taskAgentsBackend.complete(session.taskId);
@@ -143,6 +167,41 @@ export async function finishWork(session: AgentSession) {
 }
 
 const activeStates = ["starting", "running", "needs_input", "needs_approval"];
+
+/** A session's action as an icon; its name and what it does show on hover. */
+function IconAction({
+  label,
+  title = label,
+  icon,
+  primary,
+  danger,
+  pressed,
+  disabled,
+  onClick,
+}: {
+  label: string;
+  title?: string;
+  icon: ReactNode;
+  primary?: boolean;
+  danger?: boolean;
+  pressed?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`task-icon-action${primary ? " primary" : ""}${danger ? " danger" : ""}`}
+      aria-label={label}
+      aria-pressed={pressed}
+      title={title}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {icon}
+    </button>
+  );
+}
 
 /** The state and the buttons that act on the session's work. */
 function AgentActions({
@@ -162,6 +221,7 @@ function AgentActions({
 }) {
   const done = task.status === "done";
   const merged = mergedRequest(session);
+  const working = !session.closing && activeStates.includes(session.state);
   const stopped =
     !done && ["failed", "cancelled", "interrupted"].includes(session.state);
   const resumable = stopped && !merged;
@@ -202,147 +262,146 @@ function AgentActions({
       <span className="task-agent-actions">
         {mr && (
           <>
-            <button
-              type="button"
-              className="task-mr-refresh"
-              disabled={busy}
-              aria-label="Read the merge request's state again"
+            <IconAction
+              label="Read the merge request's state again"
               title="Read the merge request's state from GitLab again"
+              icon={<RefreshIcon />}
+              disabled={busy}
               onClick={() =>
                 void act(() =>
                   taskAgentsBackend.refreshMergeRequest(session.taskId),
                 )
               }
-            >
-              <RefreshIcon />
-            </button>
+            />
             {mr.url && (
-              <button
+              <IconAction
+                label="Open merge request"
+                title={`Open merge request: ${mr.url}`}
+                icon={<LinkIcon />}
                 disabled={busy}
-                title={mr.url}
                 onClick={() =>
                   void act(() =>
                     taskAgentsBackend.openMergeRequest(session.taskId),
                   )
                 }
-              >
-                Open merge request
-              </button>
+              />
             )}
           </>
         )}
         {session.state === "review" && !done && local && (
           <>
             {/* The task branch is merged in the project's own checkout. */}
-            <button
+            <IconAction
+              label="Open in IDE"
+              title={`Open in IDE: merge ${local.branch} from this folder`}
+              icon={<CodeIcon />}
               disabled={busy}
-              title={`Merge ${local.branch} from this folder`}
               onClick={() =>
                 void act(() => windowBackend.open(local.repository))
               }
-            >
-              Open in IDE
-            </button>
-            <button
+            />
+            <IconAction
+              label="Open Worktree"
+              title={`Open Worktree: ${local.worktree}`}
+              icon={<FolderIcon />}
               disabled={busy}
-              title={local.worktree}
               onClick={() => void act(() => windowBackend.open(local.worktree))}
-            >
-              Open Worktree
-            </button>
+            />
           </>
         )}
         {session.state === "publish_failed" && !done && (
-          <button
+          <IconAction
+            label="Retry publish"
+            icon={<RestartIcon />}
             disabled={busy}
             onClick={() =>
               void act(() => taskAgentsBackend.retryPublish(session.taskId))
             }
-          >
-            Retry publish
-          </button>
-        )}
-        {stopped && (
-          <button
-            disabled={busy}
-            title="End this session and start the work again"
-            onClick={() => {
-              if (window.confirm(discardQuestion(session)))
-                void act(async () => {
-                  await taskAgentsBackend.discard(session.taskId);
-                  await tasks.update(session.taskId, { status: "todo" });
-                });
-            }}
-          >
-            Cancel
-          </button>
+          />
         )}
         {resumable && (
-          <button
+          <IconAction
+            label="Continue"
+            title="Continue: tell the agent to go on with the task"
+            icon={<ContinueIcon />}
             disabled={busy}
-            title="Tell the agent to go on with the task"
             onClick={() =>
               void act(() =>
                 taskAgentsBackend.followUp(session.taskId, continueInstruction),
               )
             }
-          >
-            Continue
-          </button>
+          />
         )}
         {!ended && !session.terminal && (
-          <button
+          <IconAction
+            label="Open Terminal"
+            title="Open Terminal: the agent on this conversation again"
+            icon={<TerminalIcon />}
             disabled={busy}
-            title="Open the agent on this conversation again"
             onClick={() =>
               void act(() => taskAgentsBackend.openTerminal(session.taskId))
             }
-          >
-            Open Terminal
-          </button>
+          />
         )}
-        {!ended &&
-          (stopped ||
-            (session.terminal && activeStates.includes(session.state))) && (
-            <button
-              disabled={busy}
-              title="End the turn here: commit what is done and move the task to In Review"
-              onClick={() =>
-                void act(() => taskAgentsBackend.toReview(session.taskId))
-              }
-            >
-              To Review
-            </button>
-          )}
-        {activeStates.includes(session.state) && (
-          <button
+        {!ended && (stopped || (session.terminal && working)) && (
+          <IconAction
+            label="To Review"
+            title="To Review: end the turn here, commit what is done and move the task to In Review"
+            icon={<ReviewIcon />}
             disabled={busy}
-            title="End the agent and its terminal; Escape in the terminal only stops its turn"
+            onClick={() =>
+              void act(() => taskAgentsBackend.toReview(session.taskId))
+            }
+          />
+        )}
+        {working && (
+          <IconAction
+            label="Stop agent"
+            title="Stop agent: end it and its terminal but keep the session; Escape in the terminal only stops its turn"
+            icon={<StopIcon />}
+            disabled={busy}
             onClick={() =>
               void act(() => taskAgentsBackend.stop(session.taskId))
             }
-          >
-            Stop agent
-          </button>
+          />
+        )}
+        {!ended && (stopped || working) && (
+          <IconAction
+            label="Cancel"
+            title="Cancel: stop the work, close the session and move the task back to To Do"
+            icon={<CloseIcon />}
+            danger
+            disabled={busy}
+            onClick={() =>
+              void act(async () => {
+                if (await askDiscard(session))
+                  await tasks.cancelWork(session.taskId);
+              })
+            }
+          />
         )}
         {finishable && (
-          <button
-            className="primary"
+          <IconAction
+            label="Finish"
+            title="Finish: mark the task Done, pull its branch, write the JIRA report if Tasks settings ask for one, then close the session"
+            icon={<CheckIcon />}
+            primary
             disabled={busy}
-            title="Mark the task Done: pull its branch, write the JIRA report if Tasks settings ask for one, then close the session"
             onClick={() => void act(() => finishWork(session))}
-          >
-            Finish
-          </button>
+          />
         )}
         {session.terminal && (
-          <button
-            aria-pressed={expanded}
-            title="Show the terminal over the whole board"
+          <IconAction
+            label={expanded ? "Restore" : "Expand"}
+            title={
+              expanded
+                ? "Restore the details beside the board"
+                : "Expand: show the terminal over the whole board"
+            }
+            icon={expanded ? <ShrinkIcon /> : <ExpandIcon />}
+            pressed={expanded}
             onClick={() => expand(!expanded)}
-          >
-            {expanded ? "Restore" : "Expand"}
-          </button>
+          />
         )}
       </span>
     </header>
@@ -366,7 +425,7 @@ export function AgentWork({
   expand: (expanded: boolean) => void;
 }) {
   const working = session.state === "running" || session.state === "starting";
-  const { busy, error, act } = useAgentAction();
+  const { busy, act } = useAgentAction();
   const [terminal, setTerminal] = useState<string | null>(null);
   useEffect(
     () =>
@@ -465,11 +524,6 @@ export function AgentWork({
       </div>
       {session.publishError && session.state === "publish_failed" && (
         <p className="tasks-error">{session.publishError}</p>
-      )}
-      {error && (
-        <p className="tasks-error" role="alert">
-          {error}
-        </p>
       )}
     </section>
   );
