@@ -17,6 +17,7 @@
     "format:check": "prettier --check src tests scripts *.ts *.json *.html *.md docs .github",
     "benchmark:editor": "node scripts/benchmark-editor.mjs",
     "conpty": "node scripts/conpty.mjs",
+    "tasks:sandbox": "node scripts/tasks-sandbox.mjs",
     "package:windows": "tauri build --bundles nsis --config src-tauri/tauri.conpty.conf.json"
   },
   "dependencies": {
