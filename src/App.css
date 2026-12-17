@@ -2349,6 +2349,8 @@ p.task-start-hint {
 /* Labels in one box as tall as the Status and Priority selects: the chips and the Add label
    field inside it, the box growing when they wrap. */
 .task-label-chips {
+  /* What the field's height leaves inside the padding and border, at every zoom. */
+  --chip-height: calc(32px * var(--ide-zoom) - 10px);
   box-sizing: border-box;
   display: flex;
   flex-wrap: wrap;
@@ -2365,9 +2367,9 @@ p.task-start-hint {
 }
 .task-label-chips .task-label-name {
   box-sizing: border-box;
-  height: 22px;
+  height: var(--chip-height);
   font-size: calc(12px * var(--ide-zoom));
-  line-height: 22px;
+  line-height: var(--chip-height);
 }
 .task-label-remove {
   display: inline-flex;
@@ -2383,7 +2385,7 @@ p.task-start-hint {
   box-sizing: border-box;
   flex: 1 1 60px;
   min-width: 60px;
-  height: 22px;
+  height: var(--chip-height);
   padding: 0 4px;
   border: 0;
   background: transparent;
@@ -2391,6 +2393,14 @@ p.task-start-hint {
 }
 .task-label-input:focus-visible {
   outline: none;
+}
+/* Beside a label the field is only room to type, so it does not wrap and make the box taller. */
+.task-label-name + .task-label-input {
+  flex-basis: 24px;
+  min-width: 24px;
+}
+.task-label-name + .task-label-input::placeholder {
+  color: transparent;
 }
 /* The description takes the details' height down to the bottom; a long one scrolls in its box. */
 .task-description {
