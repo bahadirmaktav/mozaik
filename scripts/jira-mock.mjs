@@ -2,7 +2,9 @@
 // try adding JIRA issues without a JIRA server. Development only: it keeps its issues in
 // memory and listens on the loopback interface.
 //
-//   node scripts/jira-mock.mjs [--port 8089] [--delay 0]
+//   node scripts/jira-mock.mjs [--port 8089] [--delay 0] [--sample]
+//
+// It starts without issues (`add SUMMARY` makes one), or with one sample issue.
 //
 // Comments and worklogs a Done adds are printed here. In Mozaik (Settings → Tasks) connect JIRA with origin http://127.0.0.1:8089 and any token
 // (the token "bad" is refused with 401). Every issue is the user's; those not Done are open.
@@ -56,7 +58,7 @@ const workflow = {
   10002: ["1", "3"],
 };
 
-// The one issue the server starts with: a small change in debug-playground, with a short
+// The sample issue: a small change in debug-playground, with a short
 // text and then a Markdown plan inside {noformat}.
 const description = `Inventory sınıfına stoktaki toplam ürün adedini döndüren bir fonksiyon eklenmeli. Plan aşağıda.
 
@@ -110,10 +112,12 @@ const addIssue = (summary, statusId, fields = {}, project = "MOZ") => {
 };
 // Earlier runs used the keys up to MOZ-6, which boards tried with this server may still hold.
 projectNumbers.set("MOZ", 6);
-addIssue("Inventory: toplam ürün adedini döndüren fonksiyon ekle", "1", {
-  description,
-  labels: ["test"],
-});
+if (args.includes("--sample"))
+  addIssue("Inventory: toplam ürün adedini döndüren fonksiyon ekle", "1", {
+    description,
+    labels: ["test"],
+  });
+else projectNumbers.set("MOZ", 7);
 
 let failing = false;
 

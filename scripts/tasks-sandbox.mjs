@@ -119,7 +119,7 @@ writeFileSync(
 console.log(`\nDemo repository: ${repository}\nJIRA mock: ${origin}\n`);
 const jira = spawn(
   process.execPath,
-  ["scripts/jira-mock.mjs", "--port", String(jiraPort)],
+  ["scripts/jira-mock.mjs", "--port", String(jiraPort), "--sample"],
   { stdio: ["ignore", "inherit", "inherit"] },
 );
 const app = spawn(
