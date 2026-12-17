@@ -39,7 +39,7 @@ is not Done is refused as before.
 - Title, Status, Priority and Labels have one height and text size; the last three are equal
   columns. The description reaches the panel's bottom and scrolls inside its box.
 - JIRA's priority is the local select, disabled.
-- The header lies between two lines in its source's color: the JIRA project's, or the accent for a
+- The header is framed on all four sides in its source's color: the JIRA project's, or the accent for a
   local task.
 - The session's actions are icons, named on hover and for screen readers.
 - Base ref is called **Base branch**.

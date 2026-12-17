@@ -1177,13 +1177,12 @@ button.danger:hover {
     animation: none;
   }
 }
-/* The details' header between two lines, with the key, in its source's color: a JIRA task's
-   project, as on its card, or the accent for a local task. */
-.task-detail {
-  border-top: 2px solid var(--label-color);
-}
+/* The details' header framed on all four sides, with the key, in its source's color: a JIRA
+   task's project, as on its card, or the accent for a local task. The negative margin covers the
+   panel's own left line beside the header. */
 .task-detail > .tasks-toolbar {
-  border-bottom: 2px solid var(--label-color);
+  margin-left: -1px;
+  border: 2px solid var(--label-color);
 }
 .task-detail .task-detail-key {
   color: var(--label-color);
