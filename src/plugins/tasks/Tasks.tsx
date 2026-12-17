@@ -77,7 +77,6 @@ import {
   failureText,
   finishWork,
   mergeRequestLabel,
-  PresenceDot,
   providerNames,
   useAgentAction,
 } from "./SessionView";
@@ -1327,10 +1326,7 @@ function TaskDetail({
   }
   const titleField = useRef<HTMLInputElement>(null);
   const statusField = useRef<HTMLSelectElement>(null);
-  // A task whose agent has work opens on its session, where the review goes on.
-  const [tab, setTab] = useState<DetailTab>(
-    agentSession && agentSession.state !== "closed" ? "session" : "task",
-  );
+  const [tab, setTab] = useState<DetailTab>("task");
   // Work that starts while the card is open shows its session.
   const hadSession = useRef(!!agentSession);
   useEffect(() => {
@@ -1341,7 +1337,7 @@ function TaskDetail({
   // shift the board while the panel slides in.
   useEffect(
     () =>
-      ((tab === "task" && titleField.current) || statusField.current)?.focus({
+      (titleField.current ?? statusField.current)?.focus({
         preventScroll: true,
       }),
     [],
@@ -1466,15 +1462,12 @@ function TaskDetail({
           <span className="task-jira-status" title="The issue's status in JIRA">
             {task.jira.missing
               ? "Not found in JIRA"
-              : `In JIRA: ${task.jira.statusName || "no status"}`}
+              : task.jira.statusName || "No status"}
           </span>
         )}
-        {/* A JIRA task has nothing here to save. */}
-        {!task.jira && (
-          <span className="task-save-state" role="status">
-            {state}
-          </span>
-        )}
+        <span className="task-save-state" role="status">
+          {state}
+        </span>
         {description?.error && (
           <button onClick={() => void commit(task.id, "descriptionMarkdown")}>
             Retry
@@ -1499,66 +1492,6 @@ function TaskDetail({
         >
           <CloseIcon />
         </button>
-      </div>
-      {/* What the task is and where it stands, above every tab. */}
-      <div className="task-heading">
-        {task.jira ? (
-          // A JIRA task's title, priority, labels and description are JIRA's, read only.
-          <p
-            className="task-title-text"
-            aria-label="Task title"
-            title={task.title}
-          >
-            {task.title}
-          </p>
-        ) : (
-          <input
-            ref={titleField}
-            className="task-title-input"
-            aria-label="Task title"
-            aria-invalid={!!title?.error}
-            maxLength={500}
-            value={title?.value ?? task.title}
-            onChange={(event) => setDraft(task.id, "title", event.target.value)}
-            onBlur={() => void commit(task.id, "title")}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return;
-              if (event.key === "Enter") {
-                event.preventDefault();
-                void commit(task.id, "title");
-              } else if (event.key === "Escape") {
-                event.preventDefault();
-                discardDraft(task.id, "title");
-              }
-            }}
-          />
-        )}
-        {/* The board's column; for a JIRA task too, JIRA's status is not changed. */}
-        <Select
-          ref={statusField}
-          aria-label="Status"
-          title={refusal ?? "The task's column on the board"}
-          value={task.status}
-          onChange={(event) => void changeStatus(event.target.value as Status)}
-        >
-          {statuses.map((s) => (
-            <option
-              key={s}
-              value={s}
-              disabled={
-                !!agentSession &&
-                agentMove(agentSession, task.status, s).kind === "refused"
-              }
-            >
-              {statusLabel[s]}
-            </option>
-          ))}
-        </Select>
-        {title?.error && (
-          <p className="tasks-error" role="alert">
-            {title.error}
-          </p>
-        )}
       </div>
       <div className="task-tabs" role="tablist" aria-label="Task details">
         {detailTabs.map(([id, name], index) => (
@@ -1589,7 +1522,6 @@ function TaskDetail({
             }}
           >
             {name}
-            {id === "session" && <PresenceDot session={agentSession} />}
           </button>
         ))}
       </div>
@@ -1601,7 +1533,72 @@ function TaskDetail({
         aria-labelledby={`task-tab-task-${task.id}`}
         hidden={tab !== "task"}
       >
+        {/* Named as Status and Priority are; the fields keep their own accessible names. */}
+        <span className="task-field-name" aria-hidden="true">
+          Title
+        </span>
+        {task.jira ? (
+          // A JIRA task's title, priority, labels and description are JIRA's, read only.
+          <p className="task-title-text" aria-label="Task title">
+            {task.title}
+          </p>
+        ) : (
+          <>
+            <input
+              ref={titleField}
+              className="task-title-input"
+              aria-label="Task title"
+              aria-invalid={!!title?.error}
+              maxLength={500}
+              value={title?.value ?? task.title}
+              onChange={(event) =>
+                setDraft(task.id, "title", event.target.value)
+              }
+              onBlur={() => void commit(task.id, "title")}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  void commit(task.id, "title");
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  discardDraft(task.id, "title");
+                }
+              }}
+            />
+            {title?.error && (
+              <p className="tasks-error" role="alert">
+                {title.error}
+              </p>
+            )}
+          </>
+        )}
         <div className="task-fields">
+          {/* The board's column; for a JIRA task too, JIRA's status is not changed. */}
+          <label>
+            <span>Status</span>
+            <Select
+              ref={statusField}
+              title={refusal ?? undefined}
+              value={task.status}
+              onChange={(event) =>
+                void changeStatus(event.target.value as Status)
+              }
+            >
+              {statuses.map((s) => (
+                <option
+                  key={s}
+                  value={s}
+                  disabled={
+                    !!agentSession &&
+                    agentMove(agentSession, task.status, s).kind === "refused"
+                  }
+                >
+                  {statusLabel[s]}
+                </option>
+              ))}
+            </Select>
+          </label>
           {task.jira ? (
             <div className="task-readonly-field">
               <span>Priority</span>

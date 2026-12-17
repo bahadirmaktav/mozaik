@@ -36,11 +36,11 @@ a new turn, Cancel left its card there without a session, and a Done card could 
   red after a failure, green while its terminal is open, a ring when only the conversation is
   kept, none without a session or once it closed. The words beside it stay only where the column
   does not say it already. Screen readers get them as the card's description.
-- The title and Status stand above the tabs, so they show beside the terminal too. JIRA's own
-  status reads **In JIRA: …**, so it is not taken for the board's.
-- A task with agent work opens on **Session**. Its bar says where the session stands and what
-  comes next, shows one primary action (Continue, Retry Publish or Finish), and keeps the rest in
-  a menu. Cancelled is now called **Stopped**, and Cancel **Discard Session**.
+- Cancelled is now called **Stopped**. Cancel also moves the task back to To Do, and Continue and
+  To Review are there after a failed turn too.
+- A new look of the details (title and Status above the tabs, opening on Session, a session bar
+  with one primary action and a menu) was tried and **taken back the same day**: the user did not
+  like it and will name the changes one by one. The details look as before; do not bring it back.
 
 ## Commit message
 

@@ -1,7 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Markdown } from "../../components/Markdown";
-import { Menu, type MenuItem } from "../../components/Menu";
-import { MaximizeIcon, MoreIcon } from "../../components/Icons";
+import { RefreshIcon } from "../../components/Icons";
 import type { Task } from "../../services/tasks";
 import {
   taskAgentsBackend,
@@ -74,7 +73,7 @@ const presenceText: Record<Presence, string> = {
 };
 /** A session's dot: it pulses while the agent works, is filled while its terminal is open and
  * a ring when only the conversation is kept. */
-export function PresenceDot({ session }: { session: AgentSession | null }) {
+function PresenceDot({ session }: { session: AgentSession | null }) {
   const presence = presenceOf(session);
   return (
     presence && (
@@ -143,248 +142,209 @@ export async function finishWork(session: AgentSession) {
   if (result.warning) report(result.warning);
 }
 
-/** Where the session stands, and what comes next. */
-function standing(session: AgentSession): [string, string] {
-  const mr = mergeRequestOf(session);
-  if (session.closing)
-    return [
-      "Writing the JIRA comment",
-      "The session closes once the comment is sent.",
-    ];
-  switch (session.state) {
-    case "needs_input":
-      return ["Waiting for you", "The agent asks something in its terminal."];
-    case "needs_approval":
-      return ["Waiting for approval", "Allow or deny it below."];
-    case "review":
-      if (mergedRequest(session))
-        return [`!${mr!.iid} is merged`, "Only Finish is left."];
-      return [
-        noChanges(session) ? "No changes in this turn" : "Ready for review",
-        mr
-          ? `Write in the terminal to ask for more, or merge !${mr.iid} and finish.`
-          : "Write in the terminal to ask for more, or merge the branch and finish.",
-      ];
-    case "publish_failed":
-      return [
-        "Publish failed",
-        "The work is in the task's clone, but not on GitLab.",
-      ];
-    case "failed":
-      return ["Turn failed", "Continue, or write in the terminal."];
-    case "cancelled":
-      return ["Stopped", "Continue, or take the work to review as it is."];
-    case "interrupted":
-      return [
-        "Interrupted",
-        "The agent ended before its turn did. Continue, or take the work to review as it is.",
-      ];
-    case "closed":
-      return [
-        "Finished",
-        session.cleanupRequired
-          ? "The task's folder has changes and was kept."
-          : "Move the task to To Do to start its work again.",
-      ];
-    default:
-      return [
-        "Working",
-        "Goes to In Review when this turn ends. Write in the terminal at any time.",
-      ];
-  }
-}
+const activeStates = ["starting", "running", "needs_input", "needs_approval"];
 
-/** The session's line above its terminal: where it stands, what comes next, the one or two
- * actions of that state, and the rest in a menu. */
-function SessionBar({
+/** The state and the buttons that act on the session's work. */
+function AgentActions({
   session,
+  task,
   busy,
   act,
   expanded,
   expand,
 }: {
   session: AgentSession;
+  task: Task;
   busy: boolean;
   act: (action: () => Promise<unknown>) => Promise<boolean>;
   expanded: boolean;
   expand: (expanded: boolean) => void;
 }) {
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const id = session.taskId;
-  const { state } = session;
-  const active = isActive(session);
-  const ended = state === "closed" || !!session.closing;
+  const done = task.status === "done";
+  const merged = mergedRequest(session);
+  const stopped =
+    !done && ["failed", "cancelled", "interrupted"].includes(session.state);
+  const resumable = stopped && !merged;
   const mr = mergeRequestOf(session);
+  const ended = done || session.state === "closed" || !!session.closing;
   const local =
     session.workspace.mode === "local" ? session.workspace.workspace : null;
-  const stopped = ["failed", "cancelled", "interrupted"].includes(state);
-  const [title, next] = standing(session);
-  const toReview = () => void act(() => taskAgentsBackend.toReview(id));
-  const finish = () => void act(() => finishWork(session));
-
-  const items: MenuItem[] = [];
-  if (!ended) {
-    if (active && session.terminal)
-      items.push({ label: "End Turn and Review", action: toReview });
-    if (stopped || state === "publish_failed")
-      items.push({ label: "Finish…", action: finish });
-    if (local)
-      items.push(
-        {
-          label: "Open Repository in IDE",
-          action: () => void act(() => windowBackend.open(local.repository)),
-        },
-        {
-          label: "Open Worktree in IDE",
-          action: () => void act(() => windowBackend.open(local.worktree)),
-        },
-      );
-  }
-  if (mr && !session.closing)
-    items.push({
-      label: "Read Merge Request Again",
-      action: () => void act(() => taskAgentsBackend.refreshMergeRequest(id)),
-    });
-  if (!ended && !active) {
-    if (items.length > 0) items.push("separator");
-    items.push({
-      label: "Discard Session…",
-      action: () => {
-        if (window.confirm(discardQuestion(session)))
-          void act(async () => {
-            await taskAgentsBackend.discard(id);
-            await tasks.update(id, { status: "todo" });
-          });
-      },
-    });
-  }
-
+  // Finish is the same as a move to Done: from In Review, whatever the merge request says.
+  const finishable =
+    task.status === "in_review" &&
+    !session.closing &&
+    !activeStates.includes(session.state) &&
+    session.state !== "closed";
   return (
-    <header className="task-session-bar">
-      <PresenceDot session={session} />
-      <div className="task-session-text" role="status">
-        <strong>{title}</strong>
-        <span>{next}</span>
-      </div>
+    <header>
+      <strong>{session.provider}</strong>
+      <span
+        className={`task-agent-state state-${session.closing ? "running" : session.state}`}
+      >
+        {session.closing
+          ? "Writing JIRA Comment"
+          : agentStateLabel(session.state)}
+        {noChanges(session) ? " · No changes" : ""}
+      </span>
+      {session.cleanupRequired && (
+        <span className="task-agent-state state-needs_approval">
+          Cleanup Required
+        </span>
+      )}
+      {mr && (
+        <span
+          className={`task-mr-state mr-${mr.state ?? "unknown"}`}
+          title={`Merge request !${mr.iid}: ${mergeRequestLabel(mr.state)} on GitLab, as last read`}
+        >
+          MR !{mr.iid} · {mergeRequestLabel(mr.state)}
+        </span>
+      )}
       <span className="task-agent-actions">
-        {mr?.url && (
+        {mr && (
+          <>
+            <button
+              type="button"
+              className="task-mr-refresh"
+              disabled={busy}
+              aria-label="Read the merge request's state again"
+              title="Read the merge request's state from GitLab again"
+              onClick={() =>
+                void act(() =>
+                  taskAgentsBackend.refreshMergeRequest(session.taskId),
+                )
+              }
+            >
+              <RefreshIcon />
+            </button>
+            {mr.url && (
+              <button
+                disabled={busy}
+                title={mr.url}
+                onClick={() =>
+                  void act(() =>
+                    taskAgentsBackend.openMergeRequest(session.taskId),
+                  )
+                }
+              >
+                Open merge request
+              </button>
+            )}
+          </>
+        )}
+        {session.state === "review" && !done && local && (
+          <>
+            {/* The task branch is merged in the project's own checkout. */}
+            <button
+              disabled={busy}
+              title={`Merge ${local.branch} from this folder`}
+              onClick={() =>
+                void act(() => windowBackend.open(local.repository))
+              }
+            >
+              Open in IDE
+            </button>
+            <button
+              disabled={busy}
+              title={local.worktree}
+              onClick={() => void act(() => windowBackend.open(local.worktree))}
+            >
+              Open Worktree
+            </button>
+          </>
+        )}
+        {session.state === "publish_failed" && !done && (
           <button
             disabled={busy}
-            className={`task-mr-open mr-${mr.state ?? "unknown"}`}
-            aria-label={`Open merge request !${mr.iid}, ${mergeRequestLabel(mr.state)}`}
-            title={`${mr.url}\n${mergeRequestLabel(mr.state)} on GitLab, as last read`}
             onClick={() =>
-              void act(() => taskAgentsBackend.openMergeRequest(id))
+              void act(() => taskAgentsBackend.retryPublish(session.taskId))
             }
           >
-            !{mr.iid} · {mergeRequestLabel(mr.state)}
-          </button>
-        )}
-        {!ended && !session.terminal && (
-          <button
-            disabled={busy}
-            title="Open the agent on this conversation again"
-            onClick={() => void act(() => taskAgentsBackend.openTerminal(id))}
-          >
-            Open Terminal
+            Retry publish
           </button>
         )}
         {stopped && (
           <button
             disabled={busy}
-            title="Commit what is done and move the task to In Review"
-            onClick={toReview}
+            title="End this session and start the work again"
+            onClick={() => {
+              if (window.confirm(discardQuestion(session)))
+                void act(async () => {
+                  await taskAgentsBackend.discard(session.taskId);
+                  await tasks.update(session.taskId, { status: "todo" });
+                });
+            }}
           >
-            To Review
+            Cancel
           </button>
         )}
-        {active && (
+        {resumable && (
           <button
-            disabled={busy}
-            title={
-              session.closing
-                ? "Close the session without the JIRA comment"
-                : "End the agent and its terminal; Escape in the terminal only stops its turn"
-            }
-            onClick={() => void act(() => taskAgentsBackend.stop(id))}
-          >
-            Stop
-          </button>
-        )}
-        {stopped && !mergedRequest(session) && (
-          <button
-            className="primary"
             disabled={busy}
             title="Tell the agent to go on with the task"
             onClick={() =>
               void act(() =>
-                taskAgentsBackend.followUp(id, continueInstruction),
+                taskAgentsBackend.followUp(session.taskId, continueInstruction),
               )
             }
           >
             Continue
           </button>
         )}
-        {state === "publish_failed" && (
+        {!ended && !session.terminal && (
           <button
-            className="primary"
             disabled={busy}
-            onClick={() => void act(() => taskAgentsBackend.retryPublish(id))}
+            title="Open the agent on this conversation again"
+            onClick={() =>
+              void act(() => taskAgentsBackend.openTerminal(session.taskId))
+            }
           >
-            Retry Publish
+            Open Terminal
           </button>
         )}
-        {state === "review" && !session.closing && (
+        {!ended &&
+          (stopped ||
+            (session.terminal && activeStates.includes(session.state))) && (
+            <button
+              disabled={busy}
+              title="End the turn here: commit what is done and move the task to In Review"
+              onClick={() =>
+                void act(() => taskAgentsBackend.toReview(session.taskId))
+              }
+            >
+              To Review
+            </button>
+          )}
+        {activeStates.includes(session.state) && (
+          <button
+            disabled={busy}
+            title="End the agent and its terminal; Escape in the terminal only stops its turn"
+            onClick={() =>
+              void act(() => taskAgentsBackend.stop(session.taskId))
+            }
+          >
+            Stop agent
+          </button>
+        )}
+        {finishable && (
           <button
             className="primary"
             disabled={busy}
-            title="Mark the task Done: pull its branch, write the JIRA comment if Tasks settings ask for one, then close the session"
-            onClick={finish}
+            title="Mark the task Done: pull its branch, write the JIRA report if Tasks settings ask for one, then close the session"
+            onClick={() => void act(() => finishWork(session))}
           >
             Finish
           </button>
         )}
-        {items.length > 0 && (
-          <button
-            className="task-icon-button"
-            disabled={busy}
-            aria-label="More session actions"
-            title="More"
-            aria-haspopup="menu"
-            aria-expanded={!!menu}
-            onClick={(event) => {
-              const box = event.currentTarget.getBoundingClientRect();
-              setMenu({ x: box.left, y: box.bottom + 2 });
-            }}
-          >
-            <MoreIcon />
-          </button>
-        )}
         {session.terminal && (
           <button
-            className="task-icon-button"
-            aria-label={expanded ? "Restore" : "Expand"}
             aria-pressed={expanded}
-            title={
-              expanded
-                ? "Show the board again"
-                : "Show the terminal over the whole board"
-            }
+            title="Show the terminal over the whole board"
             onClick={() => expand(!expanded)}
           >
-            <MaximizeIcon />
+            {expanded ? "Restore" : "Expand"}
           </button>
         )}
       </span>
-      {menu && (
-        <Menu
-          label="Session actions"
-          items={items}
-          x={menu.x}
-          y={menu.y}
-          onClose={() => setMenu(null)}
-        />
-      )}
     </header>
   );
 }
@@ -433,21 +393,14 @@ export function AgentWork({
   );
   return (
     <section className="task-agent-work" aria-label="Agent work">
-      <SessionBar
+      <AgentActions
         session={session}
+        task={task}
         busy={busy}
         act={act}
         expanded={expanded}
         expand={expand}
       />
-      {session.publishError && session.state === "publish_failed" && (
-        <p className="tasks-error">{session.publishError}</p>
-      )}
-      {error && (
-        <p className="tasks-error" role="alert">
-          {error}
-        </p>
-      )}
       {terminal && shown && (
         <div
           className="task-agent-terminal"
@@ -510,6 +463,14 @@ export function AgentWork({
             </div>
           ))}
       </div>
+      {session.publishError && session.state === "publish_failed" && (
+        <p className="tasks-error">{session.publishError}</p>
+      )}
+      {error && (
+        <p className="tasks-error" role="alert">
+          {error}
+        </p>
+      )}
     </section>
   );
 }

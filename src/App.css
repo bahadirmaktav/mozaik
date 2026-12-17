@@ -1564,13 +1564,22 @@ button.danger:hover {
   white-space: nowrap;
 }
 .task-agent-state.state-scheduled,
+.task-agent-state.state-running,
+.task-agent-state.state-starting,
 .task-agent-state.presence-working {
   color: var(--accent);
 }
+.task-agent-state.state-needs_input,
+.task-agent-state.state-needs_approval,
+.task-agent-state.state-publish_failed,
 .task-agent-state.presence-waiting {
   color: var(--warning);
 }
+.task-agent-state.state-review {
+  color: var(--success);
+}
 .task-agent-state.state-failed,
+.task-agent-state.state-interrupted,
 .task-agent-state.presence-failed {
   color: var(--error);
 }
@@ -1634,6 +1643,15 @@ button.danger:hover {
 }
 .task-mr-state.mr-closed {
   color: var(--warning);
+}
+.task-mr-refresh {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 4px;
+}
+.task-mr-refresh svg {
+  width: 12px;
+  height: 12px;
 }
 /* Start work under the description's Agent name. */
 .task-start-form {
@@ -1876,60 +1894,19 @@ p.task-start-hint {
   border-radius: 5px;
   background: var(--surface);
 }
-.task-session-bar {
+.task-agent-work > header {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px 10px;
+  gap: 8px;
 }
-/* Where the session stands, and under it what comes next. */
-.task-session-text {
-  flex: 1 1 200px;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.task-session-text > span {
-  color: var(--muted);
-  font-size: calc(11px * var(--ide-zoom));
+.task-agent-work > header {
+  flex-wrap: wrap;
 }
 .task-agent-actions {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: 6px;
   margin-left: auto;
-}
-.task-agent-actions > button {
-  padding: 4px 10px;
-}
-.task-agent-actions > .task-icon-button {
-  display: grid;
-  place-items: center;
-  width: calc(26px * var(--ide-zoom));
-  height: calc(26px * var(--ide-zoom));
-  padding: 0;
-  border-color: transparent;
-  background: transparent;
-}
-.task-agent-actions > .task-icon-button:hover:not(:disabled),
-.task-agent-actions > .task-icon-button[aria-pressed="true"],
-.task-agent-actions > .task-icon-button[aria-expanded="true"] {
-  background: var(--hover);
-}
-/* The merge request: GitLab's state in its color, opened on GitLab. */
-.task-mr-open {
-  color: var(--muted);
-}
-.task-mr-open.mr-opened {
-  color: var(--accent);
-}
-.task-mr-open.mr-merged {
-  color: var(--success);
-}
-.task-mr-open.mr-closed {
-  color: var(--warning);
 }
 /* The agent's latest output in the task's details, scrolled on its own when long. */
 .task-agent-output {
@@ -2277,24 +2254,6 @@ p.task-start-hint {
 .task-body[hidden] {
   display: none;
 }
-/* What the task is and where it stands, above the tabs. */
-.task-heading {
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 6px 10px;
-  padding: 10px 12px 6px;
-}
-.task-heading > .task-title-input,
-.task-heading > .task-title-text {
-  flex: 1 1 200px;
-  min-width: 0;
-}
-.task-heading .select-field select {
-  color: var(--text);
-  font-size: calc(12px * var(--ide-zoom));
-}
 /* The details' tabs: Task, Agent and Session. */
 .task-tabs {
   display: flex;
@@ -2304,9 +2263,6 @@ p.task-start-hint {
   border-bottom: 1px solid var(--border);
 }
 .task-tabs > button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   padding: 6px 10px;
   border: 0;
   border-bottom: 2px solid transparent;
@@ -2322,41 +2278,28 @@ p.task-start-hint {
   color: var(--text);
   font-weight: 600;
 }
-/* It reads as the details' heading until it is pointed at or typed in. */
 .task-title-input {
-  margin-left: -8px;
-  padding: 4px 8px;
-  border-color: transparent;
-  background: transparent;
+  width: 100%;
+  padding: 6px 8px;
   font-size: calc(15px * var(--ide-zoom));
-  font-weight: 600;
-}
-.task-title-input:hover,
-.task-title-input:focus {
-  border-color: var(--border);
-  background: var(--canvas);
 }
 .task-title-input[aria-invalid="true"] {
   border-color: var(--warning);
 }
 /* A JIRA task's fields are JIRA's: shown as text, not fields. */
 .task-title-text {
-  display: -webkit-box;
   margin: 0;
-  padding: 4px 0;
-  overflow: hidden;
+  padding: 6px 0;
   font-size: calc(15px * var(--ide-zoom));
   font-weight: 600;
   overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
 }
 .task-readonly-field {
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
-/* As tall as a select, the text in its middle: the select's padding,
+/* As tall as the Status select beside it, the text in its middle: the select's padding,
    border and line, whatever height the platform's font gives them. */
 .task-readonly-value {
   box-sizing: border-box;
@@ -2436,7 +2379,7 @@ p.task-start-hint {
   color: var(--text);
   font-size: calc(12px * var(--ide-zoom));
 }
-/* Labels take the rest of the Priority row, and wrap under it when narrow. */
+/* Labels take the rest of the Status and Priority row, and wrap under them when narrow. */
 .task-labels-field {
   flex: 1 1 220px;
   min-width: 0;
@@ -2444,7 +2387,7 @@ p.task-start-hint {
   flex-direction: column;
   gap: 4px;
 }
-/* Labels in one box as tall as the Priority select: the chips and the Add label
+/* Labels in one box as tall as the Status and Priority selects: the chips and the Add label
    field inside it, the box growing when they wrap. */
 .task-label-chips {
   box-sizing: border-box;
