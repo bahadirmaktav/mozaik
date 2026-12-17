@@ -5,6 +5,10 @@ import type { EditorView } from "@codemirror/view";
 const MIN_SHARE = 0.1;
 /** The left side's share of the width, kept for the next comparison while the window lasts. */
 let share = 0.5;
+/** A wheel step of at least this many pixels is a mouse's notch, not a touchpad's. */
+const NOTCH = 50;
+/** How fast a notch's scroll closes in on its end, in milliseconds. */
+const GLIDE = 45;
 /** Whether two scroll positions are more than a pixel apart. */
 const differs = (a: number, b: number) => Math.abs(a - b) >= 1;
 export const clampShare = (value: number) =>
@@ -45,17 +49,11 @@ export class DiffSides {
       const inner = document.createElement("div");
       bar.append(inner);
       this.bars.append(bar);
-      // Positions can be fractional (zoomed screens) while a bar rounds them: within a pixel
-      // they are the same place, or each would keep nudging the other.
-      bar.addEventListener("scroll", () => {
-        if (differs(view.scrollDOM.scrollLeft, bar.scrollLeft))
-          view.scrollDOM.scrollLeft = bar.scrollLeft;
-      });
-      view.scrollDOM.addEventListener("scroll", () => {
-        const left = view.scrollDOM.scrollLeft;
-        if (differs(bar.scrollLeft, left)) bar.scrollLeft = left;
-        this.follow(view, left);
-      });
+      bar.addEventListener("scroll", () => this.scrolled(bar));
+      view.scrollDOM.addEventListener("scroll", () =>
+        this.scrolled(view.scrollDOM),
+      );
+      view.dom.addEventListener("wheel", this.wheel, { passive: false });
       this.resize.observe(view.scrollDOM);
       this.resize.observe(view.contentDOM);
       return { view, bar, inner };
@@ -63,26 +61,93 @@ export class DiffSides {
     this.apply();
   }
 
-  /** Where each side was put to follow the other, so that scroll is not passed back. */
-  private readonly placed = new Map<EditorView, number>();
+  /** How far the comparison is scrolled sideways; a narrower side stops at its own end. */
+  private left = 0;
+  /** The farthest the wider side scrolls. */
+  private end = 0;
+  /** Where each element was put, so that its scroll event is not taken for the user's. */
+  private readonly placed = new Map<HTMLElement, number>();
+  private target = 0;
+  private glide = 0;
+
   /**
    * As in VS Code, the sides scroll sideways together (up and down they already do: the
-   * merge view is one scroller). A side narrower than the other stops at its end; its own
-   * scroll to that end does not pull the other side back.
+   * merge view is one scroller). Both sides and both bars move in the same frame; a side
+   * that only followed the other's scroll events would lag behind it and stutter.
    */
-  private follow(view: EditorView, left: number) {
-    const placed = this.placed.get(view);
+  private scrollTo(left: number, from?: HTMLElement) {
+    this.left = left;
+    for (const { view, bar } of this.sides)
+      for (const element of [view.scrollDOM, bar]) {
+        if (element === from) continue;
+        const before = element.scrollLeft;
+        if (!differs(before, left)) continue;
+        element.scrollLeft = left;
+        // Read back: the browser clamps it to that side's width. Unmoved, no scroll follows.
+        const now = element.scrollLeft;
+        if (differs(now, before)) this.placed.set(element, now);
+      }
+  }
+  /** A bar's drag, or a side scrolled by its cursor or a selection: the rest follows. */
+  private scrolled(element: HTMLElement) {
+    const left = element.scrollLeft;
+    const placed = this.placed.get(element);
+    this.placed.delete(element);
+    // Positions can be fractional (zoomed screens) while a bar rounds them: within a pixel
+    // they are the same place, or each would keep nudging the other.
     if (placed !== undefined && !differs(placed, left)) return;
-    this.placed.delete(view);
-    for (const { view: other } of this.sides) {
-      if (other === view) continue;
-      const before = other.scrollDOM.scrollLeft;
-      if (!differs(before, left)) continue;
-      other.scrollDOM.scrollLeft = left;
-      // Read back: the browser clamps it to that side's width. Unmoved, no scroll follows.
-      const now = other.scrollDOM.scrollLeft;
-      if (differs(now, before)) this.placed.set(other, now);
-    }
+    if (!differs(this.left, left)) return;
+    this.stop();
+    this.scrollTo(left, element);
+  }
+  /**
+   * Sideways wheel and touchpad scrolls are done here. The browser would scroll the side
+   * under the pointer on its own thread and the other side a frame or more later.
+   */
+  private wheel = (event: WheelEvent) => {
+    if (event.ctrlKey || !event.cancelable || this.end <= 0) return;
+    const sideways = event.deltaX || (event.shiftKey ? event.deltaY : 0);
+    if (
+      !sideways ||
+      (!event.shiftKey && Math.abs(event.deltaY) > Math.abs(sideways))
+    )
+      return;
+    event.preventDefault();
+    const unit =
+      event.deltaMode === WheelEvent.DOM_DELTA_LINE
+        ? 16
+        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+          ? (event.currentTarget as HTMLElement).clientWidth
+          : 1;
+    const delta = sideways * unit;
+    const base = this.glide ? this.target : Math.min(this.left, this.end);
+    this.target = Math.min(this.end, Math.max(0, base + delta));
+    if (
+      Math.abs(delta) < NOTCH ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      this.stop();
+      this.scrollTo(this.target);
+    } else if (!this.glide) this.glideOn(performance.now());
+  };
+  /** Moves toward the target each frame, so a mouse wheel's notch does not jump. */
+  private glideOn(last: number) {
+    this.glide = requestAnimationFrame((now) => {
+      const rest = this.target - this.left;
+      const step = rest * (1 - Math.exp(-Math.max(now - last, 1) / GLIDE));
+      if (Math.abs(rest) < 1.5) {
+        this.glide = 0;
+        this.scrollTo(this.target);
+        return;
+      }
+      // At least a pixel: a smaller step would not move the sides.
+      this.scrollTo(this.left + (Math.abs(step) < 1 ? Math.sign(rest) : step));
+      this.glideOn(now);
+    });
+  }
+  private stop() {
+    if (this.glide) cancelAnimationFrame(this.glide);
+    this.glide = 0;
   }
 
   private apply() {
@@ -110,17 +175,25 @@ export class DiffSides {
     if (!this.bars.isConnected) return;
     const origin = this.bars.getBoundingClientRect().left;
     let any = false;
+    this.end = 0;
     for (const { view, bar, inner } of this.sides) {
       const scroller = view.scrollDOM;
       const box = scroller.getBoundingClientRect();
       const wide = scroller.scrollWidth > scroller.clientWidth + 1;
       any ||= wide;
+      if (wide)
+        this.end = Math.max(
+          this.end,
+          scroller.scrollWidth - scroller.clientWidth,
+        );
       bar.style.left = `${box.left - origin}px`;
       bar.style.width = `${scroller.clientWidth}px`;
       bar.style.visibility = wide ? "" : "hidden";
       inner.style.width = `${scroller.scrollWidth}px`;
-      if (differs(bar.scrollLeft, scroller.scrollLeft))
+      if (differs(bar.scrollLeft, scroller.scrollLeft)) {
         bar.scrollLeft = scroller.scrollLeft;
+        this.placed.set(bar, bar.scrollLeft);
+      }
     }
     this.bars.hidden = !any;
   }
@@ -159,6 +232,9 @@ export class DiffSides {
   };
 
   destroy() {
+    this.stop();
+    for (const { view } of this.sides)
+      view.dom.removeEventListener("wheel", this.wheel);
     if (this.frame) cancelAnimationFrame(this.frame);
     this.resize.disconnect();
     this.splitter.remove();
