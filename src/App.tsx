@@ -896,7 +896,7 @@ export default function App() {
   }
   function attach(
     id: string,
-    mode: AddMode,
+    mode: "auto" | "tab" | "float",
     plugin: PluginDefinition = textEditor,
   ) {
     const existing = allPanels(state.current).find((p) =>
@@ -953,10 +953,22 @@ export default function App() {
     project?: { root: string | null },
   ) {
     setLauncher(false);
-    const refused = refusal(plugin, mode);
+    if (mode === "window") {
+      // An empty window is already one of its own.
+      if (allPanels(state.current).length)
+        return void windowBackend
+          .openModule(
+            plugin.id,
+            plugin.float && {
+              width: plugin.float.width,
+              height: plugin.float.height + 40, // the top strip
+            },
+          )
+          .catch(report);
+      mode = "auto";
+    }
+    const refused = refusal(plugin);
     if (refused) return report(refused);
-    // Beside an IDE another module floats as a guest.
-    const guest = plugin !== ideProject && hasIde();
     // A single-panel plugin shown in another window focuses that window instead.
     if (plugin.claim && !(await plugin.claim().catch(report))) return;
     const restored = plugin.restore
@@ -967,7 +979,6 @@ export default function App() {
       : null;
     if (restored?.errors.length) report(restored.errors.join("\n"));
     if (restored?.ids.length) {
-      if (guest) restored.ids.forEach((id) => guests.current.add(id));
       const [first, ...rest] = restored.ids;
       if (!attach(first, mode, plugin)) {
         restored.ids.filter(hidden).forEach((id) => plugin.dispose(id));
@@ -978,7 +989,6 @@ export default function App() {
       return;
     }
     const id = plugin.create();
-    if (guest) guests.current.add(id);
     if (!attach(id, mode, plugin)) return plugin.dispose(id);
     if (plugin === textEditor) {
       const panel = panelWith(id);
@@ -997,11 +1007,11 @@ export default function App() {
    * (newest first), so a project opens in one step.
    */
   async function addIde(mode: AddMode) {
-    // Floating (Ctrl+Shift+Enter) in a window that is already in use, past the IDE limit
-    // too: the chosen project opens in a new window of its own.
-    if (mode === "float" && allPanels(state.current).length)
+    // Ctrl+Shift+Enter in a window that is already in use, past the IDE limit too: the
+    // chosen project opens in a new window of its own.
+    if (mode === "window" && allPanels(state.current).length)
       return void ideInNewWindow().catch(report);
-    const refused = refusal(ideProject, mode);
+    const refused = refusal(ideProject);
     if (refused) return report(refused);
     const recents = await ideBackend.recents().catch(() => [] as string[]);
     const EMPTY = "<empty>"; // never a folder: those are absolute paths
@@ -1024,11 +1034,11 @@ export default function App() {
           : choice;
     if (choice === BROWSE && !root) return;
     // The window may have filled while the folder was typed.
-    const late = refusal(ideProject, mode);
+    const late = refusal(ideProject);
     if (late) return report(late);
     await create(mode, ideProject, false, { root });
   }
-  /** Add to Workspace: IDE as a floating panel: a folder, then a new window with its IDE. */
+  /** Add to Workspace: IDE in a new window: a folder, then the window with its IDE. */
   async function ideInNewWindow() {
     const recents = await ideBackend.recents().catch(() => [] as string[]);
     const PICK = "<pick>"; // never a folder: those are absolute paths
@@ -1049,20 +1059,20 @@ export default function App() {
   }
   /**
    * An IDE keeps its window to itself, so its parts stay one whole: another module is added
-   * beside it only as a floating panel, and it does not join other modules.
+   * in a new window, and it does not join other modules.
    */
-  function refusal(plugin: PluginDefinition, mode: AddMode) {
+  function refusal(plugin: PluginDefinition) {
     if (plugin === ideProject)
       return !hasIde() && allPanels(state.current).length
         ? "The IDE takes a window of its own. Close the other panels here, or open a new window (Ctrl+Alt+N)."
         : ideCount() >= MAX_IDES
           ? `A window holds at most ${MAX_IDES} IDEs. Open a new window (Ctrl+Alt+N) for another.`
           : null;
-    return hasIde() && mode !== "float"
-      ? `Beside an IDE, ${plugin.name} opens only as a floating panel (Ctrl+Shift+Enter), or in a new window (Ctrl+Alt+N).`
+    return hasIde()
+      ? `The IDE takes this window to itself. Open ${plugin.name} in a new window with Ctrl+Shift+Enter.`
       : null;
   }
-  /** What the launcher and palette offer; beside an IDE the others open only floating. */
+  /** What the launcher and palette offer; beside an IDE the others open only in a new window. */
   function addable() {
     return [...registry.values()].filter((p) => p.listed !== false);
   }
@@ -1535,7 +1545,7 @@ export default function App() {
    * Text opens a folder in a window of its own.
    */
   function openTextFolder(directory: string) {
-    const mode: AddMode = hasIde() ? "float" : "auto";
+    const mode = hasIde() ? "float" : "auto";
     const id = textEditor.create();
     if (hasIde()) guests.current.add(id);
     if (!attach(id, mode, textEditor)) {
@@ -2985,7 +2995,8 @@ export default function App() {
     };
   }, []);
   // A window opened for a folder (File Manager's Open in IDE, `mozaik -i`) starts with an
-  // IDE on it; one opened for a file (`mozaik -t` outside a Mozaik terminal) shows it.
+  // IDE on it; one opened for a file (`mozaik -t` outside a Mozaik terminal) shows it, and
+  // one opened for a module (Ctrl+Shift+Enter in the launcher) holds that module.
   useEffect(() => {
     if (!isTauri()) return;
     void windowBackend
@@ -2996,6 +3007,10 @@ export default function App() {
           return openText([start.path], undefined, undefined, {
             outside: false,
           });
+        if (start.kind === "module") {
+          const plugin = addable().find((p) => p.id === start.path);
+          return plugin && create("auto", plugin);
+        }
         const id = ideProject.create();
         if (attach(id, "auto", ideProject)) openIde(id, start.path);
         else ideProject.dispose(id);
@@ -3431,8 +3446,8 @@ export default function App() {
         <Launcher
           plugins={addable()}
           onPick={(plugin, mode) => {
-            // A floating IDE beside other panels opens in a new window (`addIde`).
-            if (plugin === ideProject && mode === "float") {
+            // An IDE for a new window asks for its folder first (`addIde`).
+            if (plugin === ideProject && mode === "window") {
               setLauncher(false);
               void addIde(mode);
             } else void create(mode, plugin);

@@ -765,6 +765,15 @@ inside a Git repository, plus one folder without Git. Note the clangd version.
 3. Ctrl+Shift+W closes the window after its usual questions about unsaved documents;
    Ctrl+Shift+E no longer does.
 
+## Adding a module in a new window ([052](decisions/052-add-in-a-new-window.md))
+
+1. In a window in use, Ctrl+Shift+Enter in the launcher and on a palette Add command opens each
+   module in a new, focused window; Calculator's window is small. The first window is unchanged.
+2. In an empty window the module opens there. Beside an IDE, Enter is refused with a notice and
+   Ctrl+Shift+Enter opens the new window.
+3. With Tasks (then Notes) open in a window, also a minimized one, adding it with
+   Ctrl+Shift+Enter brings that window forward and opens no other.
+
 ## Tasks agent board ([036](decisions/036-tasks-agent-board.md))
 
 Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent set up:

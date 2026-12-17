@@ -1257,16 +1257,55 @@ test("the text editor has its own status bar and wraps long lines under their in
   await expect(settings).toHaveCount(0);
   expect((await line.boundingBox())!.height).toBeLessThan(30);
 });
-test("floating panels open from the launcher and the palette, move, resize, take tabs and dock", async ({
+test("Ctrl+Shift+Enter adds a tool in a new window, or here while the window is empty", async ({
   page,
 }) => {
   await page.goto("/");
-  await newFile(page);
-  // Ctrl+Shift+Enter in the launcher adds a floating panel over the layout.
-  await page.keyboard.press("Control+Shift+Quote");
-  await expect(page.getByRole("dialog")).toContainText("Ctrl Shift Enter");
-  await page.keyboard.type("text");
+  await page.evaluate(async () => {
+    const loaded = (path: string) =>
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find((url) => new URL(url).pathname === path) ?? path;
+    const { windowBackend } = await import(loaded("/src/services/windows.ts"));
+    const opened: unknown[] = [];
+    (window as any).__windows = opened;
+    windowBackend.openModule = async (id: string, size?: unknown) => {
+      opened.push([id, size ?? null]);
+    };
+  });
+  const windows = () => page.evaluate(() => (window as any).__windows);
+  const add = async (name: string) => {
+    await page.keyboard.press("Control+Shift+Quote");
+    await expect(page.getByRole("dialog")).toContainText("new window");
+    await page.keyboard.type(name);
+    await page.keyboard.press("Control+Shift+Enter");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  };
+  await add("text");
+  await expect(page.locator(".panel:not(.floating)")).toHaveCount(1);
+  expect(await windows()).toEqual([]);
+  await add("terminal");
+  // The palette's Add commands take the same keys; a tool's own size is the window's.
+  await page.keyboard.press("Control+Shift+p");
+  await page.keyboard.type("add calculator");
   await page.keyboard.press("Control+Shift+Enter");
+  await expect.poll(windows).toEqual([
+    ["terminal", null],
+    ["calculator", { width: 640, height: 620 }],
+  ]);
+  await expect(page.locator(".panel")).toHaveCount(1);
+});
+test("floating panels move, resize, take tabs and dock", async ({ page }) => {
+  await page.goto("/");
+  await newFile(page);
+  // Float Panel lifts the focused panel over the layout.
+  await page.keyboard.press("Control+Shift+Quote");
+  await page.keyboard.type("text");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Control+Shift+p");
+  await page.keyboard.type("float panel");
+  await page.keyboard.press("Enter");
   const floating = page.locator(".panel.floating");
   await expect(floating).toHaveCount(1);
   await expect(floating).toHaveClass(/focused/);
@@ -1322,7 +1361,7 @@ test("floating panels open from the launcher and the palette, move, resize, take
         .map((e) => e.className || e.tagName),
     ),
   ).toEqual([]);
-  // In the palette the same keys choose: Ctrl+Enter a tab in it, Ctrl+Shift+Enter another.
+  // Ctrl+Enter in the palette adds a tab in it.
   const palette = page.getByRole("dialog", { name: "Command palette" });
   await page.keyboard.press("Control+Shift+p");
   await page.keyboard.type("add text editor");
@@ -1332,7 +1371,10 @@ test("floating panels open from the launcher and the palette, move, resize, take
   await expect(floating.getByRole("tab")).toHaveCount(1);
   await page.keyboard.press("Control+Shift+p");
   await page.keyboard.type("add text editor");
-  await page.keyboard.press("Control+Shift+Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Control+Shift+p");
+  await page.keyboard.type("float panel");
+  await page.keyboard.press("Enter");
   await expect(floating).toHaveCount(2);
   const second = page.locator(
     `[data-panel="${await page.locator(".panel.floating.focused").getAttribute("data-panel")}"]`,

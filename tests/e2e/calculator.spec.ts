@@ -1,9 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
 
-async function openCalculator(page: Page, mode: "split" | "float" = "split") {
+async function openCalculator(page: Page) {
   await page.keyboard.press("Control+Shift+Quote");
   await page.getByRole("combobox", { name: "Search tools" }).fill("calc");
-  await page.keyboard.press(mode === "float" ? "Control+Shift+Enter" : "Enter");
+  await page.keyboard.press("Enter");
   // The view loads lazily; it takes keys once shown.
   await expect(page.locator(".calculator:focus")).toBeVisible();
 }
@@ -78,7 +78,7 @@ test("programmer mode keeps a word size and shows every base", async ({
   await expect(page.getByRole("button", { name: /^HEX/ })).toContainText("80");
 });
 
-test("a calculator keeps its state across tabs and opens floating", async ({
+test("a calculator keeps its state across tabs and floats", async ({
   page,
 }) => {
   await openCalculator(page);
@@ -94,6 +94,9 @@ test("a calculator keeps its state across tabs and opens floating", async ({
   await expect(result(page)).toHaveText("42");
   await expect(page.locator(".calc-list:visible")).toContainText("6 × 7 =");
 
-  await openCalculator(page, "float");
+  await openCalculator(page);
+  await page.keyboard.press("Control+Shift+p");
+  await page.keyboard.type("float panel");
+  await page.keyboard.press("Enter");
   await expect(page.locator("[data-floating] .calculator")).toBeVisible();
 });

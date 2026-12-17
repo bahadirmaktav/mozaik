@@ -18,9 +18,9 @@ matching section before changing layout, tabs, shortcuts, the top strip, the pal
   Untitled tab replaces once typed in, and only Close Panel removes it (see
   `docs/decisions/016-tabs-and-editors.md`). Whole-panel drag starts only while Ctrl+Shift is held,
   then continues under pointer capture even if the keys are released.
-- Floating panels (`Workspace.floating`) lie over the split tree: opened with
-  Ctrl+Shift+Enter in the launcher or on a palette Add command (Enter splits, Ctrl+Enter adds
-  a tab), moved by their header without a modifier, resized at their edges, docked back with
+- Floating panels (`Workspace.floating`) lie over the split tree: made with Float
+  Panel (in the launcher and on a palette Add command Enter splits, Ctrl+Enter adds a tab and
+  Ctrl+Shift+Enter opens a new window, `docs/decisions/052-add-in-a-new-window.md`), moved by their header without a modifier, resized at their edges, docked back with
   their button or Dock Panel. Tabs dropped on them join them; docked tools never float.
 
 ## Workspace key

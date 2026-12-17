@@ -10,6 +10,9 @@ twice.
 
 ## A window with an IDE holds only the IDE
 
+Since [052](052-add-in-a-new-window.md) Ctrl+Shift+Enter opens the module in a new window; only
+what the IDE opens on a folder still floats beside it as a guest.
+
 - While a window has an IDE, another module opens beside it only as a floating panel: the
   launcher and the palette's **Add to Workspace** list every module, Ctrl+Shift+Enter floats it,
   and Enter or Ctrl+Enter is refused with a notice that points to floating or a new window.

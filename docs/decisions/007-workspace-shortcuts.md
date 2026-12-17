@@ -66,7 +66,8 @@ key left of 1 is read by position, so it is the same key on layouts where it typ
   them Close Window moved from Ctrl+Shift+E to **Ctrl+Shift+W**, VS Code's key for it.
 - In the launcher **Enter** adds the tool as an automatic split, **Ctrl+Enter** as a tab
   and **Ctrl+Shift+Enter** as a floating panel (eighth review, [decision
-  002](002-editor-and-data.md#floating-panels)); a click with the same modifiers does the
+  002](002-editor-and-data.md#floating-panels); since
+  [052](052-add-in-a-new-window.md) in a new window); a click with the same modifiers does the
   same. The palette's **Add to Workspace: <tool>** commands take the same keys and show them
   under the list. The palette also has **Float Panel** / **Dock Panel** for the focused
   panel.

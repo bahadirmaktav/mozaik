@@ -64,7 +64,8 @@ Added in the eighth V0.7 review at the user's request. A floating panel is an or
 (tabs, focus, close, maximize) that lies over the split tree instead of in it:
 `Workspace.floating` holds each with its rectangle in workspace pixels, later ones in front.
 
-- It opens from the launcher or a palette Add command with Ctrl+Shift+Enter: centered, half
+- (Changed by [052](052-add-in-a-new-window.md): Ctrl+Shift+Enter now opens a new window.)
+  It opens from the launcher or a palette Add command with Ctrl+Shift+Enter: centered, half
   the area wide and 60 % high (never below the tool's minimum), each next one 24 px further
   down and right. **Float Panel** takes the focused tiled panel out of the tree at its size;
   **Dock Panel** or its header's dock button splits the largest tiled panel with it.

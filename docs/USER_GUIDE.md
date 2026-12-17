@@ -6,10 +6,11 @@ Everything Mozaik does, tool by tool. The [README](../README.md) has the short v
 
 Open the launcher with **Ctrl+Shift+'** (the key right of the semicolon on US layouts, i on
 Turkish Q), search for a tool, and press **Enter** to add it as
-an automatic split, **Ctrl+Enter** to add it as a tab or **Ctrl+Shift+Enter** to add it as a
-**floating panel** over the layout. A floating panel moves by its header, resizes at its
-edges, takes tabs dropped on it and goes back into the layout with its dock button (or
-`Dock Panel` in the palette; `Float Panel` floats the focused one). **Ctrl+N** adds a Text
+an automatic split, **Ctrl+Enter** to add it as a tab or **Ctrl+Shift+Enter** to open it
+in a **new window** (in an empty window it opens there; Tasks and Notes come forward where they
+are already open). `Float Panel` in the palette lifts the focused panel over the layout as a
+**floating panel**: it moves by its header, resizes at its edges, takes tabs dropped on it and
+goes back into the layout with its dock button (or `Dock Panel`). **Ctrl+N** adds a Text
 Editor tab; **Ctrl+Shift+N** adds an automatic split.
 Drag tabs to merge, reorder or split. A Text Editor splits inside its own panel, as in Sublime
 Text: **Split Right** / **Split Down** in a tab's right-click menu, or a text tab dragged to
@@ -213,8 +214,8 @@ panel per application.
 
 ## Calculator
 
-Add **Calculator** for a calculator like Windows Calculator, as a tab, a split or a floating
-panel; each one keeps its own numbers. **Scientific** has the angle unit (DEG, RAD, GRAD),
+Add **Calculator** for a calculator like Windows Calculator, as a tab, a split or in a
+window of its own; each one keeps its own numbers. **Scientific** has the angle unit (DEG, RAD, GRAD),
 **2nd** for the second functions (x³, ∛x, inverse sin, cos and tan…) and **hyp** for the
 hyperbolic ones. **Programmer** works with whole numbers of a word size (QWORD, DWORD, WORD,
 BYTE): choose HEX, DEC, OCT or BIN to type in, and see the value in all four. Type with the

@@ -16,7 +16,8 @@ These invariants must remain true:
 - One OS window is one independent workspace. Every new window starts empty, except a window
   the user opens with the File Manager's **Open in IDE (New Window)**, `mozaik -i <path>` or
   Add to Workspace: IDE with Ctrl+Shift+Enter in a window in use, which starts with an IDE on
-  that folder, one `mozaik -t <file>` opens outside a Mozaik terminal, which starts with that
+  that folder, a window opened for another module with Ctrl+Shift+Enter in the launcher or on a
+  palette Add command, which starts with that module (`052`), one `mozaik -t <file>` opens outside a Mozaik terminal, which starts with that
   file, and a window the user reloads with **Developer: Reload Window**, which reopens its IDE
   folder (`docs/decisions/004-file-manager.md`, `022`, `030`). `mozaik -t` in a Mozaik terminal
   opens the file in that terminal's window through `requests.rs` (a per-process request
@@ -34,9 +35,10 @@ These invariants must remain true:
   Mermaid, Notes, Calculator and the IDE. The IDE is one launcher entry whose panels (project sidebar,
   Code Editor, bottom panel with Problems/Output/Debug Console/Terminal/Run, status bar,
   Changes, file tabs, coding agents) open together or
-  from it; only the sidebar is `listed`. A window with an IDE holds only the IDE, other
-  modules only as floating panels of their own, and an IDE does not join other modules
-  (`docs/decisions/027-ide-as-a-whole.md`).
+  from it; only the sidebar is `listed`. A window with an IDE holds only the IDE: other
+  modules are added in a new window, only the File Manager and Text Editor it opens on a folder
+  float beside it, and an IDE does not join other modules
+  (`docs/decisions/027-ide-as-a-whole.md`, `052`).
   Keep plugin type, instance, document, session, and view concepts separate. Do not add a
   runtime plugin loader or speculative SDK.
 

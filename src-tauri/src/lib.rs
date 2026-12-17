@@ -43,12 +43,35 @@ use tauri::Manager;
 
 /// What a new window opens at start, by window label: an IDE on a project folder (File
 /// Manager's Open in IDE, `mozaik -i <path>`, Reload Window) or a text file
-/// (`mozaik -t <file>` outside a Mozaik terminal). Each window takes its own once.
+/// (`mozaik -t <file>` outside a Mozaik terminal), or a module by its ID (Add to Workspace
+/// with Ctrl+Shift+Enter). Each window takes its own once.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 #[serde(tag = "kind", content = "path", rename_all = "lowercase")]
 enum Start {
     Ide(String),
     Text(String),
+    Module(String),
+}
+/// The modules a window can be opened for; an IDE opens on a folder instead.
+const MODULES: [&str; 8] = [
+    "text-editor",
+    "terminal",
+    "file-manager",
+    "tasks",
+    "excalidraw",
+    "mermaid",
+    "notes",
+    "calculator",
+];
+/// A new window's size, and what a module's own size is kept within.
+const WINDOW_SIZE: (f64, f64) = (1100.0, 760.0);
+const WINDOW_MINIMUM: (f64, f64) = (420.0, 320.0);
+fn window_size(size: Option<(f64, f64)>) -> (f64, f64) {
+    let (width, height) = size.unwrap_or(WINDOW_SIZE);
+    (
+        width.clamp(WINDOW_MINIMUM.0, WINDOW_SIZE.0),
+        height.clamp(WINDOW_MINIMUM.1, WINDOW_SIZE.1),
+    )
 }
 #[derive(Default)]
 struct WindowStarts(Mutex<HashMap<String, Start>>);
@@ -62,22 +85,39 @@ const TEXT_FLAGS: [&str; 2] = ["-t", "--text"];
 async fn new_workspace(
     app: tauri::AppHandle,
     starts: tauri::State<'_, WindowStarts>,
+    owner: tauri::State<'_, panels::PanelOwner>,
     ide: Option<String>,
+    module: Option<String>,
+    size: Option<(f64, f64)>,
 ) -> Result<(), String> {
     let label = format!("workspace-{}", uuid::Uuid::new_v4());
-    if let Some(path) = ide {
-        let root = project::root(&path)?;
+    let start = match (ide, module) {
+        (Some(path), _) => Some(Start::Ide(project::display(&project::root(&path)?))),
+        (None, Some(module)) => {
+            if !MODULES.contains(&module.as_str()) {
+                return Err(format!("Unknown module: {module}"));
+            }
+            // Tasks and Notes have one panel: the window that shows it comes forward.
+            if owner.show(&app, &module)? {
+                return Ok(());
+            }
+            Some(Start::Module(module))
+        }
+        (None, None) => None,
+    };
+    if let Some(start) = start {
         starts
             .0
             .lock()
             .map_err(|_| "Window state is unavailable")?
-            .insert(label.clone(), Start::Ide(project::display(&root)));
+            .insert(label.clone(), start);
     }
+    let (width, height) = window_size(size);
     let built =
         tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App("index.html".into()))
             .title("Mozaik")
-            .inner_size(1100.0, 760.0)
-            .min_inner_size(420.0, 320.0)
+            .inner_size(width, height)
+            .min_inner_size(WINDOW_MINIMUM.0, WINDOW_MINIMUM.1)
             .decorations(false)
             .transparent(true)
             .visible(false)
@@ -94,7 +134,7 @@ async fn new_workspace(
         }
     }
 }
-/// The project folder this window was opened for, if any; only the first call returns it,
+/// What this window was opened for, if anything; only the first call returns it,
 /// so a reload starts empty like any window.
 #[tauri::command]
 fn take_window_start(window: tauri::Window, starts: tauri::State<WindowStarts>) -> Option<Start> {
@@ -471,6 +511,17 @@ fn local_navigation(url: &tauri::Url) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_module_window_keeps_its_size_within_the_limits() {
+        assert_eq!(window_size(None), WINDOW_SIZE);
+        assert_eq!(window_size(Some((640.0, 620.0))), (640.0, 620.0));
+        assert_eq!(window_size(Some((1.0, 9000.0))), (420.0, 760.0));
+        assert_eq!(
+            serde_json::to_value(Start::Module("notes".into())).unwrap(),
+            serde_json::json!({ "kind": "module", "path": "notes" })
+        );
+    }
 
     #[test]
     fn the_command_line_opens_an_ide_before_a_text_file() {

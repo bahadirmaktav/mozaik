@@ -1405,7 +1405,7 @@ test("Browse… types a project folder in the palette, Tab completing its names"
   await expect(page.locator(".project-root")).toHaveText(/other$/);
 });
 
-test("a floating IDE beside an open one opens its project in a new window", async ({
+test("an IDE added with Ctrl+Shift+Enter opens its project in a new window", async ({
   page,
 }) => {
   await start(page, { recent: true });
@@ -4805,7 +4805,7 @@ test("a window with another module refuses the IDE", async ({ page }) => {
   await expect(page.locator('.panel[data-plugin="ide"]')).toHaveCount(0);
 });
 
-test("with an IDE open other modules only float and new files are code tabs", async ({
+test("with an IDE open other modules take a new window and new files are code tabs", async ({
   page,
 }) => {
   await start(page);
@@ -4818,18 +4818,9 @@ test("with an IDE open other modules only float and new files are code tabs", as
   await expect(
     page
       .getByRole("alert")
-      .filter({ hasText: "opens only as a floating panel" }),
+      .filter({ hasText: "in a new window with Ctrl+Shift+Enter" }),
   ).toBeVisible();
   await expect(page.locator('.panel[data-plugin="text-editor"]')).toHaveCount(
-    0,
-  );
-  // Ctrl+Shift+Enter floats it beside the IDE; it cannot dock there.
-  await page.keyboard.press("Control+Shift+Quote");
-  await page.getByRole("combobox", { name: "Search tools" }).fill("text");
-  await page.keyboard.press("Control+Shift+Enter");
-  const guest = page.locator('.panel.floating[data-plugin="text-editor"]');
-  await expect(guest).toBeVisible();
-  await expect(guest.getByRole("button", { name: "Dock panel" })).toHaveCount(
     0,
   );
   // Ctrl+N is a new code file, in the code area, wherever the focus is.
@@ -4838,7 +4829,7 @@ test("with an IDE open other modules only float and new files are code tabs", as
     page.getByRole("textbox", { name: /^Code Untitled/ }),
   ).toBeVisible();
   await expect(page.locator('.panel[data-plugin="text-editor"]')).toHaveCount(
-    1,
+    0,
   );
 });
 

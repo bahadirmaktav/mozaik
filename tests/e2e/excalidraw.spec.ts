@@ -108,10 +108,7 @@ async function installFakeBackend(page: Page, files: Record<string, object>) {
     };
   }, files);
 }
-async function launch(
-  page: Page,
-  mode: "Enter" | "Control+Enter" | "Control+Shift+Enter" = "Enter",
-) {
+async function launch(page: Page, mode: "Enter" | "Control+Enter" = "Enter") {
   await page.keyboard.press("Control+Shift+Quote");
   await page.getByRole("combobox", { name: "Search tools" }).fill("excalidraw");
   await page.keyboard.press(mode);
@@ -528,7 +525,11 @@ test("a moved floating drawing still draws under the pointer", async ({
   page,
 }) => {
   await start(page);
-  await launch(page, "Control+Shift+Enter");
+  await launch(page);
+  await expect(page.locator(".panel")).toHaveCount(1);
+  await page.keyboard.press("Control+Shift+p");
+  await page.keyboard.type("float panel");
+  await page.keyboard.press("Enter");
   const floating = page.locator(".panel.floating");
   await expect(floating).toHaveCount(1);
   /** A rectangle from a point given from the canvas corner. */
