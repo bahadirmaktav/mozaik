@@ -56,102 +56,28 @@ const workflow = {
   10002: ["1", "3"],
 };
 
-// The one issue the server starts with: about debug-playground's crasher, with a short
-// text and then a long Markdown description inside {noformat}.
-const description = `crasher hedefi argümansız çalıştırılınca SIGSEGV ile çöküyor. Ayrıntılar aşağıda.
-
-Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. 
-
-/home/tester/workspace/debug-playground/build/gcc-debug/_deps/googletest-src/googletest/include/gtest/internal/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/crasher.cpp
-
-https://example.com/browse/MOZ-1?filter=abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789
-
-KesintisizUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelime
+// The one issue the server starts with: a small change in debug-playground, with a short
+// text and then a Markdown plan inside {noformat}.
+const description = `Inventory sınıfına stoktaki toplam ürün adedini döndüren bir fonksiyon eklenmeli. Plan aşağıda.
 
 {noformat}
-# crasher: sumList listenin sonunda çöküyor
+# Inventory: toplam ürün adedi
 
-## Özet
+## Amaç
 
-\`debug-playground\` içindeki \`crasher\` hedefi varsayılan argümanla (\`null\`) çalıştırıldığında
-toplamı yazdırmadan **SIGSEGV** alıyor. Sorun \`src/crasher.cpp\` içindeki \`sumList\`
-fonksiyonunda.
+\`Inventory\` toplam değeri (\`totalValue\`) veriyor ama toplam adedi vermiyor.
 
-## Yeniden üretme
+## Yapılacaklar
 
-1. \`gcc-debug\` preset'i ile configure edin.
-2. \`crasher\` hedefini build edin.
-3. Argüman vermeden çalıştırın.
-
-\`\`\`bash
-cmake --preset gcc-debug
-cmake --build build/gcc-debug --target crasher
-./build/gcc-debug/crasher
-\`\`\`
-
-## Beklenen ve gerçekleşen
-
-| Durum       | Çıktı                                  |
-| ----------- | -------------------------------------- |
-| Beklenen    | \`Crashing with: null\` ve ardından \`6\`  |
-| Gerçekleşen | \`Crashing with: null\` ve ardından çökme |
-
-## İnceleme
-
-\`\`\`cpp
-int sumList(const Node* node) {
-    int a;
-    int sum = 0;
-    while (true) {
-        sum += node->value; // node nullptr olunca çöküyor
-        node = node->next;
-    }
-    return sum;
-}
-\`\`\`
-
-- \`while (true)\` döngüsünün bir çıkış koşulu yok.
-- Son düğümde \`node->next\` değeri \`nullptr\` olduğu için bir sonraki adım geçersiz erişim.
-- \`int a;\` kullanılmıyor; derleyici uyarısı üretmeli.
-- Döngüden sonraki \`return sum;\` satırına hiç ulaşılmıyor.
-
-## Önerilen çözüm
-
-- [ ] Döngü koşulunu \`node != nullptr\` yapın.
-- [ ] Kullanılmayan \`a\` değişkenini silin.
-- [ ] Boş liste (\`sumList(nullptr)\`) için \`0\` döndüğünü doğrulayın.
+1. \`include/inventory/Inventory.hpp\`: \`int totalQuantity() const;\` bildirimini ekle.
+2. \`src/inventory/Inventory.cpp\`: bütün ürünlerin \`quantity\` değerlerini topla.
+3. \`tests/fixture_test.cpp\`: \`StockedInventory\` için bir test ekle (4 + 1 + 40 = 45).
 
 ## Kabul kriterleri
 
-- \`crasher\` argümansız çalıştığında \`6\` yazdırıp \`0\` ile çıkıyor.
-- \`divide\`, \`abort\` ve \`throw\` senaryoları aynı kalıyor; bunlar bilerek çöküyor.
-- \`-Wall -Wextra\` ile \`sumList\` için uyarı çıkmıyor.
-
-> Not: Call Stack ve değişkenleri görmek için hedefi Run and Debug ile başlatın.
-
-## Uzun satırlar
-
-Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. 
-
-Kesintisiz yol: /home/tester/workspace/debug-playground/build/gcc-debug/_deps/googletest-src/googletest/include/gtest/internal/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/crasher.cpp
-
-Kesintisiz adres: https://example.com/browse/MOZ-1?filter=abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789
-
-Satır içi kod: \`KesintisizUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelime\`
-
-- Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. 
-- [ ] KesintisizUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelime
-
-> Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. 
-
-| Uzun sütun başlığı 1 | Uzun sütun başlığı 2 | Uzun sütun başlığı 3 | Uzun sütun başlığı 4 | Uzun sütun başlığı 5 | Uzun sütun başlığı 6 | Uzun sütun başlığı 7 | Uzun sütun başlığı 8 | Uzun sütun başlığı 9 | Uzun sütun başlığı 10 | Uzun sütun başlığı 11 | Uzun sütun başlığı 12 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| değer_1_xxxxxxxxxxxxxxxxxxxx | değer_2_xxxxxxxxxxxxxxxxxxxx | değer_3_xxxxxxxxxxxxxxxxxxxx | değer_4_xxxxxxxxxxxxxxxxxxxx | değer_5_xxxxxxxxxxxxxxxxxxxx | değer_6_xxxxxxxxxxxxxxxxxxxx | değer_7_xxxxxxxxxxxxxxxxxxxx | değer_8_xxxxxxxxxxxxxxxxxxxx | değer_9_xxxxxxxxxxxxxxxxxxxx | değer_10_xxxxxxxxxxxxxxxxxxxx | değer_11_xxxxxxxxxxxxxxxxxxxx | değer_12_xxxxxxxxxxxxxxxxxxxx |
-
-\`\`\`text
-#0  sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> at /home/tester/workspace/debug-playground/build/gcc-debug/_deps/googletest-src/googletest/include/gtest/internal/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/crasher.cpp
-Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. 
-\`\`\`
+- Boş envanter için sonuç \`0\`.
+- Yeni test ve mevcut testler geçiyor.
+- Başka davranış değişmiyor.
 {noformat}`;
 
 let counter = 0;
@@ -182,10 +108,11 @@ const addIssue = (summary, statusId, fields = {}, project = "MOZ") => {
   });
   return key;
 };
-addIssue("crasher: sumList listenin sonunda SIGSEGV veriyor", "1", {
+// Earlier runs used the keys up to MOZ-6, which boards tried with this server may still hold.
+projectNumbers.set("MOZ", 6);
+addIssue("Inventory: toplam ürün adedini döndüren fonksiyon ekle", "1", {
   description,
-  priorityId: "2",
-  labels: ["bug"],
+  labels: ["test"],
 });
 
 let failing = false;
