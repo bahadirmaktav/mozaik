@@ -2619,9 +2619,9 @@ Merged into `main` for v0.20.0.
 
 ## Tasks details: Agent, Session and width (2026-12-17)
 
-- **Implemented**: the details have Task, Agent and Session groups. Start work's prompt field
-  holds only the user's additional text. Once started, Agent shows the choices read only and
-  Session the agent's work. The details are resized at their left edge.
+- **Implemented**: the details have Task, Agent and Session tabs. Start work's prompt field
+  holds only the user's additional text; the form no longer says where its kept choices come
+  from. Once started, Agent shows the same form locked and Session the agent's work. The details are resized at their left edge.
 - **Tested**: Playwright `tasks.spec.ts` (browser, faked backend) and vitest. Not run in the
   native app: a real agent start and its saved choices, and resizing in WebView2.
 

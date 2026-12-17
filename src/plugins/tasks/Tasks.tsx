@@ -1257,6 +1257,13 @@ function QuickAdd({
 
 const DETAIL_WIDTH = "--task-detail-width";
 
+const detailTabs = [
+  ["task", "Task"],
+  ["agent", "Agent"],
+  ["session", "Session"],
+] as const;
+type DetailTab = (typeof detailTabs)[number][0];
+
 function TaskDetail({
   doc,
   task,
@@ -1293,16 +1300,13 @@ function TaskDetail({
   }
   const titleField = useRef<HTMLInputElement>(null);
   const statusField = useRef<HTMLSelectElement>(null);
-  // Task, Agent and Session fold as Workspace Settings' sections do; all start open.
-  const [closedGroups, setClosedGroups] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const toggleGroup = (group: string) =>
-    setClosedGroups((closed) => {
-      const next = new Set(closed);
-      if (!next.delete(group)) next.add(group);
-      return next;
-    });
+  const [tab, setTab] = useState<DetailTab>("task");
+  // Work that starts while the card is open shows its session.
+  const hadSession = useRef(!!agentSession);
+  useEffect(() => {
+    if (agentSession && !hadSession.current) setTab("session");
+    hadSession.current = !!agentSession;
+  }, [agentSession]);
   // No scroll: the panel starts outside the right edge, and scrolling it into view would
   // shift the board while the panel slides in.
   useEffect(
@@ -1455,286 +1459,267 @@ function TaskDetail({
           <CloseIcon />
         </button>
       </div>
-      <div className="task-body">
-        {/* Two groups as Workspace Settings' sections: the task, then its agent. */}
-        <section
-          className={`task-group${closedGroups.has("task") ? "" : " open"}`}
-          aria-labelledby={`task-group-task-${task.id}`}
-        >
-          <h3 className="task-group-title">
-            <button
-              type="button"
-              id={`task-group-task-${task.id}`}
-              aria-expanded={!closedGroups.has("task")}
-              onClick={() => toggleGroup("task")}
+      <div className="task-tabs" role="tablist" aria-label="Task details">
+        {detailTabs.map(([id, name], index) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            id={`task-tab-${id}-${task.id}`}
+            aria-controls={`task-panel-${id}-${task.id}`}
+            aria-selected={tab === id}
+            tabIndex={tab === id ? 0 : -1}
+            onClick={() => setTab(id)}
+            onKeyDown={(event) => {
+              const step =
+                event.key === "ArrowRight"
+                  ? 1
+                  : event.key === "ArrowLeft"
+                    ? -1
+                    : 0;
+              if (!step) return;
+              event.preventDefault();
+              const next =
+                (index + step + detailTabs.length) % detailTabs.length;
+              setTab(detailTabs[next][0]);
+              (
+                event.currentTarget.parentElement!.children[next] as HTMLElement
+              ).focus();
+            }}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      {/* Every tab stays mounted: what was typed or loaded in one is there on return. */}
+      <div
+        className="task-body"
+        role="tabpanel"
+        id={`task-panel-task-${task.id}`}
+        aria-labelledby={`task-tab-task-${task.id}`}
+        hidden={tab !== "task"}
+      >
+        {/* Named as Status and Priority are; the fields keep their own accessible names. */}
+        <span className="task-field-name" aria-hidden="true">
+          Title
+        </span>
+        {task.jira ? (
+          // A JIRA task's title, priority, labels and description are JIRA's, read only.
+          <p className="task-title-text" aria-label="Task title">
+            {task.title}
+          </p>
+        ) : (
+          <>
+            <input
+              ref={titleField}
+              className="task-title-input"
+              aria-label="Task title"
+              aria-invalid={!!title?.error}
+              maxLength={500}
+              value={title?.value ?? task.title}
+              onChange={(event) =>
+                setDraft(task.id, "title", event.target.value)
+              }
+              onBlur={() => void commit(task.id, "title")}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  void commit(task.id, "title");
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  discardDraft(task.id, "title");
+                }
+              }}
+            />
+            {title?.error && (
+              <p className="tasks-error" role="alert">
+                {title.error}
+              </p>
+            )}
+          </>
+        )}
+        <div className="task-fields">
+          {/* The board's column; for a JIRA task too, JIRA's status is not changed. */}
+          <label>
+            <span>Status</span>
+            <Select
+              ref={statusField}
+              value={task.status}
+              onChange={(event) =>
+                void changeStatus(event.target.value as Status)
+              }
             >
-              <span aria-hidden>{closedGroups.has("task") ? "▸" : "▾"}</span>{" "}
-              Task
-            </button>
-          </h3>
-          {!closedGroups.has("task") && (
-            <>
-              {/* Named as Status and Priority are; the fields keep their own accessible names. */}
-              <span className="task-field-name" aria-hidden="true">
-                Title
+              {statuses.map((s) => (
+                <option
+                  key={s}
+                  value={s}
+                  // Agent work changes column with its agent; the user only
+                  // finishes it from In Review.
+                  disabled={
+                    !!agentSession &&
+                    s !== task.status &&
+                    !(task.status === "in_review" && s === "done")
+                  }
+                >
+                  {statusLabel[s]}
+                </option>
+              ))}
+            </Select>
+          </label>
+          {task.jira ? (
+            <div className="task-readonly-field">
+              <span>Priority</span>
+              <span className="task-readonly-value">
+                {task.jira.priorityName && (
+                  <PriorityIcon level={priorityLevel(task.jira.priorityName)} />
+                )}
+                {task.jira.priorityName || "None"}
               </span>
-              {task.jira ? (
-                // A JIRA task's title, priority, labels and description are JIRA's, read only.
-                <p className="task-title-text" aria-label="Task title">
-                  {task.title}
-                </p>
-              ) : (
-                <>
-                  <input
-                    ref={titleField}
-                    className="task-title-input"
-                    aria-label="Task title"
-                    aria-invalid={!!title?.error}
-                    maxLength={500}
-                    value={title?.value ?? task.title}
-                    onChange={(event) =>
-                      setDraft(task.id, "title", event.target.value)
-                    }
-                    onBlur={() => void commit(task.id, "title")}
-                    onKeyDown={(event) => {
-                      if (event.nativeEvent.isComposing) return;
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        void commit(task.id, "title");
-                      } else if (event.key === "Escape") {
-                        event.preventDefault();
-                        discardDraft(task.id, "title");
-                      }
-                    }}
-                  />
-                  {title?.error && (
-                    <p className="tasks-error" role="alert">
-                      {title.error}
-                    </p>
-                  )}
-                </>
-              )}
-              <div className="task-fields">
-                {/* The board's column; for a JIRA task too, JIRA's status is not changed. */}
-                <label>
-                  <span>Status</span>
-                  <Select
-                    ref={statusField}
-                    value={task.status}
-                    onChange={(event) =>
-                      void changeStatus(event.target.value as Status)
-                    }
-                  >
-                    {statuses.map((s) => (
-                      <option
-                        key={s}
-                        value={s}
-                        // Agent work changes column with its agent; the user only
-                        // finishes it from In Review.
-                        disabled={
-                          !!agentSession &&
-                          s !== task.status &&
-                          !(task.status === "in_review" && s === "done")
-                        }
-                      >
-                        {statusLabel[s]}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
-                {task.jira ? (
-                  <div className="task-readonly-field">
-                    <span>Priority</span>
-                    <span className="task-readonly-value">
-                      {task.jira.priorityName && (
-                        <PriorityIcon
-                          level={priorityLevel(task.jira.priorityName)}
-                        />
-                      )}
-                      {task.jira.priorityName || "None"}
-                    </span>
-                  </div>
-                ) : (
-                  // The card's icon inside the select, before the chosen level.
-                  <label>
-                    <span>Priority</span>
-                    <span className="task-priority-select">
-                      <PriorityIcon level={task.priority} />
-                      <Select
-                        value={task.priority}
-                        onChange={(event) =>
-                          void tasks.update(task.id, {
-                            priority: event.target.value as Task["priority"],
-                          })
-                        }
-                      >
-                        {priorities.map((p) => (
-                          <option key={p} value={p}>
-                            {priorityLabel[p]}
-                          </option>
-                        ))}
-                      </Select>
-                    </span>
-                  </label>
-                )}
-                {/* Beside Priority; it wraps under them when the panel is narrow. */}
-                {task.jira ? (
-                  <div
-                    className="task-labels-field"
-                    role="group"
-                    aria-label="Labels"
-                  >
-                    <span className="task-field-name" aria-hidden="true">
-                      Labels
-                    </span>
-                    <div className="task-label-chips">
-                      {task.labels.length === 0 && (
-                        <span className="muted">None</span>
-                      )}
-                      {task.labels.map((name) => (
-                        <span
-                          key={name}
-                          className="task-label-name"
-                          style={tint(labelColor(name))}
-                        >
-                          {name}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <LabelsField doc={doc} task={task} />
-                )}
-              </div>
-              {task.jira ? (
-                <div className="task-description">
-                  <span className="task-field-name" aria-hidden="true">
-                    Description
-                  </span>
-                  <Markdown
-                    source={task.jira.descriptionMarkdown}
-                    className="task-preview task-jira-description"
-                    label="JIRA description"
-                    empty="No description in JIRA"
-                  />
-                </div>
-              ) : (
-                <div className="task-description">
-                  <span className="task-field-name" aria-hidden="true">
-                    Description
-                  </span>
-                  {/* Edit and Preview sit in the text's own box, at its bottom right. */}
-                  <div className="task-description-box">
-                    <div
-                      className="task-modes"
-                      role="group"
-                      aria-label="Description"
-                    >
-                      <button
-                        aria-pressed={mode === "edit"}
-                        onClick={() => setMode("edit")}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        aria-pressed={mode === "preview"}
-                        onClick={() => setMode("preview")}
-                      >
-                        Preview
-                      </button>
-                    </div>
-                    {mode === "edit" ? (
-                      <textarea
-                        className="task-markdown"
-                        aria-label="Description (Markdown)"
-                        placeholder="Add a description in Markdown"
-                        spellCheck={false}
-                        value={description?.value ?? task.descriptionMarkdown}
-                        onChange={(event) =>
-                          setDraft(
-                            task.id,
-                            "descriptionMarkdown",
-                            event.target.value,
-                          )
-                        }
-                        onBlur={() =>
-                          void commit(task.id, "descriptionMarkdown")
-                        }
-                      />
-                    ) : (
-                      <Markdown
-                        source={description?.value ?? task.descriptionMarkdown}
-                        className="task-preview"
-                        label="Description preview"
-                        empty="No description"
-                      />
-                    )}
-                  </div>
-                  {description?.error && (
-                    <p className="tasks-error" role="alert">
-                      {description.error}
-                    </p>
-                  )}
-                </div>
-              )}
-            </>
+            </div>
+          ) : (
+            // The card's icon inside the select, before the chosen level.
+            <label>
+              <span>Priority</span>
+              <span className="task-priority-select">
+                <PriorityIcon level={task.priority} />
+                <Select
+                  value={task.priority}
+                  onChange={(event) =>
+                    void tasks.update(task.id, {
+                      priority: event.target.value as Task["priority"],
+                    })
+                  }
+                >
+                  {priorities.map((p) => (
+                    <option key={p} value={p}>
+                      {priorityLabel[p]}
+                    </option>
+                  ))}
+                </Select>
+              </span>
+            </label>
           )}
-        </section>
-        {/* Start work, then the agent's work. */}
-        <section
-          className="task-group"
-          aria-labelledby={`task-group-agent-${task.id}`}
-        >
-          <h3 className="task-group-title">
-            <button
-              type="button"
-              id={`task-group-agent-${task.id}`}
-              aria-expanded={!closedGroups.has("agent")}
-              onClick={() => toggleGroup("agent")}
-            >
-              <span aria-hidden>{closedGroups.has("agent") ? "▸" : "▾"}</span>{" "}
-              Agent
-            </button>
-          </h3>
-          {!closedGroups.has("agent") && (
-            <>
-              {agentSession ? (
-                <AgentSetup session={agentSession} />
-              ) : agentSchedule ? (
-                <ScheduledStart schedule={agentSchedule} />
+          {/* Beside Priority; it wraps under them when the panel is narrow. */}
+          {task.jira ? (
+            <div className="task-labels-field" role="group" aria-label="Labels">
+              <span className="task-field-name" aria-hidden="true">
+                Labels
+              </span>
+              <div className="task-label-chips">
+                {task.labels.length === 0 && (
+                  <span className="muted">None</span>
+                )}
+                {task.labels.map((name) => (
+                  <span
+                    key={name}
+                    className="task-label-name"
+                    style={tint(labelColor(name))}
+                  >
+                    {name}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <LabelsField doc={doc} task={task} />
+          )}
+        </div>
+        {task.jira ? (
+          <div className="task-description">
+            <span className="task-field-name" aria-hidden="true">
+              Description
+            </span>
+            <Markdown
+              source={task.jira.descriptionMarkdown}
+              className="task-preview task-jira-description"
+              label="JIRA description"
+              empty="No description in JIRA"
+            />
+          </div>
+        ) : (
+          <div className="task-description">
+            <span className="task-field-name" aria-hidden="true">
+              Description
+            </span>
+            {/* Edit and Preview sit in the text's own box, at its bottom right. */}
+            <div className="task-description-box">
+              <div className="task-modes" role="group" aria-label="Description">
+                <button
+                  aria-pressed={mode === "edit"}
+                  onClick={() => setMode("edit")}
+                >
+                  Edit
+                </button>
+                <button
+                  aria-pressed={mode === "preview"}
+                  onClick={() => setMode("preview")}
+                >
+                  Preview
+                </button>
+              </div>
+              {mode === "edit" ? (
+                <textarea
+                  className="task-markdown"
+                  aria-label="Description (Markdown)"
+                  placeholder="Add a description in Markdown"
+                  spellCheck={false}
+                  value={description?.value ?? task.descriptionMarkdown}
+                  onChange={(event) =>
+                    setDraft(task.id, "descriptionMarkdown", event.target.value)
+                  }
+                  onBlur={() => void commit(task.id, "descriptionMarkdown")}
+                />
               ) : (
-                <StartWorkForm
-                  key={task.id}
-                  task={task}
-                  kept={task.agentStart ? null : labelAgentDefaults(doc, task)}
+                <Markdown
+                  source={description?.value ?? task.descriptionMarkdown}
+                  className="task-preview"
+                  label="Description preview"
+                  empty="No description"
                 />
               )}
-            </>
-          )}
-        </section>
-        {/* The agent's work, once it started. */}
-        {agentSession && (
-          <section
-            className="task-group"
-            aria-labelledby={`task-group-session-${task.id}`}
-          >
-            <h3 className="task-group-title">
-              <button
-                type="button"
-                id={`task-group-session-${task.id}`}
-                aria-expanded={!closedGroups.has("session")}
-                onClick={() => toggleGroup("session")}
-              >
-                <span aria-hidden>
-                  {closedGroups.has("session") ? "▸" : "▾"}
-                </span>{" "}
-                Session
-              </button>
-            </h3>
-            {!closedGroups.has("session") && (
-              <AgentWork session={agentSession} task={task} />
+            </div>
+            {description?.error && (
+              <p className="tasks-error" role="alert">
+                {description.error}
+              </p>
             )}
-          </section>
+          </div>
+        )}
+      </div>
+      <div
+        className="task-body"
+        role="tabpanel"
+        id={`task-panel-agent-${task.id}`}
+        aria-labelledby={`task-tab-agent-${task.id}`}
+        hidden={tab !== "agent"}
+      >
+        {agentSession ? (
+          <AgentSetup session={agentSession} />
+        ) : agentSchedule ? (
+          <ScheduledStart schedule={agentSchedule} />
+        ) : (
+          <StartWorkForm
+            key={task.id}
+            task={task}
+            kept={task.agentStart ? null : labelAgentDefaults(doc, task)}
+          />
+        )}
+      </div>
+      <div
+        className="task-body task-session"
+        role="tabpanel"
+        id={`task-panel-session-${task.id}`}
+        aria-labelledby={`task-tab-session-${task.id}`}
+        hidden={tab !== "session"}
+      >
+        {agentSession ? (
+          <AgentWork session={agentSession} task={task} />
+        ) : (
+          <p className="muted">
+            The agent's session opens here once its work starts in the Agent
+            tab.
+          </p>
         )}
       </div>
     </aside>
@@ -1743,62 +1728,65 @@ function TaskDetail({
 
 type AgentSessionData = import("../../services/taskAgents").AgentSession;
 
-const providerName: Record<AgentProvider, string> = {
-  codex: "Codex",
-  claude: "Claude",
-  opencode: "OpenCode",
-};
-
-/** What the agent was started with; read only once it started. */
+/** Start work's form once the work started: the same fields with what they were, locked. */
 function AgentSetup({ session }: { session: AgentSessionData }) {
-  const { start } = session;
-  const place = session.workspace;
+  const { start, workspace: place } = session;
   const picked = (value: string | null | undefined) =>
     start ? value || "Default" : "Not recorded";
-  const rows: [string, string][] = [
-    [
-      "Workspace",
-      place.mode === "local" ? "Local Repository" : "Remote Repository",
-    ],
-    ["Agent", providerName[session.provider]],
-    ["Model", picked(start?.model)],
-    ["Effort", picked(start?.effort)],
-    ...(place.mode === "local"
-      ? ([
-          ["Repository", plainPath(place.workspace.repository)],
-          ["Base ref", place.workspace.baseRef],
-          ["Branch", place.workspace.branch],
-        ] as [string, string][])
-      : ([
-          ["GitLab", place.workspace.gitlabOrigin],
-          ["Project ID", String(place.workspace.projectId)],
-          ["Target branch", place.workspace.targetBranch],
-          ["Source branch", place.workspace.sourceBranch],
-        ] as [string, string][])),
-  ];
+  const locked = (name: string, value: string) => (
+    <label>
+      <span>{name}</span>
+      <input disabled value={value} title={value} />
+    </label>
+  );
+  const choice = (name: string, value: string) => (
+    <label>
+      <span>{name}</span>
+      <Select disabled value={value}>
+        <option value={value}>{value}</option>
+      </Select>
+    </label>
+  );
   return (
-    <div className="task-agent-setup" role="region" aria-label="Agent settings">
-      <dl className="task-schedule">
-        {rows.map(([name, value]) => (
-          <Fragment key={name}>
-            <dt>{name}</dt>
-            <dd>{value}</dd>
-          </Fragment>
-        ))}
-      </dl>
-      {start?.extraPrompt?.trim() && (
-        <div className="task-start-field">
-          <span>Additional prompt</span>
-          <div className="task-description-box">
-            <Markdown
-              source={start.extraPrompt}
-              className="task-preview"
-              label="Additional prompt"
-              empty=""
-            />
-          </div>
-        </div>
+    <div className="task-start-form" role="region" aria-label="Agent settings">
+      {choice(
+        "Workspace",
+        place.mode === "local" ? "Local Repository" : "Remote Repository",
       )}
+      <div className="task-start-row">
+        {choice("Agent", providerNames[session.provider])}
+        {choice("Model", picked(start?.model))}
+        {choice("Effort", picked(start?.effort))}
+      </div>
+      {place.mode === "local" ? (
+        <>
+          {locked("Repository", plainPath(place.workspace.repository))}
+          <div className="task-start-row pair">
+            {choice("Base ref", place.workspace.baseRef)}
+            {locked("Branch", place.workspace.branch)}
+          </div>
+        </>
+      ) : (
+        <>
+          {locked(
+            "Project",
+            `${place.workspace.gitlabOrigin} · ${place.workspace.projectId}`,
+          )}
+          {choice("Target branch", place.workspace.targetBranch)}
+          {locked("Source branch", place.workspace.sourceBranch)}
+        </>
+      )}
+      <div className="task-start-field">
+        <span>Additional prompt</span>
+        <div className="task-description-box">
+          <Markdown
+            source={start?.extraPrompt ?? ""}
+            className="task-preview"
+            label="Additional prompt"
+            empty={start ? "Nothing added" : "Not recorded"}
+          />
+        </div>
+      </div>
     </div>
   );
 }
@@ -2733,24 +2721,6 @@ function StartWorkForm({
   }
   return (
     <div className="task-start-form" role="region" aria-label="Start work">
-      {saved && (
-        <p className="task-start-hint" role="note">
-          This task's choices: moving it to In Progress starts the agent with
-          them.
-        </p>
-      )}
-      {kept && (
-        <p className="task-start-hint" role="note">
-          The settings of the label{" "}
-          <span
-            className="task-label-name"
-            style={tint(labelColor(kept.label))}
-          >
-            {kept.label}
-          </span>
-          , from its last start.
-        </p>
-      )}
       <label>
         <span>Workspace</span>
         <Select

@@ -84,13 +84,13 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   only in Plan mode, and one that comes anyway gets "no answer, decide yourself" for each
   question (Claude's likewise, denied), noted in the conversation. A question written in a
   last message is answered the same way, with the next message.
-- The task's details have the groups **Task**, **Agent** and, once work started, **Session**,
-  titled and folding as Workspace Settings' sections. Without a session Agent holds **Start
-  work** (no dialog), which asks for the workspace mode, provider, model and effort. The agent
+- The task's details have the tabs **Task**, **Agent** and **Session**; all stay mounted, so
+  what was typed in one is there on return, and work that starts while the card is open shows
+  Session. Without a session Agent holds **Start work** (no dialog), which asks for the workspace mode, provider, model and effort. The agent
   is given the task's title and description (`Task: <title>`, then the description), followed
   by what the user wrote under **Additional prompt**, which starts empty. Once started, Agent
-  shows those choices read only (kept with the session; older sessions show "Not recorded")
-  and Session holds the agent's work. The details' left edge is dragged (or moved with the
+  shows the same form locked (the choices are kept with the session; older sessions show "Not
+  recorded") and Session holds the agent's work. The details' left edge is dragged (or moved with the
   arrow keys) to resize them; the width is kept in the WebView's local storage, and a double
   click restores the default. Model and Effort sit beside Agent; Default keeps
   the provider's own choice. Codex's models and their effort levels come from its app-server's
@@ -103,7 +103,7 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   side effect: no Git, clone, worktree, branch, process or service call. Start moves no card
   (since 2026-11-30, [039](039-tasks-jira-board.md)): the user places it, and the agent state
   on the card says how the work goes.
-- The Agent section then holds the agent's work: its state and buttons, its latest output only
+- The Session tab then holds the agent's work: its state and buttons, its latest output only
   (the conversation is kept, but one output reads better than a growing log): the agent's last
   message and, under it, the newest note after it (a commit, for example) or step line, one per action: Codex's commands, file changes, tool calls and
   web searches when they finish, Claude's tool calls as it makes them; OpenCode shows text

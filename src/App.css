@@ -1155,11 +1155,6 @@ button.danger:hover {
   background: var(--accent);
   outline: none;
 }
-.task-agent-setup {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
 @keyframes task-detail-in {
   from {
     transform: translateX(100%);
@@ -2189,35 +2184,32 @@ p.task-start-hint {
   gap: 10px;
   padding: 10px 12px;
 }
-/* The task and its agent as Workspace Settings' sections: a titled line over each. */
-.task-group {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+.task-body[hidden] {
+  display: none;
 }
-.task-group.open:first-child {
+/* The details' tabs: Task, Agent and Session. */
+.task-tabs {
+  display: flex;
   flex: none;
-  min-height: 0;
-}
-.task-group + .task-group {
-  margin-top: 8px;
-}
-.task-group-title {
-  margin: 0;
-  font-size: inherit;
-}
-.task-group-title > button {
-  display: flex;
-  gap: 6px;
-  width: 100%;
-  padding: 4px 0;
-  border: 0;
+  gap: 2px;
+  padding: 0 10px;
   border-bottom: 1px solid var(--border);
+}
+.task-tabs > button {
+  padding: 6px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
   border-radius: 0;
   background: transparent;
+  color: var(--muted);
+}
+.task-tabs > button:hover {
+  color: var(--text);
+}
+.task-tabs > button[aria-selected="true"] {
+  border-bottom-color: var(--accent);
   color: var(--text);
   font-weight: 600;
-  text-align: left;
 }
 .task-title-input {
   width: 100%;

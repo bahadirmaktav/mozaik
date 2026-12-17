@@ -648,20 +648,25 @@ test("Start work can switch modes without task side effects", async ({
   const before = await fake(page);
   // Start work stands in the task's panel; no dialog covers the board.
   const form = page.getByRole("region", { name: "Start work" });
+  await page.getByRole("tab", { name: "Agent" }).click();
   await expect(form).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await form.getByLabel("Workspace").selectOption("remote");
-  // Task and Agent fold as Workspace Settings sections do.
-  const agentGroup = page.getByRole("button", { name: "Agent", exact: true });
-  await expect(agentGroup).toHaveAttribute("aria-expanded", "true");
-  await agentGroup.click();
+  // Task, Agent and Session are tabs; what a tab holds stays while another shows.
+  const title = page.getByRole("textbox", { name: "Task title" });
+  await expect(title).toHaveCount(0);
+  await page.getByRole("tab", { name: "Agent" }).press("ArrowLeft");
+  await expect(
+    page.getByRole("tab", { name: "Task", exact: true }),
+  ).toBeFocused();
+  await expect(title).toBeVisible();
   await expect(form).toHaveCount(0);
-  await page.getByRole("button", { name: "Task", exact: true }).click();
-  await expect(page.getByRole("textbox", { name: "Task title" })).toHaveCount(
-    0,
+  await page.getByRole("tab", { name: "Session" }).click();
+  await expect(page.getByRole("tabpanel")).toContainText(
+    "once its work starts",
   );
-  await agentGroup.click();
-  await expect(form).toBeVisible();
+  await page.getByRole("tab", { name: "Agent" }).click();
+  await expect(form.getByLabel("Workspace")).toHaveValue("remote");
   expect(await fake(page)).toEqual(before);
 });
 
@@ -674,6 +679,7 @@ test("a long prompt scrolls in its own box and never widens the details", async 
     .getByRole("button")
     .click();
   const form = page.getByRole("region", { name: "Start work" });
+  await page.getByRole("tab", { name: "Agent" }).click();
   const modes = form.getByRole("group", { name: "Prompt" });
   await modes.getByRole("button", { name: "Edit" }).click();
   const lines = Array.from({ length: 80 }, (_, i) => `line ${i}`).join("\n\n");
@@ -694,8 +700,8 @@ test("a long prompt scrolls in its own box and never widens the details", async 
   expect(box.wide).toBe(0);
   // The code's long line scrolls in the code block alone.
   expect((await size(preview.locator("pre"))).wide).toBeGreaterThan(0);
-  expect((await size(page.locator(".task-body"))).wide).toBe(0);
-  const body = (await page.locator(".task-body").boundingBox())!;
+  expect((await size(page.getByRole("tabpanel"))).wide).toBe(0);
+  const body = (await page.getByRole("tabpanel").boundingBox())!;
   const actions = (await form.locator(".task-start-actions").boundingBox())!;
   expect(actions.x + actions.width).toBeLessThanOrEqual(body.x + body.width);
 });
@@ -722,6 +728,7 @@ test("Start work refuses a new branch outside the branch name rule", async ({
     .getByRole("button")
     .click();
   const form = page.getByRole("region", { name: "Start work" });
+  await page.getByRole("tab", { name: "Agent" }).click();
   const refusal = form.getByRole("alert");
   await expect(form.getByLabel("Branch", { exact: true })).toHaveValue(
     "mozaik/alpha",
@@ -790,6 +797,7 @@ test("a local task's repository is typed or browsed to in the palette", async ({
     .getByRole("button")
     .click();
   const form = page.getByRole("region", { name: "Start work" });
+  await page.getByRole("tab", { name: "Agent" }).click();
   const field = form.getByRole("textbox", { name: /^Repository/ });
   await expect(form.getByRole("button", { name: /Browse/ })).toHaveCount(0);
   // With nothing opened before, the field goes straight to the palette's folder browser
@@ -946,6 +954,7 @@ test("a task keeps its Start work choices and a move to In Progress starts the a
     .getByRole("button")
     .click();
   const form = page.getByRole("region", { name: "Start work" });
+  await page.getByRole("tab", { name: "Agent" }).click();
   await form.getByLabel("Workspace").selectOption("remote");
   await expect(form.getByLabel("Target branch")).toHaveValue("develop");
   // The choices the user made are kept with the task (not with a label).
@@ -993,14 +1002,13 @@ test("a task keeps its Start work choices and a move to In Progress starts the a
   expect(
     (await fake(page)).tasks.find((t: any) => t.id === "Alpha").status,
   ).toBe("todo");
-  // Opened again, the form says whose choices these are.
+  // Opened again, the form has those choices.
   await page
     .locator(".task-row", { hasText: "Alpha" })
     .getByRole("button")
     .click();
-  await expect(form.getByRole("note").first()).toHaveText(
-    "This task's choices: moving it to In Progress starts the agent with them.",
-  );
+  await page.getByRole("tab", { name: "Agent" }).click();
+  await expect(form.getByLabel("Workspace")).toHaveValue("remote");
 });
 
 test("Start work with a time schedules the start instead of starting it", async ({
@@ -1033,6 +1041,7 @@ test("Start work with a time schedules the start instead of starting it", async 
     .getByRole("button")
     .click();
   const form = page.getByRole("region", { name: "Start work" });
+  await page.getByRole("tab", { name: "Agent" }).click();
   await form.getByLabel("Workspace").selectOption("remote");
   await expect(form.getByRole("textbox", { name: /^Project/ })).toHaveValue(
     "team/api",
@@ -1107,6 +1116,7 @@ test("the toolbar shows the connections and Start work picks model, effort and a
     .getByRole("button")
     .click();
   const form = page.getByRole("region", { name: "Start work" });
+  await page.getByRole("tab", { name: "Agent" }).click();
   const model = form.getByLabel("Model");
   const effort = form.getByLabel("Effort");
   // Without a picked model the default model's effort levels are offered.
@@ -1177,6 +1187,7 @@ test("a label keeps Start work's settings for its next tasks", async ({
     .getByRole("button")
     .click();
   let form = page.getByRole("region", { name: "Start work" });
+  await page.getByRole("tab", { name: "Agent" }).click();
   await expect(form.getByRole("note")).toHaveCount(0);
   await form.getByLabel("Model").selectOption("gpt-b");
   await form.getByLabel("Workspace").selectOption("remote");
@@ -1207,7 +1218,7 @@ test("a label keeps Start work's settings for its next tasks", async ({
     .getByRole("button")
     .click();
   form = page.getByRole("region", { name: "Start work" });
-  await expect(form.getByRole("note").first()).toContainText("Work");
+  await page.getByRole("tab", { name: "Agent" }).click();
   await expect(form.getByLabel("Workspace")).toHaveValue("remote");
   await expect(form.getByLabel("Model")).toHaveValue("gpt-b");
   await expect(form.getByLabel("Target branch")).toHaveValue("release");
@@ -1218,6 +1229,7 @@ test("a label keeps Start work's settings for its next tasks", async ({
     .getByRole("button")
     .click();
   form = page.getByRole("region", { name: "Start work" });
+  await page.getByRole("tab", { name: "Agent" }).click();
   await expect(form.getByLabel("Workspace")).toHaveValue("local");
 });
 
@@ -1397,6 +1409,7 @@ test("a JIRA issue is added by searching the user's issues and is read only but 
   // Start work's prompt starts empty: what the user writes is added after the issue's text
   // and saved with the task.
   const startForm = details.getByRole("region", { name: "Start work" });
+  await page.getByRole("tab", { name: "Agent" }).click();
   const prompt = startForm.getByRole("textbox", { name: "Prompt (Markdown)" });
   await expect(prompt).toHaveValue("");
   await prompt.fill("Only touch the **backend**");
@@ -1413,6 +1426,7 @@ test("a JIRA issue is added by searching the user's issues and is read only but 
     startForm.getByLabel("Prompt preview").locator("strong"),
   ).toHaveText("backend");
 
+  await details.getByRole("tab", { name: "Task" }).click();
   // Moving a JIRA card is the board's alone: nothing is sent to JIRA.
   const sent = (await page.evaluate(() => (window as any).__tasks.jira)).length;
   await details
@@ -1566,17 +1580,23 @@ test("a started task shows its settings read only, its session, and resizes", as
     .first();
   await card.click();
   const details = page.getByRole("complementary", { name: "Task details" });
-  for (const name of ["Task", "Agent", "Session"])
-    await expect(
-      details.getByRole("button", { name, exact: true }),
-    ).toBeVisible();
+  // Start work's form stays as it was, locked.
+  await details.getByRole("tab", { name: "Agent" }).click();
   const setup = details.getByRole("region", { name: "Agent settings" });
-  await expect(setup).toContainText("opus");
-  await expect(setup).toContainText("mozaik/alpha");
+  await expect(setup.getByRole("combobox", { name: /^Agent/ })).toHaveValue(
+    "Claude",
+  );
+  await expect(setup.getByLabel("Model")).toHaveValue("opus");
+  await expect(setup.getByLabel("Branch", { exact: true })).toHaveValue(
+    "mozaik/alpha",
+  );
   await expect(
     setup.getByLabel("Additional prompt").locator("strong"),
   ).toHaveText("small");
-  await expect(setup.locator("input, select, textarea")).toHaveCount(0);
+  await expect(
+    setup.locator("input:enabled, select:enabled, textarea, button"),
+  ).toHaveCount(0);
+  await details.getByRole("tab", { name: "Session" }).click();
   await expect(details.getByLabel("Message to the agent")).toBeEnabled();
 
   const handle = details.getByRole("separator", {
