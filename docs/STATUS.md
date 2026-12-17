@@ -2637,6 +2637,19 @@ Merged into `main` for v0.20.0.
 - **Not run**: any real agent in this terminal. No Claude, Codex or OpenCode turn was started, so
   starting, following turns, resuming and OpenCode's attach are unverified.
 
+## Stopped agents, session view and commit messages (2026-12-17)
+
+- **Implemented** ([049](decisions/049-tasks-stopped-agents-and-session-view.md)): a stopped
+  agent's card is moved by hand, failed publishes are kept, sessions left by a crash are
+  Interrupted, the card's dot, the session bar, the request for a missing commit message, the
+  JIRA comment's language and `npm run tasks:sandbox`.
+- **Tested in the native Windows app** with the sandbox's fake `claude` and JIRA mock, on a local
+  repository: start, commit with the agent's message, the request for a missing one, interrupt and
+  To Review, Stop, a failed turn, Continue, Done with the JIRA comment, a move back to To Do, and
+  a killed app's session after a restart.
+- **Not run**: a real Claude, Codex or OpenCode turn, GitLab (a failed publish is covered only by
+  a unit test of the transition), and the comment's language with a real agent.
+
 ## Platform checks still required
 
 - Windows 10/11 WebView2: input/IME, clipboard, native picker/drop, Right Ctrl/AltGr reporting,

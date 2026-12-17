@@ -183,9 +183,10 @@ These invariants must remain true:
   menus, sync and SQLite out of scope (see `docs/decisions/005-tasks.md`). From 900 px it is a
   Kanban board whose tasks can be handed to one coding agent session each, in a local worktree
   or a GitLab clone that publishes one merge request and never opens another; agent work moves
-  its card to In Progress and In Review, the user moves it by hand only from In Review to Done
-  (Finish), whatever its merge request's state, a Done task's session is closed, and dirty or
-  unpushed task folders are never removed (`docs/decisions/036-tasks-agent-board.md`, `047`).
+  its card to In Progress and In Review, the user moves it only while the agent is stopped (In
+  Review commits and publishes, Done finishes whatever its merge request's state, To Do discards
+  the session after a question), a Done task's session is closed, and dirty or unpushed task
+  folders are never removed (`docs/decisions/036-tasks-agent-board.md`, `047`, `049`).
   A task without agent work moves freely, and To Do → In Progress starts its agent with the
   Start work choices kept for it. A new task is local or
   one of the user's assigned JIRA issues, picked by searching; a JIRA task's title,
