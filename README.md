@@ -206,7 +206,7 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 ```
 
 On Linux, run `npx playwright install --with-deps chromium` before the browser tests.
-[AGENTS.md](AGENTS.md) describes the architecture and the rules the code follows.
+[AGENTS.md](AGENTS.md) and [docs/agents](docs/agents) describe the architecture and the rules the code follows.
 
 ## License
 
