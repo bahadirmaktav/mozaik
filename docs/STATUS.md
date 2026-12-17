@@ -2678,3 +2678,35 @@ Merged into `main` for v0.20.0.
   scenarios with a fake backend.
 - **Not verified**: the native app, a real Claude started with a second profile, and a real
   touchpad or mouse wheel in a comparison.
+
+## v0.28.0 release preparation
+
+- Version 0.28.0 in `package.json`, `src-tauri/Cargo.toml` and `tauri.conf.json` (and the lock
+  files), and in the README's Status.
+- **What it brings:** a minor release.
+  - Tasks ([048](decisions/048-task-agents-in-a-terminal.md) to
+    [051](decisions/051-tasks-claude-profiles.md)): the agent runs in a terminal the user can
+    write to; Task, Agent and Session tabs; a stopped agent's card is moved by hand; Cancel keeps
+    unfinished work; Clear always removes Done tasks; a Claude profile can be picked.
+  - Ctrl+Shift+Enter adds a module in a new window instead of a floating panel
+    ([052](decisions/052-add-in-a-new-window.md)).
+  - The Text Editor's Open File and Open Folder list its own recent files and folders
+    ([016](decisions/016-tabs-and-editors.md)).
+  - Go back and Go forward follow VS Code's rules; a comparison's sides scroll sideways together.
+- **Upgrading from v0.27.0:** tasks and sessions are read as they are. A saved agent prompt that
+  starts with the task's text keeps only what the user added. The Text Editor's recent lists start
+  empty (`text-recent.json`); Open Folder no longer lists the IDE's folders.
+- **Security check.**
+  - **`cargo audit`** (1659 advisories, 526 crates): no vulnerability; six allowed warnings.
+  - **`npm audit`:** vite 8.3.0 to 8.3.6 had a critical advisory for its development server
+    (GHSA-p4f5-76q4-ffq7); it is now 8.4.4 and no vulnerability is left.
+  - **Dependencies added:** none. The CSP and the capability are unchanged.
+- **Checks run for this release (2026-12-17, Windows):**
+  - Rust: tests (221 passed, 1 ignored), Clippy with `-D warnings`, `cargo fmt --check`,
+    `cargo audit`;
+  - `npm ci`, vitest (222), the format check, `npm audit`, the build and the production offline
+    test;
+  - the full Playwright suite: 175 passed.
+  - Not done: the installer was not built here. Opening a module in a new window and the recent
+    lists were not run in the native app ([VALIDATION](VALIDATION.md)), nor was a real Claude, Codex
+    or OpenCode turn in the new terminal.
