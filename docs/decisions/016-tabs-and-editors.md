@@ -51,9 +51,12 @@ terminals in the IDE bottom panel; and Kanban-like task dragging.
   of a panel still leaves the panel when it was the last one, as before.
 - **A folder beside a Text Editor**, as in Sublime Text's sidebar (twelfth review): the `+`
   menu of a Text Editor panel adds **Open Folder…**. It and the Text Editor's **Open File…**
-  are picked in the palette, as a task's repository is: Open Folder lists Browse… and the
-  IDE's recent folders, Browse… types the path (`FolderBrowser`); Open File types a file's
-  path in the same browser (`files`), starting in the panel's folder, else its file's folder.
+  are picked in the palette, as a task's repository is: both list Browse… and what
+  the Text Editor opened last, Browse… types the path (`FolderBrowser`); for a file it starts in
+  the panel's folder, else its file's folder. The recent files and folders are the Text Editor's
+  own (user's request, 2026-12-17; before, Open Folder listed the IDE's): ten of each in
+  `text-recent.json` (`text_recents.rs`), however they were opened there, and only those that
+  still exist are offered. Without any, Browse… opens at once.
   The system dialogs stay for the IDE's code panels.
   The folder shows at the left of that panel while its active tab is a Text Editor: a lazy,
   watched tree (the File Manager's listing, the IDE explorer's rows; no Git, search or file

@@ -440,7 +440,7 @@ pub async fn project_open(
     Ok(Some(project))
 }
 
-/// How many folders Add to Workspace: IDE offers.
+/// How many folders Add to Workspace: IDE offers, and files or folders the Text Editor does.
 const RECENT_LIMIT: usize = 10;
 /// `ide-recent.json`: the folders opened last, newest first. `root` (the newest) is what
 /// earlier versions wrote and read, kept so they still find it.
@@ -470,7 +470,7 @@ fn same_root(a: &str, b: &str) -> bool {
     }
 }
 /// `root` first, without its older place, at most `RECENT_LIMIT`.
-fn remembered(mut roots: Vec<String>, root: &str) -> Vec<String> {
+pub fn remembered(mut roots: Vec<String>, root: &str) -> Vec<String> {
     roots.retain(|r| !same_root(r, root));
     roots.insert(0, root.to_owned());
     roots.truncate(RECENT_LIMIT);

@@ -168,6 +168,97 @@ test("any tab closes from its own close button, shown on hover", async ({
   });
   expect(prevented).toBe(true);
 });
+test("Open File and Open Folder list what the Text Editor opened last, files and folders apart", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await add(page);
+  await page.evaluate(async () => {
+    const loaded = (path: string) =>
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find((url) => new URL(url).pathname === path) ?? path;
+    const files = (await import(loaded("/src/services/native.ts"))).fileBackend;
+    const fs = (await import(loaded("/src/services/filesystem.ts"))).fileSystem;
+    const ide = (await import(loaded("/src/services/ide.ts"))).ideBackend;
+    const recents = (await import(loaded("/src/services/textRecents.ts")))
+      .textRecentsBackend;
+    const store: Record<string, string[]> = {
+      files: ["/notes/a.txt", "/notes/b.txt"],
+      folders: ["/notes", "/work"],
+    };
+    ide.recents = async () => ["/ide/project"];
+    recents.list = async () => structuredClone(store);
+    recents.add = async (kind: "file" | "folder", path: string) => {
+      const list = `${kind}s`;
+      store[list] = [path, ...store[list].filter((p) => p !== path)];
+    };
+    files.open = async (path: string) => ({
+      path,
+      name: path.slice(path.lastIndexOf("/") + 1),
+      text: `text of ${path}`,
+      revision: "1",
+      bom: false,
+      ending: "lf",
+    });
+    fs.watch = async () => {};
+    fs.list = async (directory: string) => ({
+      directory,
+      parent: "/",
+      crumbs: [],
+      separator: "/",
+      unreadable: 0,
+      fallbackFrom: null,
+      entries: [],
+    });
+  });
+  const open = async (item: RegExp) => {
+    await page.getByRole("button", { name: "New File or Open File" }).click();
+    await page
+      .getByRole("menu", { name: "New File or Open File" })
+      .getByRole("menuitem", { name: item })
+      .click();
+  };
+  const files = page.getByRole("dialog", { name: "Open File" });
+  const folders = page.getByRole("dialog", { name: "Open Folder" });
+  await open(/Open File…/);
+  await expect(files.getByRole("option")).toHaveText([
+    /Browse…/,
+    /a\.txt/,
+    /b\.txt/,
+  ]);
+  await files.getByRole("option", { name: /b\.txt/ }).click();
+  await expect(page.locator(".cm-content")).toHaveText("text of /notes/b.txt");
+  // The file opened last leads the list next time.
+  await open(/Open File…/);
+  await expect(files.getByRole("option")).toHaveText([
+    /Browse…/,
+    /b\.txt/,
+    /a\.txt/,
+  ]);
+  await page.keyboard.press("Escape");
+  await expect(files).toHaveCount(0);
+  // The IDE's folders are not among them.
+  await open(/Open Folder…/);
+  await expect(folders.getByRole("option")).toHaveText([
+    /Browse…/,
+    /notes/,
+    /work/,
+  ]);
+  await folders.getByRole("option", { name: /work/ }).click();
+  await expect(
+    page.getByRole("complementary", { name: "Folder work" }),
+  ).toBeVisible();
+  await open(/Open Folder…/);
+  await expect(folders.getByRole("option").nth(1)).toHaveText(/work/);
+  // Browse… still types a path.
+  await folders.getByRole("option", { name: /Browse…/ }).click();
+  await folders.getByRole("combobox").fill("/notes/");
+  await expect(
+    folders.getByRole("option", { name: /Open notes/ }),
+  ).toBeVisible();
+});
 test("a Text Editor panel opens files and a folder from its + menu, as in Sublime Text", async ({
   page,
 }) => {

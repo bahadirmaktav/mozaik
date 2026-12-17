@@ -774,6 +774,12 @@ inside a Git repository, plus one folder without Git. Note the clangd version.
 3. With Tasks (then Notes) open in a window, also a minimized one, adding it with
    Ctrl+Shift+Enter brings that window forward and opens no other.
 
+## Text Editor: recent files and folders
+
+1. Open File and Open Folder in a Text Editor list Browse… and what the Text Editor opened last,
+   newest first, also after a restart and from another window; the IDE's projects are not among them.
+2. A deleted file or folder is no longer listed. Files opened as code in an IDE are not added.
+
 ## Tasks agent board ([036](decisions/036-tasks-agent-board.md))
 
 Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent set up:

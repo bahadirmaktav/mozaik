@@ -36,6 +36,7 @@ mod task_jira_markup;
 mod task_schedules;
 mod tasks;
 mod terminal;
+mod text_recents;
 mod watching;
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -416,6 +417,8 @@ pub fn run() {
             project::project_replace,
             project::project_set_settings,
             project::project_recent,
+            text_recents::text_recents,
+            text_recents::text_recents_add,
             project::project_recents,
             project::project_create_cmake,
             git::git_status,
