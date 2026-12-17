@@ -60,6 +60,14 @@ const workflow = {
 // text and then a long Markdown description inside {noformat}.
 const description = `crasher hedefi argümansız çalıştırılınca SIGSEGV ile çöküyor. Ayrıntılar aşağıda.
 
+Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. 
+
+/home/tester/workspace/debug-playground/build/gcc-debug/_deps/googletest-src/googletest/include/gtest/internal/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/crasher.cpp
+
+https://example.com/browse/MOZ-1?filter=abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789
+
+KesintisizUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelime
+
 {noformat}
 # crasher: sumList listenin sonunda çöküyor
 
@@ -120,6 +128,30 @@ int sumList(const Node* node) {
 - \`-Wall -Wextra\` ile \`sumList\` için uyarı çıkmıyor.
 
 > Not: Call Stack ve değişkenleri görmek için hedefi Run and Debug ile başlatın.
+
+## Uzun satırlar
+
+Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. 
+
+Kesintisiz yol: /home/tester/workspace/debug-playground/build/gcc-debug/_deps/googletest-src/googletest/include/gtest/internal/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/crasher.cpp
+
+Kesintisiz adres: https://example.com/browse/MOZ-1?filter=abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789abcdefghij0123456789
+
+Satır içi kod: \`KesintisizUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelime\`
+
+- Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. 
+- [ ] KesintisizUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelimeUzunKelime
+
+> Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. 
+
+| Uzun sütun başlığı 1 | Uzun sütun başlığı 2 | Uzun sütun başlığı 3 | Uzun sütun başlığı 4 | Uzun sütun başlığı 5 | Uzun sütun başlığı 6 | Uzun sütun başlığı 7 | Uzun sütun başlığı 8 | Uzun sütun başlığı 9 | Uzun sütun başlığı 10 | Uzun sütun başlığı 11 | Uzun sütun başlığı 12 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| değer_1_xxxxxxxxxxxxxxxxxxxx | değer_2_xxxxxxxxxxxxxxxxxxxx | değer_3_xxxxxxxxxxxxxxxxxxxx | değer_4_xxxxxxxxxxxxxxxxxxxx | değer_5_xxxxxxxxxxxxxxxxxxxx | değer_6_xxxxxxxxxxxxxxxxxxxx | değer_7_xxxxxxxxxxxxxxxxxxxx | değer_8_xxxxxxxxxxxxxxxxxxxx | değer_9_xxxxxxxxxxxxxxxxxxxx | değer_10_xxxxxxxxxxxxxxxxxxxx | değer_11_xxxxxxxxxxxxxxxxxxxx | değer_12_xxxxxxxxxxxxxxxxxxxx |
+
+\`\`\`text
+#0  sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> sumList(Node const*) -> at /home/tester/workspace/debug-playground/build/gcc-debug/_deps/googletest-src/googletest/include/gtest/internal/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/very_long_directory_name_without_any_break/crasher.cpp
+Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. Bu satır bilerek çok uzun tutuldu, kart detayında metnin alt satıra düzgün geçip geçmediğini ve yana kaydırma çubuğu çıkıp çıkmadığını görmek için yazıldı. 
+\`\`\`
 {noformat}`;
 
 let counter = 0;
