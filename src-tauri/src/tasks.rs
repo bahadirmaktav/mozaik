@@ -24,7 +24,19 @@ const MAX_TITLE: usize = 500;
 const MAX_DESCRIPTION: usize = 100_000;
 /// Room for a JIRA description and the task's lines around it.
 const MAX_PROMPT: usize = 2 * MAX_DESCRIPTION;
-pub(crate) const AGENT_MOVES: &str = "A task with agent work moves with its agent: Finish (or a move to Done) takes it from In Review";
+pub(crate) const AGENT_MOVES: &str = "A task with agent work moves with its agent; once the agent stopped, the user moves it on the board";
+
+/// What a task's agent work allows a move by hand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AgentWork {
+    None,
+    /// The turn ended and its changes are committed.
+    Settled,
+    /// Stopped, failed or unpublished: its changes may wait in the folder.
+    Stopped,
+    /// The agent works, or the session is closed.
+    Fixed,
+}
 
 /// The board's columns, in order.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -685,20 +697,25 @@ impl Document {
         }
         moves
     }
-    /// A task with agent work changes column only with its agent (a start or an instruction
-    /// to In Progress, a turn's end to In Review) and with the user's Finish or Done from In
-    /// Review, which `task_agent_complete` does (decision 047); the user only reorders it.
-    /// A task without agent work moves freely.
+    /// A working agent moves its own card (a start or an instruction to In Progress, a turn's
+    /// end to In Review). Once it stopped the user moves it (decision 049): what only changes
+    /// the column is allowed here, while In Review after a stopped turn, Done and To Do change
+    /// the session too and have their own commands (`task_agent_to_review`,
+    /// `task_agent_complete`, `task_agent_discard`). A task without agent work moves freely.
     pub(crate) fn check_manual_move(
         &mut self,
         id: &str,
         status: Status,
-        agent_work: bool,
+        work: AgentWork,
     ) -> Result<(), String> {
-        if agent_work && self.task(id)?.status != status {
-            return Err(AGENT_MOVES.into());
-        }
-        Ok(())
+        let allowed = self.task(id)?.status == status
+            || match work {
+                AgentWork::None => true,
+                AgentWork::Settled => matches!(status, Status::InProgress | Status::InReview),
+                AgentWork::Stopped => status == Status::InProgress,
+                AgentWork::Fixed => false,
+            };
+        allowed.then_some(()).ok_or_else(|| AGENT_MOVES.into())
     }
     /// Done after the agent's completion checks passed; the card goes to the top of Done.
     pub(crate) fn complete_agent_work(&mut self, id: &str) -> Result<(), String> {
@@ -965,6 +982,24 @@ pub async fn tasks_create_task(
     })
     .await
 }
+fn agent_work(app: &tauri::AppHandle, tasks: &Tasks, id: &str) -> AgentWork {
+    use crate::task_agents::{AgentState, Sessions};
+    if !tasks.has_agent_work(id) {
+        return AgentWork::None;
+    }
+    match app.state::<Sessions>().load(id) {
+        Ok(None) => AgentWork::None,
+        Ok(Some(session)) if !session.closing => match session.state {
+            AgentState::Review => AgentWork::Settled,
+            AgentState::PublishFailed
+            | AgentState::Failed
+            | AgentState::Cancelled
+            | AgentState::Interrupted => AgentWork::Stopped,
+            _ => AgentWork::Fixed,
+        },
+        _ => AgentWork::Fixed,
+    }
+}
 #[tauri::command]
 pub async fn tasks_update_task(
     app: tauri::AppHandle,
@@ -972,10 +1007,10 @@ pub async fn tasks_update_task(
     id: String,
     patch: TaskPatch,
 ) -> Result<Document, String> {
-    let agent_work = tasks.has_agent_work(&id);
+    let work = agent_work(&app, &tasks, &id);
     change(app, &tasks, move |d| {
         if let Some(status) = patch.status {
-            d.check_manual_move(&id, status, agent_work)?;
+            d.check_manual_move(&id, status, work)?;
         }
         d.update_task(&id, patch)
     })
@@ -990,9 +1025,9 @@ pub async fn tasks_move_task(
     before: Option<String>,
     after: Option<String>,
 ) -> Result<Document, String> {
-    let agent_work = tasks.has_agent_work(&id);
+    let work = agent_work(&app, &tasks, &id);
     change(app, &tasks, move |d| {
-        d.check_manual_move(&id, status, agent_work)?;
+        d.check_manual_move(&id, status, work)?;
         d.move_task(&id, status, before.as_deref(), after.as_deref())
     })
     .await
@@ -1761,11 +1796,23 @@ mod tests {
             id(&document, "plain"),
             id(&document, "other"),
         );
-        // A task with agent work: no column change by hand, in any direction.
+        // Once the agent stopped, what only changes the column is the user's.
+        for (work, status, allowed) in [
+            (AgentWork::Settled, Status::InProgress, true),
+            (AgentWork::Settled, Status::InReview, true),
+            (AgentWork::Settled, Status::Done, false),
+            (AgentWork::Stopped, Status::InProgress, true),
+            (AgentWork::Stopped, Status::InReview, false),
+        ] {
+            let t = agent.clone();
+            let moved = tasks.update(move |d| d.check_manual_move(&t, status, work));
+            assert_eq!(moved.is_ok(), allowed, "{work:?} {status:?}");
+        }
+        // While it works: no column change by hand, in any direction.
         for status in [Status::InProgress, Status::InReview, Status::Done] {
             let t = agent.clone();
             let error = tasks
-                .update(move |d| d.check_manual_move(&t, status, true))
+                .update(move |d| d.check_manual_move(&t, status, AgentWork::Fixed))
                 .unwrap_err();
             assert_eq!(error, AGENT_MOVES);
         }
@@ -1773,14 +1820,14 @@ mod tests {
         let (t, o) = (agent.clone(), other.clone());
         tasks
             .update(move |d| {
-                d.check_manual_move(&t, Status::Todo, true)?;
+                d.check_manual_move(&t, Status::Todo, AgentWork::Fixed)?;
                 d.move_task(&t, Status::Todo, Some(&o), None)
             })
             .unwrap();
         let t = plain.clone();
         tasks
             .update(move |d| {
-                d.check_manual_move(&t, Status::Done, false)?;
+                d.check_manual_move(&t, Status::Done, AgentWork::None)?;
                 d.move_task(&t, Status::Done, None, None)
             })
             .unwrap();

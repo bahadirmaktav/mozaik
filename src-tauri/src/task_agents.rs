@@ -63,7 +63,13 @@ impl AgentState {
                 | (Starting, Running | Failed | Cancelled)
                 | (
                     Running,
-                    NeedsInput | NeedsApproval | Review | Failed | Cancelled | Interrupted
+                    NeedsInput
+                        | NeedsApproval
+                        | Review
+                        | PublishFailed
+                        | Failed
+                        | Cancelled
+                        | Interrupted
                 )
                 | (NeedsInput, Running | Cancelled | Interrupted)
                 | (NeedsApproval, Running | Cancelled | Interrupted)
@@ -502,6 +508,20 @@ impl Sessions {
         Ok(Some(session))
     }
 
+    /// Held while this process runs: the sessions are its own to correct at start. `None` while
+    /// another Mozaik runs on the same data, whose agents may be working.
+    pub fn claim(&self) -> Option<fs::File> {
+        fs::create_dir_all(&self.directory).ok()?;
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.directory.join("owner.lock"))
+            .ok()?;
+        fs2::FileExt::try_lock_exclusive(&file).ok()?;
+        Some(file)
+    }
+
     pub fn create(&self, session: Session) -> Result<Session, String> {
         let _guard = self
             .gate
@@ -711,6 +731,15 @@ impl Sessions {
         // folder: keep the worktree and let Done finish with its cleanup warning.
         Ok(git(&repository, ["worktree", "remove", &path]).is_ok())
     }
+}
+
+/// Whether a task's folder has changes a turn's end would commit.
+pub fn has_changes(folder: &str) -> bool {
+    git(
+        Path::new(folder),
+        ["status", "--porcelain=v1", "--untracked-files=all"],
+    )
+    .is_ok_and(|status| !status.stdout.is_empty())
 }
 
 /// The root folder of a Git repository the user chose; any other folder is refused.
@@ -1102,15 +1131,57 @@ pub const TERMINAL_AUTONOMY: &str = concat!(
     work_rules!()
 );
 
-/// The commit message the agent ends its answer with: a fenced block tagged `commit`
-/// (`AUTONOMY` asks for it). The last one counts.
+/// Sent to the agent when its turn left changes and no commit message.
+pub const COMMIT_REQUEST: &str = "Your answer has no commit message for the changes you made. Do \
+     not change any files and do not run git commit. Answer only with the commit message for them, \
+     in English and following Conventional Commits 1.0.0, in a fenced code block whose info string \
+     is `commit`.";
+
+/// The commit message in the agent's answer, and where it is: the last fenced block tagged
+/// `commit` (`AUTONOMY` asks for it), or the last one of another tag, that starts with a
+/// Conventional Commits subject.
 fn commit_block(answer: &str) -> Option<(usize, usize, String)> {
-    let start = answer.rfind("```commit")?;
-    let body_start = start + answer[start..].find('\n')? + 1;
-    let body_end = body_start + answer[body_start..].find("```")?;
-    let end = body_end + 3;
-    let body = answer[body_start..body_end].replace("\r\n", "\n");
-    Some((start, end, body.trim().to_owned()))
+    let mut blocks = Vec::new();
+    let mut open: Option<(usize, usize, bool)> = None;
+    let mut at = 0;
+    for line in answer.split_inclusive('\n') {
+        let start = at;
+        at += line.len();
+        let Some(tag) = line.trim().strip_prefix("```") else {
+            continue;
+        };
+        match open.take() {
+            Some((from, body, tagged)) if tag.is_empty() => {
+                let text = answer[body..start].replace("\r\n", "\n").trim().to_owned();
+                let end = start + line.trim_end().len();
+                if conventional(text.lines().next().unwrap_or_default()) {
+                    blocks.push((from, end, text, tagged));
+                }
+            }
+            // A fence with a tag inside a block is the block's text.
+            Some(block) => open = Some(block),
+            None => open = Some((start, at, tag.trim().eq_ignore_ascii_case("commit"))),
+        }
+    }
+    let found = blocks
+        .iter()
+        .rposition(|block| block.3)
+        .or_else(|| blocks.len().checked_sub(1))?;
+    let (start, end, text, _) = blocks.swap_remove(found);
+    Some((start, end, text))
+}
+
+/// The commit message an answer states, as the block it is asked for.
+pub fn stated_commit(answer: &str) -> Option<String> {
+    commit_block(answer).map(|(_, _, text)| format!("```commit\n{text}\n```"))
+}
+
+/// The agent's answer to `COMMIT_REQUEST`, where a bare message counts too.
+pub fn requested_commit(answer: &str) -> Option<String> {
+    stated_commit(answer).or_else(|| {
+        let text = answer.trim();
+        conventional(text.lines().next()?.trim_end()).then(|| format!("```commit\n{text}\n```"))
+    })
 }
 
 /// The agent's answer without its commit block (for the merge request's description).
@@ -1146,22 +1217,31 @@ fn conventional(subject: &str) -> bool {
         && scope_ok
         && !summary.trim().is_empty()
         && summary == summary.trim()
-        && subject.chars().count() <= 100
+        && subject.chars().count() <= 200
 }
 
-/// Used when the agent gave no Conventional Commits message.
-pub const FALLBACK_COMMIT: &str = "chore: apply agent changes";
+/// The message used when the agent gave none even when asked: the task's title says more than
+/// a fixed text.
+fn fallback_commit(title: &str) -> String {
+    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    if conventional(&title) {
+        return title;
+    }
+    if title.is_empty() {
+        return "chore: apply agent changes".into();
+    }
+    let short: String = title.chars().take(64).collect();
+    let cut = if short.len() < title.len() { "…" } else { "" };
+    format!("chore: {}{cut}", short.trim_end())
+}
 
-/// The message a turn's changes are committed with: the agent's own when its first line is a
-/// Conventional Commits subject, otherwise `FALLBACK_COMMIT` (the flag says which). A JIRA
-/// task's key is added as a `JIRA: <key>` footer unless the message has that line already,
-/// so the commit is linked to the issue.
-pub fn commit_message(answer: &str, jira_key: Option<&str>) -> (String, bool) {
-    let agent = commit_block(answer)
-        .map(|(_, _, body)| body)
-        .filter(|body| conventional(body.lines().next().unwrap_or_default()));
+/// The message a turn's changes are committed with: the agent's own, otherwise one from the
+/// task's title (the flag says which). A JIRA task's key is added as a `JIRA: <key>` footer
+/// unless the message has that line already, so the commit is linked to the issue.
+pub fn commit_message(answer: &str, title: &str, jira_key: Option<&str>) -> (String, bool) {
+    let agent = commit_block(answer).map(|(_, _, body)| body);
     let from_agent = agent.is_some();
-    let mut message = agent.unwrap_or_else(|| FALLBACK_COMMIT.into());
+    let mut message = agent.unwrap_or_else(|| fallback_commit(title));
     if let Some(key) = jira_key {
         let footer = format!("JIRA: {key}");
         if !message.lines().any(|line| line.trim() == footer) {
@@ -1178,7 +1258,7 @@ mod tests {
     #[test]
     fn the_agent_writes_the_commit_message_and_jira_tasks_get_their_key() {
         let answer = "Done.\n\nAssumptions: none.\n\n```commit\nfix(auth): handle an empty token\n\nThe login form sent an empty token.\n```\n";
-        let (message, ours) = commit_message(answer, Some("ABC-1234"));
+        let (message, ours) = commit_message(answer, "Title", Some("ABC-1234"));
         assert!(ours);
         assert_eq!(
             message,
@@ -1188,12 +1268,21 @@ mod tests {
         // A footer the agent wrote already is not repeated; a local task gets none.
         let (message, _) = commit_message(
             "```commit\nfeat!: drop v1\n\nJIRA: ABC-1\n```",
+            "Title",
             Some("ABC-1"),
         );
         assert_eq!(message, "feat!: drop v1\n\nJIRA: ABC-1");
-        let (message, _) = commit_message("```commit\r\ndocs: add usage\r\n```", None);
+        let (message, _) = commit_message("```commit\r\ndocs: add usage\r\n```", "Title", None);
         assert_eq!(message, "docs: add usage");
-        // No block, or a first line that is not Conventional Commits: the fallback.
+        // Another block that holds one counts when none is tagged; code blocks do not.
+        let (message, ours) = commit_message(
+            "```\nfix: keep the token\n```\nand\n```rust\nlet a = 1;\n```",
+            "Title",
+            None,
+        );
+        assert!(ours);
+        assert_eq!(message, "fix: keep the token");
+        // No block, or a first line that is not Conventional Commits: the task's title.
         for answer in [
             "Done.",
             "```commit\nFixed the login\n```",
@@ -1201,10 +1290,29 @@ mod tests {
             "```commit\nfix(): x\n```",
             "```commit\nfix:  x\n```",
         ] {
-            let (message, ours) = commit_message(answer, Some("ABC-7"));
+            let (message, ours) = commit_message(answer, "Giriş  hatası", Some("ABC-7"));
             assert!(!ours, "{answer}");
-            assert_eq!(message, format!("{FALLBACK_COMMIT}\n\nJIRA: ABC-7"));
+            assert_eq!(message, "chore: Giriş hatası\n\nJIRA: ABC-7");
         }
+        assert_eq!(fallback_commit("feat: add login"), "feat: add login");
+        assert!(fallback_commit(&"uzun ".repeat(40)).chars().count() <= 72);
+    }
+
+    #[test]
+    fn an_asked_for_commit_message_may_come_without_its_block() {
+        assert_eq!(stated_commit("fix: a typo"), None);
+        assert_eq!(
+            requested_commit("fix: a typo\n\nIt was wrong.").as_deref(),
+            Some("```commit\nfix: a typo\n\nIt was wrong.\n```")
+        );
+        assert_eq!(requested_commit("Nothing to commit."), None);
+    }
+
+    #[test]
+    fn a_turn_whose_publish_failed_can_say_so() {
+        use AgentState::*;
+        assert!(Running.may_transition_to(PublishFailed));
+        assert!(PublishFailed.may_transition_to(Review));
     }
 
     fn local() -> Workspace {

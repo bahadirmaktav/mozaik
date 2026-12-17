@@ -987,7 +987,16 @@ fn error_tail(child: &mut Child) -> Arc<Mutex<String>> {
 
 /// The turn ended: what it changed is committed (and published) and the task waits in Review.
 /// An agent in a terminal stays there for the user's next words; a background one ends first.
-pub(crate) fn complete_turn(app: &tauri::AppHandle, task_id: &str, ok: bool, summary: String) {
+///
+/// A turn that changed files but gave no commit message is asked for one first (with `ask`,
+/// once), and ends when that answer does.
+pub(crate) fn complete_turn(
+    app: &tauri::AppHandle,
+    task_id: &str,
+    ok: bool,
+    summary: String,
+    ask: bool,
+) {
     if app.state::<AgentTerminals>().live(task_id) {
         terminals::turn_ended(app, task_id);
     } else {
@@ -1003,7 +1012,9 @@ pub(crate) fn complete_turn(app: &tauri::AppHandle, task_id: &str, ok: bool, sum
         finish_report(app, task_id, ok, &summary);
         return;
     }
-    if !ok {
+    let asked = terminals::asked_commit(app, task_id);
+    // A failed answer to the request for a commit message does not fail the work before it.
+    if !ok && asked.is_none() {
         let _ = update(app, task_id, |session| {
             session.end_turn_approvals()?;
             session.transition(AgentState::Failed)
@@ -1023,14 +1034,30 @@ pub(crate) fn complete_turn(app: &tauri::AppHandle, task_id: &str, ok: bool, sum
         .map(|task| task.title.clone())
         .unwrap_or_else(|| format!("Task {}", &task_id[..8.min(task_id.len())]));
     let jira = task.as_ref().and_then(|task| task.jira.as_ref());
+    let summary = match asked {
+        Some(first) => match crate::task_agents::requested_commit(&summary) {
+            Some(commit) => format!("{first}\n\n{commit}"),
+            None => first,
+        },
+        None => {
+            if ask
+                && crate::task_agents::stated_commit(&summary).is_none()
+                && crate::task_agents::has_changes(current.workspace.folder())
+                && terminals::ask_commit(app, task_id, &summary)
+            {
+                return;
+            }
+            summary
+        }
+    };
     // The agent writes the commit message (`AUTONOMY`); Mozaik runs the commit, as the
     // agent's sandbox keeps `.git` read-only. A JIRA task's key goes in as a footer.
     let (message, from_agent) =
-        crate::task_agents::commit_message(&summary, jira.map(|jira| jira.key.as_str()));
+        crate::task_agents::commit_message(&summary, &title, jira.map(|jira| jira.key.as_str()));
     let fallback_note = (!from_agent).then(|| {
         format!(
             "The agent gave no Conventional Commits message; changes are committed as \"{}\".",
-            crate::task_agents::FALLBACK_COMMIT
+            message.lines().next().unwrap_or_default()
         )
     });
     let summary = crate::task_agents::without_commit_block(&summary);
@@ -1233,7 +1260,7 @@ fn report_prompt(key: &str, workspace: &Workspace) -> String {
         ),
     };
     format!(
-        "The user marked this task Done. Do not change any files in this turn.\n\nReview the work done for JIRA issue {key}: the commits on branch {branch} since {base} (`git log {base}..HEAD`, `git diff {base} HEAD`){request}, including commits made outside this session. Then write a comment for {key} for the people following the issue. It has two parts and no other headings or sections. First a short summary of what was done and why, in plain sentences with no heading. Then an `h3. Changes` heading and a * bullet list of the changes made. Do not add sections for open items or verification. Write it in JIRA wiki markup ({{{{monospace}}}} for code), without a commit block, and answer with that text only."
+        "The user marked this task Done. Do not change any files in this turn.\n\nReview the work done for JIRA issue {key}: the commits on branch {branch} since {base} (`git log {base}..HEAD`, `git diff {base} HEAD`){request}, including commits made outside this session. Then write a comment for {key} for the people following the issue, all of it in the language the issue's title and description are written in. It has two parts and no other headings or sections. First a short summary of what was done and why, in plain sentences with no heading. Then one `h3.` heading that says \"Changes\" in the comment's language (`h3. Değişiklikler` in Turkish) and a * bullet list of the changes made. Do not add sections for open items or verification. Write it in JIRA wiki markup ({{{{monospace}}}} for code), without a commit block, and answer with that text only."
     )
 }
 
@@ -1380,7 +1407,7 @@ fn read_codex(
                                 session.add_message(MessageRole::Agent, rest)
                             });
                         }
-                        complete_turn(&app, &task_id, ok, std::mem::take(&mut last));
+                        complete_turn(&app, &task_id, ok, std::mem::take(&mut last), true);
                     }
                     Some(method) if method.ends_with("/requestApproval") => {
                         let reason = value
@@ -1480,7 +1507,7 @@ fn read_claude(
                             .and_then(Value::as_str)
                             .unwrap_or("")
                             .to_owned();
-                        complete_turn(&app, &task_id, ok, summary);
+                        complete_turn(&app, &task_id, ok, summary, true);
                     }
                     Some("control_request")
                         if value.pointer("/request/tool_name").and_then(Value::as_str)
@@ -1632,7 +1659,7 @@ fn read_opencode(
                                 session.add_message(MessageRole::Agent, result.clone())
                             });
                         }
-                        complete_turn(&app, &task_id, true, result);
+                        complete_turn(&app, &task_id, true, result, true);
                     }
                     Some("session.execution.interrupted")
                         if app.state::<AgentTerminals>().live(&task_id) =>
@@ -1641,7 +1668,7 @@ fn read_opencode(
                         terminals::turn_interrupted(&app, &task_id);
                     }
                     Some("session.execution.failed" | "session.execution.interrupted") => {
-                        complete_turn(&app, &task_id, false, std::mem::take(&mut answer));
+                        complete_turn(&app, &task_id, false, std::mem::take(&mut answer), true);
                     }
                     _ => {}
                 }
@@ -1855,7 +1882,7 @@ fn follow_up(app: &tauri::AppHandle, task_id: &str, text: &str) -> Result<Sessio
     }
     if !matches!(
         current.state,
-        AgentState::Review | AgentState::Interrupted | AgentState::Cancelled
+        AgentState::Review | AgentState::Interrupted | AgentState::Cancelled | AgentState::Failed
     ) {
         return Err("Instructions can be sent once the agent's turn has ended".into());
     }
@@ -2086,6 +2113,52 @@ pub async fn task_agent_discard(app: tauri::AppHandle, task_id: String) -> Resul
     blocking(move || discard(&app, &task_id)).await
 }
 
+/// The lock that says whose sessions these are, for as long as Mozaik runs.
+pub struct SessionsOwner(#[allow(dead_code)] std::fs::File);
+
+/// At start no agent runs yet: a session left working when Mozaik ended unexpectedly is
+/// Interrupted, and one that was writing its JIRA report closes without it. Nothing changes
+/// while another Mozaik runs, whose agents these may be.
+pub fn recover_sessions(app: &tauri::AppHandle) {
+    let sessions = app.state::<Sessions>();
+    let Some(lock) = sessions.claim() else {
+        return;
+    };
+    app.manage(SessionsOwner(lock));
+    for session in sessions.list().unwrap_or_default() {
+        let task_id = session.task_id.clone();
+        if session.closing {
+            let app = app.clone();
+            // Its folder's check runs Git.
+            std::thread::spawn(move || {
+                let _ = close_session(
+                    &app,
+                    &task_id,
+                    Some(
+                        "Mozaik ended before the report was written; JIRA was not updated.".into(),
+                    ),
+                );
+            });
+            continue;
+        }
+        let next = match session.state {
+            AgentState::Starting => AgentState::Failed,
+            AgentState::Running | AgentState::NeedsInput | AgentState::NeedsApproval => {
+                AgentState::Interrupted
+            }
+            _ => continue,
+        };
+        let _ = update(app, &task_id, |session| {
+            session.end_turn_approvals()?;
+            session.add_message(
+                MessageRole::System,
+                "Mozaik ended before the agent's turn did.".into(),
+            )?;
+            session.transition(next)
+        });
+    }
+}
+
 /// Sessions of tasks deleted before deleting also removed their work: at start their clean
 /// folders and session files go; one with changes stays.
 pub fn discard_orphans(app: &tauri::AppHandle) {
@@ -2155,7 +2228,8 @@ fn stop(app: &tauri::AppHandle, task_id: &str) -> Result<Session, String> {
     })
 }
 
-/// Finish, or a move to Done, of a task with agent work (decision 047). Nothing about the
+/// Finish, or a move to Done, of a task with agent work (decision 047), whose agent is not
+/// working. Nothing about the
 /// merge request holds it back: the agent's process ends, the task branch is pulled
 /// (`--ff-only`), the merge request's state is read for the card, and the task is Done. A
 /// JIRA task whose settings ask for a report has its agent write it in one more turn, sent to
@@ -2182,16 +2256,6 @@ pub async fn task_agent_complete(
             | AgentState::Interrupted
     ) {
         return Err("Stop the agent before finishing the task".into());
-    }
-    // Finish takes a task with agent work from In Review only, as the board does (decision 047).
-    let in_review = app
-        .state::<Tasks>()
-        .snapshot()?
-        .tasks
-        .iter()
-        .any(|task| task.id == task_id && task.status == crate::tasks::Status::InReview);
-    if !in_review {
-        return Err(crate::tasks::AGENT_MOVES.into());
     }
     end_process(&app, &task_id)?;
     let mut warnings = Vec::new();
@@ -2351,6 +2415,7 @@ pub async fn task_agent_retry_publish(
     // failed, the agent's message is gone with its answer and the fallback is used.
     let (message, _) = crate::task_agents::commit_message(
         summary,
+        &task.title,
         task.jira.as_ref().map(|jira| jira.key.as_str()),
     );
     crate::task_gitlab::publish(

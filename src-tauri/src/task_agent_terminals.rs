@@ -9,7 +9,10 @@ use crate::{
         AgentOptions, CODEX_TASK_CONFIG, agent_options, agent_program, complete_turn, end_process,
         sandbox_path, serve_opencode, update,
     },
-    task_agents::{AgentState, MessageRole, Provider, Session, Sessions, TERMINAL_AUTONOMY},
+    task_agents::{
+        AgentState, COMMIT_REQUEST, MessageRole, Provider, Session, Sessions, TERMINAL_AUTONOMY,
+        stated_commit,
+    },
     terminal::{AGENT_WINDOW, Shell, TerminalEvent, TerminalSessions},
 };
 use serde_json::Value;
@@ -67,6 +70,10 @@ pub struct AgentTerminal {
     exited: AtomicBool,
     /// The agent's last message of the turn, which holds the commit message.
     answer: Mutex<String>,
+    /// The commit message an earlier message of the turn stated.
+    commit: Mutex<Option<String>>,
+    /// The answer of a turn that was asked for its missing commit message.
+    asked: Mutex<Option<String>>,
 }
 
 #[derive(Default)]
@@ -441,6 +448,8 @@ pub fn open(app: &tauri::AppHandle, session: &Session, prompt: Option<&str>) -> 
         busy: AtomicBool::new(false),
         exited: AtomicBool::new(false),
         answer: Mutex::default(),
+        commit: Mutex::default(),
+        asked: Mutex::default(),
     });
     let mut place = None;
     let mut env = Vec::new();
@@ -681,6 +690,9 @@ fn follow(app: &tauri::AppHandle, task_id: &str, terminal: &AgentTerminal, turn:
         }
         Turn::Working => turn_started(app, task_id),
         Turn::Said(text) => {
+            if let Some(commit) = stated_commit(&text) {
+                *lock(&terminal.commit) = Some(commit);
+            }
             *lock(&terminal.answer) = text;
             turn_started(app, task_id);
         }
@@ -689,16 +701,45 @@ fn follow(app: &tauri::AppHandle, task_id: &str, terminal: &AgentTerminal, turn:
                 return;
             }
             let kept = std::mem::take(&mut *lock(&terminal.answer));
-            let answer = answer.unwrap_or(kept);
+            let mut answer = answer.unwrap_or(kept);
             if !answer.trim().is_empty() {
                 let _ = update(app, task_id, |session| {
                     session.add_message(MessageRole::Agent, answer.clone())
                 });
             }
-            complete_turn(app, task_id, ok, answer);
+            answer = with_commit(terminal, answer);
+            complete_turn(app, task_id, ok, answer, true);
         }
         Turn::Interrupted => turn_interrupted(app, task_id),
     }
+}
+
+/// The turn's answer with the commit message an earlier message of the turn stated.
+fn with_commit(terminal: &AgentTerminal, answer: String) -> String {
+    match lock(&terminal.commit).take() {
+        Some(commit) if stated_commit(&answer).is_none() => format!("{answer}\n\n{commit}"),
+        _ => answer,
+    }
+}
+
+/// Asks the agent in its terminal for the commit message its turn did not give; the next
+/// turn's end has it (`asked_commit`). False when it could not be asked.
+pub fn ask_commit(app: &tauri::AppHandle, task_id: &str, answer: &str) -> bool {
+    let Some(terminal) = app.state::<AgentTerminals>().get(task_id) else {
+        return false;
+    };
+    *lock(&terminal.asked) = Some(answer.to_owned());
+    if instruct(app, task_id, COMMIT_REQUEST).is_err() {
+        lock(&terminal.asked).take();
+        return false;
+    }
+    turn_started(app, task_id);
+    true
+}
+/// The answer of the turn that was asked for its commit message, once.
+pub fn asked_commit(app: &tauri::AppHandle, task_id: &str) -> Option<String> {
+    let terminal = app.state::<AgentTerminals>().get(task_id)?;
+    lock(&terminal.asked).take()
 }
 
 /// The agent works: whatever the session waited in, it is Running and its card In Progress.
@@ -863,19 +904,31 @@ pub async fn task_agent_open_terminal(
 }
 
 /// Ends the turn by hand: what the agent did is committed (and published) and the task goes
-/// to In Review, as at a turn's own end. For a stopped turn whose work is good as it is.
+/// to In Review, as at a turn's own end. For a stopped turn whose work is good as it is, with
+/// or without its terminal; one that waits in its terminal is asked for a commit message.
 #[tauri::command]
 pub async fn task_agent_to_review(app: tauri::AppHandle, task_id: String) -> Result<(), String> {
     blocking(move || {
-        workable(&app, &task_id)?;
-        let terminal = app
-            .state::<AgentTerminals>()
-            .get(&task_id)
-            .ok_or("The agent's terminal is not open")?;
-        turn_started(&app, &task_id);
-        terminal.busy.store(false, Ordering::SeqCst);
-        let answer = std::mem::take(&mut *lock(&terminal.answer));
-        complete_turn(&app, &task_id, true, answer);
+        let session = workable(&app, &task_id)?;
+        if matches!(
+            session.state,
+            AgentState::Review | AgentState::PublishFailed
+        ) {
+            return Err("The agent's turn has ended already".into());
+        }
+        let waits = matches!(session.state, AgentState::Cancelled | AgentState::Failed);
+        let mut answer = String::new();
+        if let Some(terminal) = app.state::<AgentTerminals>().get(&task_id) {
+            turn_started(&app, &task_id);
+            terminal.busy.store(false, Ordering::SeqCst);
+            answer = std::mem::take(&mut *lock(&terminal.answer));
+            answer = with_commit(&terminal, answer);
+        } else {
+            update(&app, &task_id, |session| {
+                session.transition(AgentState::Running)
+            })?;
+        }
+        complete_turn(&app, &task_id, true, answer, waits);
         Ok(())
     })
     .await

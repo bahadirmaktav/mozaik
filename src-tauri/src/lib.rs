@@ -206,6 +206,8 @@ pub fn run() {
             app.manage(task_gitlab::storage(app.handle()).map_err(std::io::Error::other)?);
             app.manage(task_jira::storage(app.handle()).map_err(std::io::Error::other)?);
             app.manage(task_schedules::storage(app.handle()).map_err(std::io::Error::other)?);
+            // Before anything can start an agent.
+            task_agent_processes::recover_sessions(app.handle());
             let handle = app.handle().clone();
             std::thread::spawn(move || task_agent_processes::discard_orphans(&handle));
             let handle = app.handle().clone();
@@ -452,13 +454,16 @@ pub fn run() {
             }
         });
 }
+/// The dev server's port when it is not the usual one (`scripts/tasks-sandbox.mjs`); release
+/// builds never use it.
+const DEV_PORT: Option<&str> = option_env!("MOZAIK_DEV_PORT");
 fn local_navigation(url: &tauri::Url) -> bool {
     (url.scheme() == "tauri" && url.host_str() == Some("localhost"))
         || (matches!(url.scheme(), "http" | "https") && url.host_str() == Some("tauri.localhost"))
         || (cfg!(debug_assertions)
             && url.scheme() == "http"
             && url.host_str() == Some("localhost")
-            && url.port() == Some(1420))
+            && url.port() == Some(DEV_PORT.unwrap_or("1420").parse().unwrap_or(1420)))
 }
 
 #[cfg(test)]
