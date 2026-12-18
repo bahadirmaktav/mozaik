@@ -1,0 +1,156 @@
+import { test, expect } from "@playwright/test";
+import { start, openProject, tree, code } from "./ide-support";
+
+test("Markdown files preview beside or instead of their source, from the bar or the shortcut", async ({
+  page,
+}) => {
+  await start(page);
+  await page.evaluate(() =>
+    (window as any).__ide.disk.set("/proj/notes.md", {
+      text: "# Title\n\nSome *text*.\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n[link](https://example.com)\n",
+      revision: "m1",
+    }),
+  );
+  await openProject(page);
+  await tree(page)
+    .getByRole("treeitem", { name: /^notes.md/ })
+    .dblclick();
+  const source = code(page, "notes.md");
+  const preview = page.getByLabel("Markdown preview", { exact: true }).last();
+  const modes = page.getByRole("group", { name: "Markdown preview" });
+  // A Markdown file opens as its preview alone.
+  await expect(modes.getByRole("button", { name: "Preview" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(source).toBeHidden();
+  await modes.getByRole("button", { name: "Split" }).click();
+  await expect(page.locator(".md-preview h1")).toHaveText("Title");
+  await expect(page.locator(".md-preview td").first()).toHaveText("1");
+  // Links stay text: the preview never navigates or loads anything.
+  await expect(page.locator(".md-preview a")).toHaveCount(0);
+  await expect(page.locator(".md-preview .md-link")).toHaveText("link");
+  await expect(source).toBeVisible();
+  await page.screenshot({ path: "test-results/ide-markdown.png" });
+  // It follows the unsaved text.
+  await source.click();
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.type("## Added\n");
+  await expect(page.locator(".md-preview h2")).toHaveText("Added");
+  // Ctrl+F in the preview finds in its text, again as the source changes.
+  await page.locator(".md-preview h1").click();
+  await page.keyboard.press("Control+f");
+  const find = page.locator(".md-find");
+  const field = find.getByRole("textbox", { name: "Find" });
+  await expect(field).toBeFocused();
+  await field.fill("added");
+  await expect(find.locator(".cm-find-count")).toHaveText("1 of 1");
+  await source.click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("\nAdded again\n");
+  await expect(find.locator(".cm-find-count")).toHaveText("1 of 2");
+  await field.click();
+  await page.keyboard.press("Escape");
+  await expect(find).toHaveCount(0);
+  // The shortcut steps on: preview alone, then the source again.
+  await page.keyboard.press("Control+Shift+v");
+  await expect(modes.getByRole("button", { name: "Preview" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(source).toBeHidden();
+  await modes.getByRole("button", { name: "Source" }).click();
+  await expect(page.locator(".md-preview")).toHaveCount(0);
+  await expect(source).toBeVisible();
+  expect(await preview.count()).toBe(1);
+  // Other files have no preview.
+  await tree(page).getByRole("treeitem", { name: /^src/ }).click();
+  await tree(page)
+    .getByRole("treeitem", { name: /^main.cpp/ })
+    .dblclick();
+  await expect(
+    page.getByRole("group", { name: "Markdown preview" }),
+  ).toHaveCount(0);
+});
+
+test("a Markdown preview shows a README's local pictures and opens the files it links to", async ({
+  page,
+}) => {
+  await start(page);
+  await page.evaluate(async () => {
+    const loaded = (path: string) =>
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find((url) => new URL(url).pathname === path) ?? path;
+    const { drawingsBackend } = await import(
+      loaded("/src/services/drawings.ts")
+    );
+    (window as any).__pictures = [];
+    drawingsBackend.readImage = async (path: string) => {
+      (window as any).__pictures.push(path);
+      return new TextEncoder().encode(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="red"/></svg>',
+      ).buffer;
+    };
+    const disk = (window as any).__ide.disk;
+    disk.set("/proj/guide.md", {
+      text: [
+        '<p align="center">',
+        '  <img src="./logo.svg" alt="Logo" width="100" onerror="window.__hacked = 1">',
+        "  <br><sub>The <b>logo</b></sub>",
+        "</p>",
+        "",
+        "See [the rules](src/../AGENTS.md), [the end](#the-end) or [the web](https://example.com).",
+        "",
+        "![Remote](https://example.com/x.png) <script>window.__hacked = 1</script>",
+        "",
+        ...Array.from({ length: 80 }, (_, i) => `Line ${i}\n`),
+        "## The end",
+        "",
+      ].join("\n"),
+      revision: "g1",
+    });
+    disk.set("/proj/AGENTS.md", { text: "# Rules\n", revision: "a1" });
+  });
+  await openProject(page);
+  await tree(page)
+    .getByRole("treeitem", { name: /^guide.md/ })
+    .dblclick();
+  const modes = page.getByRole("group", { name: "Markdown preview" });
+  await modes.getByRole("button", { name: "Preview" }).click();
+  const preview = page.locator(".md-preview");
+
+  // The README layout: a centered local picture, read as bytes, with its caption.
+  const picture = preview.getByRole("img", { name: "Logo" });
+  await expect(picture).toBeVisible();
+  await expect(picture).toHaveAttribute("src", /^blob:/);
+  expect(await picture.evaluate((img) => img.style.width)).toBe("100px");
+  expect(
+    await preview
+      .locator("p")
+      .first()
+      .evaluate((p) => p.style.textAlign),
+  ).toBe("center");
+  await expect(preview.locator("sub strong")).toHaveText("logo");
+  // Only the local file is read (twice under React's development checks).
+  expect(
+    new Set(await page.evaluate(() => (window as any).__pictures)),
+  ).toEqual(new Set(["/proj/logo.svg"]));
+  // Web pictures are not loaded, scripts never run, and nothing is an `<a>`.
+  await expect(preview.locator(".md-image")).toHaveText("[Remote]");
+  await expect(preview.locator("a, script")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__hacked)).toBeUndefined();
+
+  // A heading link scrolls the preview; a file link opens the file as code.
+  const end = preview.getByRole("heading", { name: "The end" });
+  await expect(end).not.toBeInViewport();
+  await preview.getByRole("link", { name: "the end" }).click();
+  await expect(end).toBeInViewport();
+  await preview.getByRole("link", { name: "the web" }).click();
+  await preview.getByRole("link", { name: "the rules" }).click();
+  // Opened as Markdown: its preview.
+  await expect(
+    page.locator(".md-preview").getByRole("heading", { name: "Rules" }),
+  ).toBeVisible();
+});
