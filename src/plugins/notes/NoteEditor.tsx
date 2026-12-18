@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { Annotation, Compartment, EditorState } from "@codemirror/state";
 import {
   drawSelection,
@@ -26,9 +26,18 @@ const external = Annotation.define<boolean>();
  * and the Code Editor (Workspace Settings → Text Editor). Text reaches the note's draft on
  * every edit; leaving the editor saves it.
  */
-export function NoteEditor({ path, text }: { path: string; text: string }) {
+export function NoteEditor({
+  path,
+  text,
+  view: viewRef,
+  onCursor,
+}: {
+  path: string;
+  text: string;
+  view: RefObject<EditorView | null>;
+  onCursor: (cursor: { line: number; column: number }) => void;
+}) {
   const host = useRef<HTMLDivElement>(null);
-  const viewRef = useRef<EditorView | null>(null);
   useEffect(() => {
     const syntax = new Compartment();
     const view = new EditorView({
@@ -65,6 +74,11 @@ export function NoteEditor({ path, text }: { path: string; text: string }) {
       parent: host.current!,
       dispatch: (transaction) => {
         view.update([transaction]);
+        if (transaction.docChanged || transaction.selection) {
+          const head = view.state.selection.main.head;
+          const line = view.state.doc.lineAt(head);
+          onCursor({ line: line.number, column: head - line.from + 1 });
+        }
         if (transaction.docChanged && !transaction.annotation(external))
           setDraft(path, view.state.doc.toString());
       },
@@ -78,7 +92,7 @@ export function NoteEditor({ path, text }: { path: string; text: string }) {
       viewRef.current = null;
       view.destroy();
     };
-  }, [path]);
+  }, [path, viewRef, onCursor]);
   // Reload from Disk and Overwrite change the text outside the editor.
   useEffect(() => {
     const view = viewRef.current;
@@ -87,6 +101,6 @@ export function NoteEditor({ path, text }: { path: string; text: string }) {
         changes: { from: 0, to: view.state.doc.length, insert: text },
         annotations: external.of(true),
       });
-  }, [text]);
+  }, [text, viewRef]);
   return <div className="note-editor" ref={host} />;
 }

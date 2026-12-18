@@ -44,12 +44,14 @@ export function setPreviewMode(id: string, mode: PreviewMode) {
   modes.set(id, mode);
   listeners.forEach((fn) => fn());
 }
-const ORDER: PreviewMode[] = ["off", "side", "only"];
+export const PREVIEW_ORDER: PreviewMode[] = ["off", "side", "only"];
 /** The shortcut's step: source, then beside it, then alone, then source again. */
 export const nextPreviewMode = (id: string) =>
   setPreviewMode(
     id,
-    ORDER[(ORDER.indexOf(previewMode(id)) + 1) % ORDER.length],
+    PREVIEW_ORDER[
+      (PREVIEW_ORDER.indexOf(previewMode(id)) + 1) % PREVIEW_ORDER.length
+    ],
   );
 /**
  * A Markdown file opened from disk shows its preview alone at first; a new document keeps
@@ -74,7 +76,20 @@ export function usePreviewMode(id: string) {
 
 /** Source, Split and Preview, for the editor's own bar. */
 export function PreviewButtons({ id }: { id: string }) {
-  const mode = usePreviewMode(id);
+  return (
+    <ModeButtons
+      mode={usePreviewMode(id)}
+      onMode={(mode) => setPreviewMode(id, mode)}
+    />
+  );
+}
+export function ModeButtons({
+  mode,
+  onMode,
+}: {
+  mode: PreviewMode;
+  onMode: (mode: PreviewMode) => void;
+}) {
   const shortcut = keyLabel(keysOf("markdown.preview"), "");
   const buttons: [PreviewMode, string][] = [
     ["off", "Source"],
@@ -93,7 +108,7 @@ export function PreviewButtons({ id }: { id: string }) {
           key={value}
           type="button"
           aria-pressed={mode === value}
-          onClick={() => setPreviewMode(id, value)}
+          onClick={() => onMode(value)}
         >
           {text}
         </button>
@@ -118,8 +133,40 @@ export function MarkdownPane({
 }) {
   useDocuments();
   const mode = usePreviewMode(id);
-  const text = hasDocument(id) ? getDocument(id).text : "";
-  const base = hasDocument(id) ? getDocument(id).path : null;
+  const doc = hasDocument(id) ? getDocument(id) : null;
+  return (
+    <MarkdownView
+      text={doc?.text ?? ""}
+      base={doc?.path ?? null}
+      mode={mode}
+      tab={tab}
+      view={view}
+      focused={focused}
+    />
+  );
+}
+/** The preview of a text wherever it is kept: a document's, or a note's. */
+export function MarkdownView({
+  text,
+  base,
+  mode,
+  tab,
+  view,
+  focused = false,
+  label = "Markdown preview",
+  onFile,
+}: {
+  text: string;
+  /** The file's path: links and pictures are relative to it. */
+  base: string | null;
+  mode: PreviewMode;
+  tab: string;
+  view: RefObject<EditorView | null>;
+  focused?: boolean;
+  label?: string;
+  /** Takes a linked file itself by answering true. */
+  onFile?: (path: string) => boolean;
+}) {
   // Not on every key: a long document parses in the background of typing.
   const [shown, setShown] = useState(text);
   useEffect(() => {
@@ -222,7 +269,7 @@ export function MarkdownPane({
       if (target.slug) scrollTo(target.slug);
       return;
     }
-    linkOpener?.(tab, target.path);
+    if (!onFile?.(target.path)) linkOpener?.(tab, target.path);
   };
   return (
     <div
@@ -239,7 +286,7 @@ export function MarkdownPane({
       <Markdown
         source={shown}
         className="md-preview"
-        label="Markdown preview"
+        label={label}
         empty="Nothing to preview yet."
         html
         onLink={onLink}

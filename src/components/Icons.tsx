@@ -90,6 +90,12 @@ export const NewFolderIcon = () => (
   </Icon>
 );
 
+export const TrashIcon = () => (
+  <Icon>
+    <path d="M1 2.5h8M3.5 2.5v-1.5h3v1.5M2 2.5l.5 7h5l.5-7M4 4.5v3M6 4.5v3" />
+  </Icon>
+);
+
 export const LinkIcon = () => (
   <Icon>
     <path d="M4 6l4-4M4.5 2H8v3.5" />

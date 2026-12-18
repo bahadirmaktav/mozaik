@@ -288,7 +288,7 @@ test("notes and groups are created in the selected group and content autosaves",
   await expect(rows(page)).toContainText(["Kernel"]);
 });
 
-test("titles rename the file, the group select moves it and Trash asks first", async ({
+test("titles rename the file, dragging moves it into a group and Trash asks first", async ({
   page,
 }) => {
   await start(page);
@@ -307,7 +307,14 @@ test("titles rename the file, the group select moves it and Trash asks first", a
 
   // Unsaved text is saved before the note moves.
   await editor(page).fill("draft text");
-  await page.getByRole("combobox", { name: "Group" }).selectOption("Linux");
+  await expect(page.getByRole("combobox", { name: "Group" })).toHaveCount(0);
+  const from = (await row(page, "Scratch").boundingBox())!;
+  const to = (await row(page, "Linux").boundingBox())!;
+  await page.mouse.move(from.x + 30, from.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 30, to.y + 12, { steps: 5 });
+  await expect(page.locator(".project-drag-ghost")).toHaveText("Scratch");
+  await page.mouse.up();
   await expect(rows(page)).toHaveText(["▾Linux", "Scratch", "Shell"]);
   expect((await files(page))["Linux/Scratch.md"]).toBe("draft text");
 
@@ -368,11 +375,11 @@ test("fast switching and closing keep every keystroke", async ({ page }) => {
   await page.evaluate(() => ((window as any).__notes.delay = 150));
   for (let round = 0; round < 3; round++) {
     await row(page, "QuickNotes").click();
-    await page.getByRole("button", { name: "Edit" }).click();
+    await page.getByRole("button", { name: "Source" }).click();
     await editor(page).press("End");
     await editor(page).pressSequentially(`q${round} `);
     await row(page, "GitNotes").click();
-    await page.getByRole("button", { name: "Edit" }).click();
+    await page.getByRole("button", { name: "Source" }).click();
     await editor(page).press("End");
     await editor(page).pressSequentially(`g${round} `);
   }
@@ -434,4 +441,36 @@ test("a note has the editing shortcuts of the text and code editors", async ({
   await expect
     .poll(async () => (await files(page))["Keys.md"])
     .toBe("x\nthree");
+});
+
+test("a note has the Text Editor's bar, and the list's actions show on hover and right click", async ({
+  page,
+}) => {
+  await start(page);
+  await openNotes(page);
+  await row(page, "QuickNotes").click();
+  const status = page.getByRole("group", { name: "Note status" });
+  await status.getByRole("button", { name: "Source" }).click();
+  await editor(page).fill("# One\n\ntwo");
+  await expect(status).toContainText("Ln 3, Col 4");
+  // Split keeps the text beside its preview.
+  await status.getByRole("button", { name: "Split" }).click();
+  await expect(editor(page)).toBeVisible();
+  await expect(page.getByLabel("Note preview").locator("h1")).toHaveText("One");
+  await status.getByRole("button", { name: "Preview" }).click();
+  await expect(editor(page)).toBeHidden();
+
+  const add = page.getByRole("button", { name: "New note" });
+  await status.hover();
+  await expect(add).toHaveCSS("opacity", "0");
+  await row(page, "QuickNotes").hover();
+  await expect(add).toHaveCSS("opacity", "1");
+  // Beside a note, the new one goes into the note's group.
+  await row(page, "QuickNotes").click({ button: "right" });
+  const menu = page.getByRole("menu", { name: "Note actions" });
+  await menu.getByRole("menuitem", { name: "New Note" }).click();
+  await page.getByRole("textbox", { name: "New note title" }).fill("Beside");
+  await page.keyboard.press("Enter");
+  await expect(row(page, "Beside")).toBeVisible();
+  expect(Object.keys(await files(page))).toContain("Beside.md");
 });

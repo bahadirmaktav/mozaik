@@ -39,8 +39,8 @@ and network" there.
   Find / Replace (`docs/decisions/016-tabs-and-editors.md`), Markdown preview and its
   grammar-based folding and bracket matching (`docs/decisions/031-editor-structure-and-diagrams.md`),
   and may show a folder at the left
-  of its panel (a plain tree that opens files, as in Sublime Text), but no language features,
-  Git or file operations there.
+  of its panel (a plain tree that opens, creates, renames, moves and trashes files), but no
+  language features or Git there.
 
 ## Files
 

@@ -8,8 +8,8 @@ import { baseName, parent, pathKey, within } from "../../lib/paths";
 
 /**
  * The folder shown beside a Text Editor panel, as in Sublime Text's sidebar: one per
- * workspace panel, lazy and watched like the IDE explorer, without Git, search or file
- * operations. It lives only while its panel does; nothing is restored at startup.
+ * workspace panel, lazy and watched like the IDE explorer, without Git or search;
+ * `folderFiles.ts` creates, renames, moves and trashes its files. It lives only while its panel does; nothing is restored at startup.
  */
 export interface Folder {
   root: string;
@@ -184,6 +184,14 @@ export async function toggle(panel: string, directory: string) {
   update(panel, { expanded, selected: directory });
   watch(panel, directory, opening);
   if (opening) await load(panel, directory);
+}
+/** Reads every shown folder again, after a file operation. */
+export async function reload(panel: string) {
+  const folder = folders.get(panel);
+  if (folder)
+    await Promise.all(
+      [...folder.expanded.values()].map((directory) => load(panel, directory)),
+    );
 }
 export function select(panel: string, path: string | null) {
   update(panel, { selected: path });

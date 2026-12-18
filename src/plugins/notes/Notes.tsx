@@ -6,12 +6,19 @@ import {
   type KeyboardEvent,
 } from "react";
 import type { ViewProps } from "../contract";
+import type { EditorView } from "@codemirror/view";
 import { matches } from "../../workspace/keybindings";
 import { useCommands } from "../../workspace/commands";
 import { Dialog } from "../../components/Dialog";
-import { Markdown } from "../../components/Markdown";
 import { Menu, type MenuItem } from "../../components/Menu";
-import { NewFileIcon, NewFolderIcon } from "../../components/Icons";
+import { NewFileIcon, NewFolderIcon, TrashIcon } from "../../components/Icons";
+import { useRowDrag } from "../../components/useRowDrag";
+import {
+  MarkdownView,
+  ModeButtons,
+  PREVIEW_ORDER,
+  type PreviewMode,
+} from "../../editor-core/MarkdownPreview";
 import { InlineName } from "../../components/InlineName";
 import {
   groupOf,
@@ -35,8 +42,9 @@ import {
   targetGroup,
   unreadable,
   useNotes,
+  type Mode,
 } from "./store";
-import { baseName } from "../../lib/paths";
+import { baseName, join, relative, within } from "../../lib/paths";
 import { NoteEditor } from "./NoteEditor";
 
 /** A name typed in the tree, as in a file explorer: a new note or group, or a rename. */
@@ -66,6 +74,24 @@ function rowsOf(listing: NotesListing): Row[] {
   walk("", 0);
   return rows;
 }
+/** The preview modes of the Text Editor's bar, for a note. */
+const MODES: Record<Mode, PreviewMode> = {
+  edit: "off",
+  split: "side",
+  preview: "only",
+};
+function showMode(path: string, shown: PreviewMode) {
+  if (shown === "only") void commit(path);
+  const mode = (Object.keys(MODES) as Mode[]).find((m) => MODES[m] === shown);
+  if (mode) setMode(path, mode);
+}
+const nextMode = (path: string) =>
+  showMode(
+    path,
+    PREVIEW_ORDER[
+      (PREVIEW_ORDER.indexOf(MODES[modeOf(path)]) + 1) % PREVIEW_ORDER.length
+    ],
+  );
 const title = (path: string) => nameOf(path).replace(/\.md$/i, "");
 
 export default function NotesPanel({ instanceId, focused }: ViewProps) {
@@ -74,9 +100,19 @@ export default function NotesPanel({ instanceId, focused }: ViewProps) {
   const root = useRef<HTMLDivElement>(null);
   const [trashing, setTrashing] = useState<string | null>(null);
   const [naming, setNaming] = useState<Naming>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number; row: Row } | null>(
-    null,
-  );
+  const [menu, setMenu] = useState<{
+    x: number;
+    y: number;
+    row: Row | null;
+  } | null>(null);
+  const tree = useRef<HTMLDivElement>(null);
+  const drag = useRowDrag({
+    tree,
+    root: "",
+    allowed: (path, group) =>
+      groupOf(path) !== group && !`${group}/`.startsWith(`${path}/`),
+    onDrop: (path, group) => void notes.move(path, group),
+  });
   const opener = useRef<Element | null>(null);
 
   useEffect(() => {
@@ -212,15 +248,17 @@ export default function NotesPanel({ instanceId, focused }: ViewProps) {
     } else return;
     event.preventDefault();
   }
-  function menuItems(row: Row): MenuItem[] {
+  function menuItems(row: Row | null): MenuItem[] {
+    // Beside a note, in a group, or at the top on the free space.
+    const group = !row ? "" : row.group ? row.path : groupOf(row.path);
+    const added: MenuItem[] = [
+      { label: "New Note", action: () => create("note", group) },
+      { label: "New Group", action: () => create("group", group) },
+    ];
+    if (!row) return added;
     return [
-      ...(row.group
-        ? ([
-            { label: "New Note", action: () => create("note", row.path) },
-            { label: "New Group", action: () => create("group", row.path) },
-            "separator",
-          ] as MenuItem[])
-        : []),
+      ...added,
+      "separator",
       {
         label: "Rename",
         shortcut: "F2",
@@ -258,13 +296,20 @@ export default function NotesPanel({ instanceId, focused }: ViewProps) {
             </button>
           </div>
           <div
-            className="notes-tree"
+            className={`notes-tree${drag.over === "" ? " drop-target" : ""}`}
             role="tree"
             aria-label="Notes and groups"
+            ref={tree}
             onClick={(e) => {
               // A click on the free space selects the folder: new items go to its top.
-              if (e.target === e.currentTarget) notes.select(null);
+              if (!drag.dragged() && e.target === e.currentTarget)
+                notes.select(null);
             }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setMenu({ x: e.clientX, y: e.clientY, row: null });
+            }}
+            {...drag.handlers}
           >
             {rows.map((row, index) => {
               const draft = !row.group && draftOf(row.path);
@@ -276,19 +321,24 @@ export default function NotesPanel({ instanceId, focused }: ViewProps) {
                   key={row.path}
                   role="treeitem"
                   data-path={row.path}
+                  data-drop={row.group ? row.path : groupOf(row.path)}
                   aria-level={row.depth + 1}
                   aria-expanded={row.group ? isExpanded(row.path) : undefined}
                   aria-selected={active}
                   tabIndex={active || (shownIndex < 0 && index === 0) ? 0 : -1}
-                  className={`note-row${active ? " selected" : ""}${row.group ? " group" : ""}`}
+                  className={`note-row${active ? " selected" : ""}${row.group ? " group" : ""}${row.group && drag.over === row.path ? " drop-target" : ""}`}
                   style={{ paddingLeft: 6 + row.depth * 14 }}
-                  onClick={() => {
+                  onPointerDown={(e) => drag.start(e, row.path, row.name)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (drag.dragged()) return;
                     notes.select(row.path);
                     if (row.group) notes.toggle(row.path);
                   }}
                   onKeyDown={(e) => rowKey(e, row)}
                   onContextMenu={(e) => {
                     e.preventDefault();
+                    e.stopPropagation();
                     notes.select(row.path);
                     setMenu({ x: e.clientX, y: e.clientY, row });
                   }}
@@ -360,7 +410,8 @@ export default function NotesPanel({ instanceId, focused }: ViewProps) {
             <NotePage
               key={note}
               path={note}
-              groups={listing.groups}
+              tab={instanceId}
+              root={listing.root}
               onTrash={() => askTrash(note)}
             />
           ) : (
@@ -368,6 +419,7 @@ export default function NotesPanel({ instanceId, focused }: ViewProps) {
           )}
         </section>
       </div>
+      {drag.ghost}
       {menu && (
         <Menu
           label="Note actions"
@@ -415,17 +467,22 @@ export default function NotesPanel({ instanceId, focused }: ViewProps) {
 
 function NotePage({
   path,
-  groups,
+  tab,
+  root,
   onTrash,
 }: {
   path: string;
-  groups: string[];
+  tab: string;
+  /** The notes folder. */
+  root: string;
   onTrash: () => void;
 }) {
   useNotes();
   useEffect(() => void load(path), [path]);
   const [name, setName] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
+  const view = useRef<EditorView | null>(null);
+  const [cursor, setCursor] = useState({ line: 1, column: 1 });
   const saved = savedText(path);
   const failure = unreadable(path);
   const draft = draftOf(path);
@@ -446,9 +503,18 @@ function NotePage({
     );
   if (saved === undefined) return null;
   const text = draft?.value ?? saved;
-  const mode = modeOf(path);
+  const mode = MODES[modeOf(path)];
+  const file = join(root, path);
   return (
-    <div className="note">
+    <div
+      className="note"
+      onKeyDownCapture={(event) => {
+        if (!matches(event.nativeEvent, "markdown.preview")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        nextMode(path);
+      }}
+    >
       <div className="note-header">
         <input
           className="note-title"
@@ -472,38 +538,13 @@ function NotePage({
             }
           }}
         />
-        <select
-          aria-label="Group"
-          className="note-group"
-          value={groupOf(path)}
-          onChange={(e) => void notes.move(path, e.target.value)}
+        <button
+          className="icon-button note-delete"
+          aria-label="Move to Trash"
+          title="Move to Trash"
+          onClick={onTrash}
         >
-          <option value="">(No group)</option>
-          {groups.map((g) => (
-            <option key={g} value={g}>
-              {g}
-            </option>
-          ))}
-        </select>
-        <div className="task-modes" role="group" aria-label="Note mode">
-          <button
-            aria-pressed={mode === "edit"}
-            onClick={() => setMode(path, "edit")}
-          >
-            Edit
-          </button>
-          <button
-            aria-pressed={mode === "preview"}
-            onClick={() => {
-              void commit(path);
-              setMode(path, "preview");
-            }}
-          >
-            Preview
-          </button>
-        </div>
-        <button className="note-delete" onClick={onTrash}>
-          Move to Trash
+          <TrashIcon />
         </button>
       </div>
       {nameError && (
@@ -528,16 +569,40 @@ function NotePage({
           )}
         </div>
       )}
-      {mode === "edit" ? (
-        <NoteEditor path={path} text={text} />
-      ) : (
-        <Markdown
-          source={text}
-          className="note-preview"
-          label="Note preview"
-          empty="This note is empty. Choose Edit to write."
-        />
-      )}
+      <div className={`md-split ${mode}`}>
+        <NoteEditor path={path} text={text} view={view} onCursor={setCursor} />
+        {mode !== "off" && (
+          <MarkdownView
+            text={text}
+            base={file}
+            mode={mode}
+            tab={tab}
+            view={view}
+            label="Note preview"
+            onFile={(target) => {
+              // A link to another note shows it here.
+              const inside = within(root, target) && relative(root, target);
+              if (!inside || !isNote(inside)) return false;
+              notes.select(inside.replace(/\\/g, "/"));
+              return true;
+            }}
+          />
+        )}
+      </div>
+      <div className="editor-status" role="group" aria-label="Note status">
+        <span className="editor-path" title={file}>
+          <bdi>{file}</bdi>
+        </span>
+        <ModeButtons mode={mode} onMode={(next) => showMode(path, next)} />
+        <span>
+          Ln {cursor.line}, Col {cursor.column}
+        </span>
+        <span>Markdown</span>
+        {/* Keeps its place: saving on blur must not move a button under the pressed mouse. */}
+        <span style={{ visibility: draft ? undefined : "hidden" }}>
+          Modified
+        </span>
+      </div>
     </div>
   );
 }

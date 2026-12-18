@@ -474,6 +474,10 @@
   width: 10px;
   height: 10px;
 }
+.folder-header .hover-action .icon {
+  width: 13px;
+  height: 13px;
+}
 .folder-tree {
   flex: 1;
   min-height: 0;

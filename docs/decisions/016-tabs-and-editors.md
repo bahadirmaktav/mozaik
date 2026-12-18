@@ -96,3 +96,10 @@ terminals in the IDE bottom panel; and Kanban-like task dragging.
   the layout with its row.
 - The Code Editor bar has no `⋯` button any more; its actions are the right-click menu and
   the command palette (`Code Editor: …`).
+
+## The folder's file actions (2026-12-18)
+
+The folder beside a Text Editor creates, renames, moves (by dragging) and trashes files, from its
+right click menu, F2 and Delete, and from buttons shown while it is hovered. It uses the File
+Manager's commands and undo history, asks before the Trash and never replaces an item: a taken
+name is an error. Open tabs follow a renamed or moved file.

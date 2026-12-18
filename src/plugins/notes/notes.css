@@ -44,6 +44,17 @@
   background: transparent;
   color: var(--muted);
 }
+/* As in the IDE's Explorer: shown while the list is hovered or a button has the focus. */
+.notes-list-header button,
+.folder-header .hover-action {
+  opacity: 0;
+}
+.notes-list:hover .notes-list-header button,
+.notes-list-header:focus-within button,
+.folder-sidebar:hover .hover-action,
+.folder-header:focus-within .hover-action {
+  opacity: 1;
+}
 .notes-list-header button:hover {
   background: var(--hover);
   color: var(--text);
@@ -114,9 +125,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.note-group {
-  max-width: 160px;
-  padding: 2px 4px;
+.note-row.drop-target,
+.notes-tree.drop-target,
+.project-row.drop-target,
+.folder-tree.drop-target {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 .notes-folder {
   max-width: 420px;
@@ -137,11 +150,14 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 8px;
   min-height: 0;
-  padding: 8px 10px 10px;
+}
+.note > [role="alert"] {
+  margin: 6px 10px;
 }
 .note-header {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -163,22 +179,15 @@
   border-color: var(--border);
   outline: none;
 }
-.note-delete {
-  padding: 2px 8px;
-}
-.note-editor,
-.note-preview {
-  flex: 1;
-  min-height: 80px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--canvas);
+.note-delete .icon {
+  width: 13px;
+  height: 13px;
 }
 /* CodeMirror in the note's box, in the Notes font (`NoteEditor.tsx`). */
 .note-editor {
   display: flex;
-  padding: 0;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   --code-font: var(--font-notes, ui-monospace, "Cascadia Mono", monospace);
 }
@@ -186,17 +195,12 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
-  background: var(--canvas);
+}
+.md-split.only > .note-editor {
+  display: none;
 }
 .note-editor .cm-editor .cm-content {
   padding: 10px 6px;
-}
-.note-editor:has(.cm-focused) {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-.note-preview {
-  font-size: calc(13px * var(--ide-zoom));
 }
 /* Narrow panels stack the list above the page so both stay usable. */
 @container (max-width: 460px) {

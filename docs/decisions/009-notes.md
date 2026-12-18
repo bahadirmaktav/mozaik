@@ -93,3 +93,12 @@ tool: the names are listed and the agent reads the notes it needs.
 Browser tests use an in-memory notes folder. The native dialog, real files and watcher, Trash,
 case-only renames on Windows and the cross-window panel claim have not been exercised in the
 desktop app ([VALIDATION](../VALIDATION.md)).
+
+## Changed on 2026-12-18
+
+- A note's page has the Text Editor's bar at its bottom: path, Source/Split/Preview (with the
+  Markdown preview shortcut), cursor and unsaved state. Split shows the text beside its preview,
+  and a link to another note shows that note.
+- A note or group moves by dragging it onto a group or the free space; the group list of the page
+  is gone, and Move to Trash is an icon. The list's buttons show while it is hovered, and the right
+  click menu also adds notes and groups beside a note and on the free space.

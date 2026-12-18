@@ -14,7 +14,8 @@ files of this folder.
 ## Files
 
 - The notes folder listing, note texts read on demand, unsaved drafts with conflict state, folder
-  watches, and the group tree/page view with Edit/Preview.
+  watches, the group tree (dragging moves a note or group) and the page with the Text Editor's
+  bar (Source/Split/Preview).
 - `src/services/notes.ts` and `src-tauri/src/notes.rs`: the folder scan, path resolution inside it,
   revision-checked saves, no-replace create/rename/move and Trash.
 

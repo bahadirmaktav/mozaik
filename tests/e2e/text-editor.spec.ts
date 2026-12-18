@@ -639,3 +639,140 @@ test("Ctrl+click on a web address opens it in the browser; a plain click only pl
   await link.click({ modifiers: ["Control"] });
   expect(await opened()).toEqual(["https://example.com/a?b=1"]);
 });
+
+test("the Text Editor's folder creates, renames, moves and trashes files", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await add(page);
+  await page.evaluate(async () => {
+    const loaded = (path: string) =>
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find((url) => new URL(url).pathname === path) ?? path;
+    const native = (await import(loaded("/src/services/native.ts")))
+      .fileBackend;
+    const fs = (await import(loaded("/src/services/filesystem.ts"))).fileSystem;
+    const disk = new Set(["/notes/todo.txt"]);
+    const dirs = new Set(["/notes", "/notes/docs"]);
+    const parent = (p: string) => p.slice(0, p.lastIndexOf("/")) || "/";
+    const name = (p: string) => p.slice(p.lastIndexOf("/") + 1);
+    const entry = (p: string) => ({
+      path: p,
+      name: name(p),
+      kind: dirs.has(p) ? "directory" : "file",
+      targetKind: null,
+      hidden: false,
+      size: 1,
+      modified: 1,
+      broken: false,
+      unsupported: false,
+    });
+    native.open = async (p: string) => ({
+      path: p,
+      name: name(p),
+      text: "",
+      revision: "1",
+      bom: false,
+      ending: "lf",
+    });
+    fs.watch = async () => {};
+    fs.list = async (directory: string) => ({
+      directory,
+      parent: parent(directory),
+      crumbs: [],
+      separator: "/",
+      unreadable: 0,
+      fallbackFrom: null,
+      entries: [...dirs, ...disk]
+        .filter((p) => p !== directory && parent(p) === directory)
+        .map(entry),
+    });
+    fs.create = async (folder: string, n: string, directory: boolean) => {
+      const p = `${folder}/${n}`;
+      if (disk.has(p) || dirs.has(p)) throw new Error(`${n} already exists`);
+      (directory ? dirs : disk).add(p);
+      return entry(p);
+    };
+    const place = (from: string, to: string) => {
+      disk.delete(from);
+      disk.add(to);
+    };
+    fs.rename = async (p: string, n: string) => {
+      place(p, `${parent(p)}/${n}`);
+      return entry(`${parent(p)}/${n}`);
+    };
+    fs.plan = async ([p]: string[], to: string) => ({
+      conflicts: disk.has(`${to}/${name(p)}`) ? [{ source: p }] : [],
+    });
+    fs.transfer = async (request: any) => {
+      const [p] = request.sources;
+      const to = `${request.destination}/${name(p)}`;
+      place(p, to);
+      return { completed: [to], sources: [p], failed: [] };
+    };
+    fs.trash = async ([p]: string[]) => {
+      disk.delete(p);
+      return [];
+    };
+  });
+  await page.getByRole("button", { name: "New File or Open File" }).click();
+  await page
+    .getByRole("menu", { name: "New File or Open File" })
+    .getByRole("menuitem", { name: /Open Folder…/ })
+    .click();
+  const browser = page.getByRole("dialog", { name: "Open Folder" });
+  await browser.getByRole("combobox").fill("/notes/");
+  await expect(
+    browser.getByRole("option", { name: /Open notes/ }),
+  ).toBeVisible();
+  await page.keyboard.press("Enter");
+  const tree = page.getByRole("tree", { name: "Folder files" });
+  const rows = tree.getByRole("treeitem");
+  const menu = page.getByRole("menu", { name: "File actions" });
+  const item = (name: string) => tree.getByRole("treeitem", { name });
+
+  // A taken name keeps the field open with its error; a new file opens as a tab.
+  await item("todo.txt").click({ button: "right" });
+  await menu.getByRole("menuitem", { name: "New File…" }).click();
+  const field = page.getByRole("textbox", { name: "New file name" });
+  await field.fill("todo.txt");
+  await field.press("Enter");
+  await expect(tree.getByRole("alert")).toContainText("already exists");
+  await field.fill("plan.txt");
+  await field.press("Enter");
+  await expect(rows).toHaveText(["▸docs", "plan.txt", "todo.txt"]);
+  await expect(page.getByRole("tab", { name: /plan\.txt/ })).toBeVisible();
+
+  // Dragging a file onto a folder moves it, and its open tab follows.
+  const from = (await item("plan.txt").boundingBox())!;
+  const to = (await item("docs").boundingBox())!;
+  await page.mouse.move(from.x + 40, from.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 40, to.y + 10, { steps: 5 });
+  await page.mouse.up();
+  await expect(rows).toHaveText(["▸docs", "todo.txt"]);
+  await expect(page.locator(".editor-path")).toContainText(
+    "/notes/docs/plan.txt",
+  );
+  await item("docs").click();
+  await expect(rows).toHaveText(["▾docs", "plan.txt", "todo.txt"]);
+
+  await item("todo.txt").click({ button: "right" });
+  await menu.getByRole("menuitem", { name: /Rename/ }).click();
+  const rename = page.getByRole("textbox", { name: "Rename todo.txt" });
+  await rename.fill("done.txt");
+  await rename.press("Enter");
+  await expect(item("done.txt")).toBeFocused();
+
+  // Nothing goes to the Trash without the question.
+  await page.keyboard.press("Delete");
+  const dialog = page.getByRole("dialog", { name: "Move to Trash" });
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(item("done.txt")).toBeVisible();
+  await item("done.txt").click({ button: "right" });
+  await menu.getByRole("menuitem", { name: /Move to Trash/ }).click();
+  await dialog.getByRole("button", { name: "Move to Trash" }).click();
+  await expect(rows).toHaveText(["▾docs", "plan.txt"]);
+});

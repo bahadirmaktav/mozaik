@@ -13,7 +13,8 @@ import {
 } from "../../services/notes";
 import { join, pathKey, relative } from "../../lib/paths";
 
-export type Mode = "edit" | "preview";
+/** The text, the text beside its preview, or the preview alone. */
+export type Mode = "edit" | "split" | "preview";
 /** Text typed in a note that is not yet saved. It is shown instead of the saved text until a
  * save of exactly this text succeeds. */
 export interface Draft {
