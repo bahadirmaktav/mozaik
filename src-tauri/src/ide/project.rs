@@ -121,11 +121,23 @@ pub struct ProjectFiles {
     files: Vec<String>,
     truncated: bool,
 }
-pub fn files(root: &Path, exclude: &[String]) -> Result<ProjectFiles, String> {
+/// The files `walk` finds or, with `ignored`, only those that `.gitignore` leaves out.
+pub fn files(root: &Path, exclude: &[String], ignored: bool) -> Result<ProjectFiles, String> {
+    let is_file = |entry: &ignore::DirEntry| entry.file_type().is_some_and(|t| t.is_file());
+    let listed: std::collections::HashSet<std::path::PathBuf> = if ignored {
+        walk(root, exclude)?
+            .build()
+            .flatten()
+            .filter(is_file)
+            .map(ignore::DirEntry::into_path)
+            .collect()
+    } else {
+        Default::default()
+    };
     let mut files = Vec::new();
-    for entry in walk(root, exclude)?.build() {
+    for entry in walk_with(root, exclude, !ignored)?.build() {
         let Ok(entry) = entry else { continue };
-        if !entry.file_type().is_some_and(|t| t.is_file()) {
+        if !is_file(&entry) || listed.contains(entry.path()) {
             continue;
         }
         if files.len() == MAX_FILES {
@@ -528,10 +540,14 @@ pub async fn project_recents(app: tauri::AppHandle) -> Result<Vec<String>, Strin
     blocking(move || Ok(offered_recent(&app).collect())).await
 }
 #[tauri::command]
-pub async fn project_files(app: tauri::AppHandle, root: String) -> Result<ProjectFiles, String> {
+pub async fn project_files(
+    app: tauri::AppHandle,
+    root: String,
+    ignored: bool,
+) -> Result<ProjectFiles, String> {
     blocking(move || {
         let root = self::root(&root)?;
-        files(&root, &settings_for(&app, &root)?.exclude)
+        files(&root, &settings_for(&app, &root)?.exclude, ignored)
     })
     .await
 }

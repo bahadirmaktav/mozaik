@@ -124,8 +124,12 @@ export const ideBackend = {
   /** A starter CMake project (CMakeLists.txt and main.cpp) in an empty folder. */
   createCMake: (root: string) =>
     native<string[]>("project_create_cmake", { root }),
-  files: (root: string) =>
-    native<{ files: string[]; truncated: boolean }>("project_files", { root }),
+  /** The project's files or, with `ignored`, only those .gitignore leaves out. */
+  files: (root: string, ignored = false) =>
+    native<{ files: string[]; truncated: boolean }>("project_files", {
+      root,
+      ignored,
+    }),
   search: (root: string, query: SearchQuery) =>
     native<SearchResult>("project_search", { root, query }),
   replaceText: (text: string, query: SearchQuery, replacement: string) =>

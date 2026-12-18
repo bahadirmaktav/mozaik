@@ -64,12 +64,15 @@ fn listing_honours_gitignore_excludes_and_skips_git() {
         fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
         fs::write(root.join(path), text).unwrap();
     }
-    let listed = files(&root, &["third_party/".into()]).unwrap();
+    let listed = files(&root, &["third_party/".into()], false).unwrap();
     assert_eq!(
         listed.files,
         [".clang-format", ".gitignore", "src/main.cpp"]
     );
     assert!(!listed.truncated);
+    // What .gitignore leaves out is listed apart; the excluded patterns and .git stay out.
+    let ignored = files(&root, &["third_party/".into()], true).unwrap();
+    assert_eq!(ignored.files, ["build/out.txt", "src/main.o"]);
 }
 
 #[test]

@@ -36,6 +36,7 @@ type Loaded<T> = { items: T } | { status: string };
  */
 export function useQuickModes(open: boolean): PaletteMode[] {
   const [files, setFiles] = useState<Loaded<string[]>>({ status: "" });
+  const [ignored, setIgnored] = useState<string[]>([]);
   const [symbols, setSymbols] = useState<Loaded<OutlineSymbol[]>>({
     status: "",
   });
@@ -51,9 +52,16 @@ export function useQuickModes(open: boolean): PaletteMode[] {
     }
     let live = true;
     setFiles({ status: "Listing files…" });
+    setIgnored([]);
     ideBackend
       .files(root)
-      .then((result) => live && setFiles({ items: result.files }))
+      .then(async (result) => {
+        if (!live) return;
+        setFiles({ items: result.files });
+        // Build trees and the like can be large: they follow the project's own files.
+        const left = await ideBackend.files(root, true);
+        if (live) setIgnored(left.files);
+      })
       .catch((e) => live && setFiles({ status: message(e) }));
     return () => {
       live = false;
@@ -91,7 +99,10 @@ export function useQuickModes(open: boolean): PaletteMode[] {
     items(query) {
       if ("status" in files) return files.status;
       const report = (e: unknown) => host().report(e);
-      return rank(query, files.items, 50).map((file): Command => ({
+      const own = rank(query, files.items, 50);
+      // Files .gitignore leaves out come last, and only for a typed name.
+      const rest = query.trim() ? rank(query, ignored, 50 - own.length) : [];
+      return [...own, ...rest].map((file): Command => ({
         id: `file:${file}`,
         label: baseName(file),
         detail: file,
