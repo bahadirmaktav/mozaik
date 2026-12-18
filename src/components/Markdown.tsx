@@ -1,3 +1,4 @@
+import { isWebAddress, openWebAddress } from "../services/web";
 import {
   createElement,
   useEffect,
@@ -74,8 +75,11 @@ function render(
     const children = render(node.children, context);
     switch (node.tag) {
       case "link": {
-        const { onLink } = context;
         const href = node.href;
+        // Without an owner that opens links, a web address still opens in the browser.
+        const onLink =
+          context.onLink ??
+          (href && isWebAddress(href) ? openWebAddress : undefined);
         if (!onLink || !href)
           return (
             <span key={key} className="md-link" title={node.title ?? href}>

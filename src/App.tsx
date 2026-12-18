@@ -1698,6 +1698,7 @@ export default function App() {
         void openText(paths, panelId, from).catch(report),
       openFolder: openTextFolder,
       accepts: textPanel,
+      report,
     });
     setTerminalOpener(openTerminal);
     // A Markdown preview's link: beside code as code (pictures as file tabs), else as text.

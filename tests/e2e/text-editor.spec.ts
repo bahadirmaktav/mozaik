@@ -609,3 +609,33 @@ test("the Text Editor's status bar sets the syntax, as Sublime Text's menu does"
   await expect(syntax).toHaveText("Plain Text");
   await expect(highlighted).toHaveCount(0);
 });
+
+test("Ctrl+click on a web address opens it in the browser; a plain click only places the cursor", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".titlebar")).toBeVisible();
+  await page.evaluate(async () => {
+    const path = "/src/services/web.ts";
+    const url =
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find((u) => new URL(u).pathname === path) ?? path;
+    const module = await import(url);
+    (window as any).__opened = [];
+    module.webBackend.open = async (address: string) => {
+      (window as any).__opened.push(address);
+    };
+  });
+  await newFile(page);
+  await page.locator(".cm-content").click();
+  await page.keyboard.type("See https://example.com/a?b=1, then go on");
+  const link = page.locator(".cm-web-link");
+  await expect(link).toHaveText("https://example.com/a?b=1");
+  const opened = () => page.evaluate(() => (window as any).__opened);
+  await link.click();
+  expect(await opened()).toEqual([]);
+  await link.click({ modifiers: ["Control"] });
+  expect(await opened()).toEqual(["https://example.com/a?b=1"]);
+});

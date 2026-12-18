@@ -83,3 +83,10 @@
 .goto input {
   width: 80px;
 }
+
+/* A web address in an editor; Ctrl+click opens it (webLinks.ts). */
+.cm-web-link {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 2px;
+}

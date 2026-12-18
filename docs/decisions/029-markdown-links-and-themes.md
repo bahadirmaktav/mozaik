@@ -28,8 +28,8 @@ more dark themes after VS Code's.
   v0.14.0 security check, before any release had links). A root-relative link (`/docs/x.md`) is the repository root on GitHub and
   opens nothing on Windows, and no link or picture of a local document names another computer
   (`\\server\share`, `//server`, `file://server`, also percent-encoded): reading it would make
-  Windows sign in to that server and send the user's NTLM hash (tested). Web links (`https:`, `mailto:`) open nothing: the application is
-  offline and adds no URL opener; their address is the tooltip. Other schemes
+  Windows sign in to that server and send the user's NTLM hash (tested). Web links open in the system's browser since
+  [053](053-web-addresses.md); `mailto:` opens nothing. Their address is the tooltip. Other schemes
   (`javascript:`, `data:`) open nothing.
 - **Pictures** with a local address and an image extension are read with the existing
   `drawings_read_image` command (images only) and shown from blob URLs, as image tabs are, so

@@ -2,6 +2,8 @@ import { Channel, isTauri } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
+import { WebLinksAddon } from "@xterm/addon-web-links";
+import { isWebAddress, openWebAddress } from "../services/web";
 import "@xterm/xterm/css/xterm.css";
 import { native } from "../services/native";
 import {
@@ -115,6 +117,12 @@ function create(id: string): Runtime {
   term.loadAddon(fit);
   const search = new SearchAddon();
   term.loadAddon(search);
+  // A click on a web address opens it in the system's browser, written out or as an OSC 8 link.
+  const openLink = (event: MouseEvent, url: string) => {
+    if (event.button === 0 && isWebAddress(url)) openWebAddress(url);
+  };
+  term.loadAddon(new WebLinksAddon(openLink));
+  term.options.linkHandler = { activate: openLink };
   const element = document.createElement("div");
   element.className = "terminal-surface";
   const runtime: Runtime = {

@@ -147,7 +147,22 @@ test("a Markdown preview shows a README's local pictures and opens the files it 
   await expect(end).not.toBeInViewport();
   await preview.getByRole("link", { name: "the end" }).click();
   await expect(end).toBeInViewport();
+  await page.evaluate(async () => {
+    const path = "/src/services/web.ts";
+    const url =
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find((u) => new URL(u).pathname === path) ?? path;
+    const module = await import(url);
+    (window as any).__opened = [];
+    module.webBackend.open = async (address: string) => {
+      (window as any).__opened.push(address);
+    };
+  });
   await preview.getByRole("link", { name: "the web" }).click();
+  // A web link opens in the system's browser, once per click.
+  expect(await page.evaluate(() => (window as any).__opened)).toHaveLength(1);
   await preview.getByRole("link", { name: "the rules" }).click();
   // Opened as Markdown: its preview.
   await expect(

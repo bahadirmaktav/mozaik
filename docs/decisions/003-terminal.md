@@ -37,8 +37,8 @@ Specification: local `.plans/Tessera_V0.2_Plan.md` (gitignored like the V0.1 pla
   batched) and written by a dedicated Rust thread, so typing order is preserved.
 - xterm.js fits locally on every resize frame; the PTY resize IPC is debounced by 80 ms so
   split dragging does not run IPC per frame.
-- Output is rendered only by xterm.js. No link addon is loaded and terminal text is never
-  injected as HTML.
+- Output is rendered only by xterm.js and terminal text is never injected as HTML. A click on an
+  http(s) address opens it in the system's browser ([053](053-web-addresses.md)).
 
 ## Lifecycle
 

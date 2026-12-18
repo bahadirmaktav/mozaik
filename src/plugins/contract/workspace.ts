@@ -1,3 +1,4 @@
+import { setWebErrors } from "../../services/web";
 /**
  * What the workspace (the App) does for modules. A module never imports another module: it
  * asks the workspace, which knows the panels and which module handles what, and the App sets
@@ -10,6 +11,8 @@
  * tab `from` (the File Manager it came from), else in a new panel beside.
  */
 export interface TextOpener {
+  /** Shows an error as the workspace's notice. */
+  report: (error: unknown) => void;
   open(paths: string[], panelId?: string, from?: string): void;
   /** A new Text Editor panel with the folder at its left. */
   openFolder(directory: string): void;
@@ -62,6 +65,7 @@ const handlers: Handlers = {
 
 export function setTextOpener(opener: TextOpener | null) {
   handlers.text = opener;
+  setWebErrors(opener?.report ?? null);
 }
 export function setTerminalOpener(
   opener: ((directory: string) => void) | null,

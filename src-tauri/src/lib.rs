@@ -6,6 +6,7 @@ mod file_clipboard;
 mod files;
 mod ide;
 mod layouts;
+mod links;
 mod notes;
 mod operations;
 mod panels;
@@ -300,6 +301,7 @@ pub fn run() {
             directory::create_entry,
             directory::rename_entry,
             directory::open_entry,
+            links::open_web_address,
             directory::launch_entry,
             directory::file_manager_settings,
             directory::set_show_hidden,

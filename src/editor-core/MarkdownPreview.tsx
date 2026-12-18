@@ -5,6 +5,7 @@ import {
   useState,
   type RefObject,
 } from "react";
+import { isWebAddress, openWebAddress } from "../services/web";
 import type { EditorView } from "@codemirror/view";
 import { Markdown } from "../components/Markdown";
 import type { DiagramKind } from "../components/parseMarkdown";
@@ -211,7 +212,11 @@ export function MarkdownPane({
   };
   const onLink = (href: string) => {
     const target = linkTarget(base, href);
-    if (!target || target.kind === "web") return;
+    if (!target) return;
+    if (target.kind === "web") {
+      if (isWebAddress(target.url)) openWebAddress(target.url);
+      return;
+    }
     if (target.kind === "anchor") return scrollTo(target.slug);
     if (base && samePath(target.path, base)) {
       if (target.slug) scrollTo(target.slug);

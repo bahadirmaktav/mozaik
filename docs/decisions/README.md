@@ -15,6 +15,7 @@ topic. Add each new record here.
 - [034](034-module-boundaries.md): Module boundaries
 - [044](044-window-toasts.md): Window messages as toasts
 - [052](052-add-in-a-new-window.md): Ctrl+Shift+Enter adds a module in a new window
+- [053](053-web-addresses.md): Web addresses open in the system's browser
 
 ## Text Editor and shared editor parts
 

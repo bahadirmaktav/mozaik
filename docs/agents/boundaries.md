@@ -59,6 +59,9 @@ These invariants must remain true:
   session's agent write a report of the work, added as a comment, and then move the issue to
   a chosen status (`docs/decisions/046-tasks-workflow-and-mcp.md`, `047`); nothing polls.
 
+- A click on an http(s) address opens it in the system's default browser (`links.rs`,
+  `docs/decisions/053-web-addresses.md`). Mozaik sends no request itself, and no other scheme opens.
+
 ## Processes
 
 - Shell execution exists only as user-driven interactive PTY sessions in the Terminal plugin,

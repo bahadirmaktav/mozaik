@@ -7,6 +7,7 @@ import {
 import { lineComment, lineUncomment } from "@codemirror/commands";
 import { chordStart, matches, matchesChord } from "../workspace/keybindings";
 import { addNextMatch } from "./find";
+import { webLinks } from "./webLinks";
 
 /**
  * The editing shortcuts the Text Editor and the Code Editor share (Workspace Settings →
@@ -161,11 +162,12 @@ export async function clipboardPaste(view: EditorView) {
   view.focus();
 }
 
-/** Alt+click adds a cursor (Ctrl+click is the Code Editor's go to definition);
- * Shift+Alt+drag selects a column. */
+/** Alt+click adds a cursor (Ctrl+click opens a web address and is otherwise the Code Editor's
+ * go to definition); Shift+Alt+drag selects a column. */
 export const cursorClicks = [
   EditorView.clickAddsSelectionRange.of((event) => event.altKey),
   rectangularSelection({
     eventFilter: (event) => event.altKey && event.shiftKey,
   }),
+  webLinks,
 ];
