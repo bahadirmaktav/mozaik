@@ -169,6 +169,10 @@ export const tasks = {
   /** Keeps Start work's settings for the task's labels; a failure only loses the defaults. */
   rememberAgent: (labels: string[], defaults: AgentDefaults) =>
     attempt(() => tasksBackend.rememberAgent(labels, defaults)),
+  savePrompt: (name: string, text: string, replace: boolean) =>
+    attempt(() => tasksBackend.savePrompt(name, text, replace)),
+  deletePrompt: (name: string) =>
+    attempt(() => tasksBackend.deletePrompt(name)),
   createTask: (labels: string[], status: Status, title: string) =>
     attempt(() => tasksBackend.createTask(labels, status, title)),
   update: (id: string, patch: TaskPatch) =>

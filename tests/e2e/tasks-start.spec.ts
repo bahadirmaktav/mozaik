@@ -581,3 +581,70 @@ test("a label keeps Start work's settings for its next tasks", async ({
   await page.getByRole("tab", { name: "Agent" }).click();
   await expect(form.getByLabel("Workspace")).toHaveValue("local");
 });
+
+test("a task without a repository starts in its own folder, with a saved prompt added", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".titlebar")).toBeVisible();
+  await installFakeBackend(page, true);
+  await installIntegrationFakes(page);
+  await openTasks(page);
+  const open = async (title: string) => {
+    await page
+      .locator(".task-row", { hasText: title })
+      .getByRole("button")
+      .click();
+    await page.getByRole("tab", { name: "Agent" }).click();
+  };
+  const form = page.getByRole("region", { name: "Start work" });
+  await open("Alpha");
+  await form.getByLabel("Workspace").selectOption("folder");
+  // Nothing of a repository is asked.
+  for (const label of ["Repository", "Base branch", "Project", "Source branch"])
+    await expect(form.getByLabel(label, { exact: true })).toHaveCount(0);
+
+  // The text written for this task is saved under a name.
+  await form.getByLabel("Prompt (Markdown)").fill("Answer in Turkish.");
+  await form.getByRole("button", { name: "Saved Prompts" }).click();
+  const saved = form.getByRole("group", { name: "Saved prompts" });
+  await saved.getByLabel("Name of the saved prompt").fill("Turkish");
+  await saved.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(
+    saved.getByRole("button", { name: "Turkish", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Close task details" }).click();
+
+  // Another task adds it after its own text.
+  await open("Beta");
+  await form.getByLabel("Workspace").selectOption("folder");
+  await form.getByLabel("Prompt (Markdown)").fill("Be brief.");
+  await form.getByRole("button", { name: "Saved Prompts" }).click();
+  await saved.getByRole("button", { name: "Turkish", exact: true }).click();
+  await expect(form.getByLabel("Prompt (Markdown)")).toHaveValue(
+    "Be brief.\n\nAnswer in Turkish.",
+  );
+  // Deleting a saved prompt asks first.
+  await saved
+    .getByRole("button", { name: "Delete saved prompt Turkish" })
+    .click();
+  await page
+    .getByRole("group", { name: "Delete saved prompt" })
+    .getByRole("button", { name: "Delete", exact: true })
+    .click();
+  await expect(
+    saved.getByRole("button", { name: "Turkish", exact: true }),
+  ).toHaveCount(0);
+
+  await form.getByRole("button", { name: "Start", exact: true }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__integrations.started))
+    .toMatchObject({
+      taskId: "Beta",
+      extraPrompt: "Be brief.\n\nAnswer in Turkish.",
+    });
+  const started = await page.evaluate(
+    () => (window as any).__integrations.started,
+  );
+  expect(started).not.toHaveProperty("repository");
+});

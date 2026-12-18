@@ -8,6 +8,18 @@ pub(crate) struct AgentOptions {
     pub(crate) effort: Option<String>,
     /// Claude's profile; the other agents have none.
     pub(crate) profile: Option<String>,
+    /// The task has no repository (`FOLDER_AUTONOMY`).
+    pub(crate) folder: bool,
+}
+
+impl AgentOptions {
+    pub(crate) fn rules(&self) -> &'static str {
+        if self.folder {
+            crate::tasks::agents::FOLDER_AUTONOMY
+        } else {
+            crate::tasks::agents::TERMINAL_AUTONOMY
+        }
+    }
 }
 
 /// Claude Code keeps an account, its settings and conversations in one folder: `.claude` in
@@ -129,6 +141,7 @@ pub(crate) fn agent_options(
         model,
         effort,
         profile: None,
+        folder: false,
     })
 }
 

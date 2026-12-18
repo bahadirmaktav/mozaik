@@ -11,7 +11,7 @@ use crate::{
         update,
     },
     tasks::agents::{
-        AgentState, COMMIT_REQUEST, MessageRole, Provider, Session, Sessions, TERMINAL_AUTONOMY,
+        AgentState, COMMIT_REQUEST, MessageRole, Provider, Session, Sessions, Workspace,
         first_prompt, stated_commit,
     },
     terminal::{AGENT_WINDOW, Shell, TerminalEvent, TerminalSessions},
@@ -37,8 +37,6 @@ const FIRST_SIZE: (u16, u16) = (100, 30);
 /// An agent given a prompt that writes nothing of it for this long waits for the user, for
 /// example in its question whether the folder is trusted.
 const SILENT_START: Duration = Duration::from_secs(20);
-/// A longer prompt goes through a file: Windows takes at most 32767 characters of command line.
-const PROMPT_ARGUMENT: usize = 16_000;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -137,7 +135,7 @@ fn claude_args(
         "--permission-mode",
         "auto",
         "--append-system-prompt",
-        TERMINAL_AUTONOMY,
+        options.rules(),
     ]
     .map(str::to_owned)
     .to_vec();
@@ -175,7 +173,7 @@ fn codex_args(
     args.extend(CODEX_TASK_CONFIG.map(str::to_owned));
     let mut config = vec![
         "approvals_reviewer=\"auto_review\"".to_owned(),
-        format!("developer_instructions={}", text(TERMINAL_AUTONOMY)),
+        format!("developer_instructions={}", text(options.rules())),
     ];
     if let Some(effort) = &options.effort {
         config.push(format!("model_reasoning_effort={}", text(effort)));
@@ -393,36 +391,6 @@ enum Place {
     },
 }
 
-fn prompt_file(app: &tauri::AppHandle, task_id: &str) -> PathBuf {
-    app.state::<Sessions>()
-        .prompts()
-        .join(format!("{task_id}.md"))
-}
-
-/// The prompt as an argument, or, when it is too long for a command line, a request to read
-/// it from a file of Mozaik's.
-fn prompt_argument(
-    app: &tauri::AppHandle,
-    task_id: &str,
-    prompt: &str,
-) -> Result<(String, bool), String> {
-    if prompt.encode_utf16().count() <= PROMPT_ARGUMENT {
-        return Ok((prompt.to_owned(), false));
-    }
-    let file = prompt_file(app, task_id);
-    fs::create_dir_all(app.state::<Sessions>().prompts())
-        .and_then(|_| fs::write(&file, prompt))
-        .map_err(|error| format!("The prompt could not be written: {error}"))?;
-    let shown = crate::ide::git::plain(&file);
-    Ok((
-        format!(
-            "Your whole task is written in Markdown in the file {}. Read all of it first, then do it.",
-            shown.display()
-        ),
-        true,
-    ))
-}
-
 /// Opens the agent's interface in the task's folder: on its saved conversation, or, when it
 /// has none yet, on a new one with the task's prompt. With `prompt` the conversation goes on
 /// with it. The session is Running when the agent was given something to do.
@@ -434,11 +402,12 @@ pub fn open(app: &tauri::AppHandle, session: &Session, prompt: Option<&str>) -> 
     }
     let folder = session.workspace.folder();
     let choices = session.start.as_ref();
-    let options = agent_options(
+    let mut options = agent_options(
         session.provider,
         choices.and_then(|start| start.model.clone()),
         choices.and_then(|start| start.effort.clone()),
     )?;
+    options.folder = matches!(session.workspace, Workspace::Folder(_));
     let saved = session.provider_session_id.clone();
     let first = first_prompt(session);
     let first = first.as_deref();
@@ -948,6 +917,9 @@ pub async fn task_agent_to_review(app: tauri::AppHandle, task_id: String) -> Res
     })
     .await
 }
+
+mod prompts;
+use prompts::*;
 
 #[cfg(test)]
 mod tests;

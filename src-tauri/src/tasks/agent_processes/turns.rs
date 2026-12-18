@@ -207,6 +207,19 @@ pub(crate) fn complete_turn(
     let Some(current) = app.state::<Sessions>().load(task_id).ok().flatten() else {
         return;
     };
+    // Without a repository there is nothing to commit: the files in the folder are the result.
+    if let Workspace::Folder(workspace) = &current.workspace {
+        let note = crate::tasks::agents::files_note(&workspace.folder);
+        let _ = update(app, task_id, |session| {
+            session.end_turn_approvals()?;
+            if !summary.trim().is_empty() {
+                session.result_summary = Some(summary.clone());
+            }
+            session.add_message(MessageRole::System, note.clone())?;
+            session.transition(AgentState::Review)
+        });
+        return;
+    }
     let task = app
         .state::<Tasks>()
         .snapshot()
@@ -416,6 +429,12 @@ pub(super) fn close_session(
         .load(task_id)?
         .ok_or("That task has no agent session")?;
     let (removed, warning) = match &session.workspace {
+        // Its files are the task's result, not a checkout left to clean up.
+        Workspace::Folder(workspace) => {
+            let kept = !app.state::<Sessions>().cleanup_folder(workspace)?;
+            let note = || crate::tasks::agents::files_note(&workspace.folder);
+            (true, kept.then(note))
+        }
         Workspace::Local(workspace) => {
             match app.state::<Sessions>().cleanup_local_workspace(workspace) {
                 Ok(true) => (true, None),
@@ -467,12 +486,19 @@ pub(super) fn pull_task_branch(
             pull_ff_only(folder, &remote, &branch, None)
                 .map(|pulled| pulled.map(|pulled| (format!("{remote}/{branch}"), pulled)))
         }
+        Workspace::Folder(_) => Ok(None),
     }
 }
 
 /// What Done asks of a JIRA task's agent: read the work, write the report, change nothing.
 pub(super) fn report_prompt(key: &str, workspace: &Workspace) -> String {
     let (branch, base, request) = match workspace {
+        Workspace::Folder(_) => {
+            return comment_prompt(
+                key,
+                "what you did in this session and the files in this folder",
+            );
+        }
         Workspace::Local(workspace) => (
             workspace.branch.clone(),
             workspace
@@ -500,7 +526,16 @@ pub(super) fn report_prompt(key: &str, workspace: &Workspace) -> String {
             },
         ),
     };
+    comment_prompt(
+        key,
+        &format!(
+            "the commits on branch {branch} since {base} (`git log {base}..HEAD`, `git diff {base} HEAD`){request}, including commits made outside this session"
+        ),
+    )
+}
+
+fn comment_prompt(key: &str, work: &str) -> String {
     format!(
-        "The user marked this task Done. Do not change any files in this turn.\n\nReview the work done for JIRA issue {key}: the commits on branch {branch} since {base} (`git log {base}..HEAD`, `git diff {base} HEAD`){request}, including commits made outside this session. Then write a comment for {key} for the people following the issue, all of it in the language the issue's title and description are written in. It has two parts and no other headings or sections. First a short summary of what was done and why, in plain sentences with no heading. Then one `h3.` heading that says \"Changes\" in the comment's language (`h3. Değişiklikler` in Turkish) and a * bullet list of the changes made. Do not add sections for open items or verification. Write it in JIRA wiki markup ({{{{monospace}}}} for code), without a commit block, and answer with that text only."
+        "The user marked this task Done. Do not change any files in this turn.\n\nReview the work done for JIRA issue {key}: {work}. Then write a comment for {key} for the people following the issue, all of it in the language the issue's title and description are written in. It has two parts and no other headings or sections. First a short summary of what was done and why, in plain sentences with no heading. Then one `h3.` heading that says \"Changes\" in the comment's language (`h3. Değişiklikler` in Turkish) and a * bullet list of the changes made. Do not add sections for open items or verification. Write it in JIRA wiki markup ({{{{monospace}}}} for code), without a commit block, and answer with that text only."
     )
 }

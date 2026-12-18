@@ -7,7 +7,7 @@ import {
   agentPrompt,
   extraPrompt,
 } from "./model";
-import { Markdown } from "../../components/Markdown";
+import { PromptBox } from "./PromptBox";
 import { Select } from "./Select";
 import { DateTimeField } from "./DateTimeField";
 import { failureText } from "./SessionView";
@@ -22,15 +22,17 @@ import {
   type AgentProvider,
   type ScheduledStart,
   type LocalBranches,
+  type StartFolderRequest,
   type StartLocalRequest,
   type StartRemoteRequest,
+  type WorkMode,
 } from "../../services/taskAgents";
 import {
   taskGitlabBackend,
   type GitLabProject,
 } from "../../services/taskGitlab";
 import { gitlabConnected, useIntegrations } from "./integrations";
-import { commit, draftOf, setDraft, tasks } from "./store";
+import { commit, draftOf, tasks } from "./store";
 import { scheduleInputTime } from "./AgentSetup";
 
 /** Models per provider, asked once per session: listing Codex's starts its app-server. */
@@ -138,7 +140,7 @@ export function StartWorkForm({
       branch: cancelledRemote.sourceBranch,
     }),
   });
-  const [mode, setMode] = useState<"local" | "remote">(
+  const [mode, setMode] = useState<WorkMode>(
     cancelled?.start.mode ?? initial?.mode ?? "local",
   );
   const [provider, setProvider] = useState<AgentProvider>(
@@ -181,10 +183,6 @@ export function StartWorkForm({
   const promptDraft = draftOf(task.id, "agentPrompt");
   const extra = promptDraft?.value ?? extraPrompt(task);
   const prompt = agentPrompt(task, extra);
-  // As the description: shown as Markdown when there is text, Edit to change it.
-  const [promptMode, setPromptMode] = useState<"edit" | "preview">(
-    extra.trim() ? "preview" : "edit",
-  );
   /** Empty: Start runs now; otherwise the local date and time it runs at (Schedule). */
   const [runAt, setRunAt] = useState(() =>
     cancelled ? scheduleInputTime(cancelled.at) : "",
@@ -197,7 +195,9 @@ export function StartWorkForm({
       ? existingBranch
         ? ""
         : branch.trim()
-      : sourceBranch.trim();
+      : mode === "remote"
+        ? sourceBranch.trim()
+        : "";
   const ruleRefuses =
     !!branchRule && !!newBranch && !followsRule(branchRule, newBranch);
   const gitlabReady = gitlabConnected(gitlab) && !!gitlab?.group;
@@ -213,7 +213,9 @@ export function StartWorkForm({
           : branch.trim() === baseRef
             ? "The branch must differ from the base branch; give the task a new branch."
             : null
-      : targetBranch && sourceBranch.trim() === targetBranch
+      : mode === "remote" &&
+          targetBranch &&
+          sourceBranch.trim() === targetBranch
         ? "The source branch must differ from the target branch; give the task a new branch."
         : null;
 
@@ -368,7 +370,7 @@ export function StartWorkForm({
             ...(baseRef ? { baseRef } : {}),
             ...(branch.trim() ? { branch: branch.trim() } : {}),
           }
-        : {
+        : mode === "remote" && {
             ...(projectId ? { projectId } : {}),
             ...(targetBranch ? { targetBranch } : {}),
             ...(sourceBranch.trim() ? { branch: sourceBranch.trim() } : {}),
@@ -423,6 +425,13 @@ export function StartWorkForm({
       extraPrompt: extra,
       ...picked,
     };
+    const folder: StartFolderRequest = {
+      taskId: task.id,
+      provider,
+      prompt,
+      extraPrompt: extra,
+      ...picked,
+    };
     // The next tasks with one of these labels start the same way (the branch named for them).
     const remember = () =>
       task.labels.length > 0 &&
@@ -438,7 +447,7 @@ export function StartWorkForm({
               baseRef,
               branch: branchTemplate(branch.trim(), slug, existingBranch),
             }
-          : {
+          : mode === "remote" && {
               projectId,
               targetBranch,
               branch: branchTemplate(sourceBranch.trim(), slug, false),
@@ -451,13 +460,16 @@ export function StartWorkForm({
         if (!Number.isFinite(at)) throw new Error("Choose a valid time");
         if (mode === "local")
           await taskSchedulesBackend.scheduleLocal(local, at);
-        else await taskSchedulesBackend.scheduleRemote(remote, at);
+        else if (mode === "remote")
+          await taskSchedulesBackend.scheduleRemote(remote, at);
+        else await taskSchedulesBackend.scheduleFolder(folder, at);
         cancelledScheduleStarts.delete(task.id);
         remember();
         return;
       }
       if (mode === "local") await taskAgentsBackend.startLocal(local);
-      else await taskAgentsBackend.startRemote(remote);
+      else if (mode === "remote") await taskAgentsBackend.startRemote(remote);
+      else await taskAgentsBackend.startFolder(folder);
       cancelledScheduleStarts.delete(task.id);
       setStarted(true);
       remember();
@@ -546,6 +558,7 @@ export function StartWorkForm({
         >
           <option value="local">Local Repository</option>
           <option value="remote">Remote Repository</option>
+          <option value="folder">No Repository</option>
         </Select>
       </label>
       <div className="task-start-row">
@@ -699,6 +712,12 @@ export function StartWorkForm({
           )}
         </>
       )}
+      {mode === "folder" && (
+        <p className="muted" role="status">
+          The agent works in an empty folder of this task. Its files stay there
+          when the task is done.
+        </p>
+      )}
       {mode === "remote" && !gitlabReady && (
         <p className="muted" role="status">
           {gitlabConnected(gitlab)
@@ -763,48 +782,7 @@ export function StartWorkForm({
           </label>
         </>
       )}
-      <div className="task-start-field">
-        <span>Additional prompt</span>
-        {/* Markdown, with Edit and Preview in its box as the description has. */}
-        <div className="task-description-box">
-          <div className="task-modes" role="group" aria-label="Prompt">
-            <button
-              type="button"
-              aria-pressed={promptMode === "edit"}
-              onClick={() => setPromptMode("edit")}
-            >
-              Edit
-            </button>
-            <button
-              type="button"
-              aria-pressed={promptMode === "preview"}
-              onClick={() => setPromptMode("preview")}
-            >
-              Preview
-            </button>
-          </div>
-          {promptMode === "edit" ? (
-            <textarea
-              className="task-markdown"
-              aria-label="Prompt (Markdown)"
-              placeholder="Instructions for the agent, added after the task's description"
-              spellCheck={false}
-              value={extra}
-              onChange={(event) =>
-                setDraft(task.id, "agentPrompt", event.target.value)
-              }
-              onBlur={() => void commit(task.id, "agentPrompt")}
-            />
-          ) : (
-            <Markdown
-              source={extra}
-              className="task-preview"
-              label="Prompt preview"
-              empty="Nothing added"
-            />
-          )}
-        </div>
-      </div>
+      <PromptBox task={task} extra={extra} />
       {ruleRefuses && (
         <p className="tasks-error" role="alert">
           The branch name does not follow the branch name rule of Settings →
@@ -837,7 +815,8 @@ export function StartWorkForm({
                 !branch.trim() ||
                 !branches ||
                 (!existingBranch && !baseRef)
-              : !projectId || !targetBranch || !sourceBranch)
+              : mode === "remote" &&
+                (!projectId || !targetBranch || !sourceBranch))
           }
           onClick={() => void start()}
         >

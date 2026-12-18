@@ -9,7 +9,10 @@ pub mod jira;
 mod jira_markup;
 pub mod mcp;
 pub mod mcp_clients;
+pub mod saved;
 pub mod schedules;
+use saved::MAX_AGENT_DEFAULTS;
+pub use saved::{AgentDefaults, SavedPrompt};
 
 use crate::directory::{blocking, display};
 use crate::files::atomic_write;
@@ -137,57 +140,9 @@ pub struct Preferences {
     /// them for a task with that label. Additive, so the schema keeps its version.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub agent_defaults: BTreeMap<String, AgentDefaults>,
-}
-/// Where and how a label's tasks start: the agent, then a local repository or a GitLab
-/// project. `branch` holds `{task}` where the task's own part of the name goes.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentDefaults {
-    pub mode: String,
-    pub provider: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub effort: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub profile: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub repository: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub base_ref: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub branch: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub project_id: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target_branch: Option<String>,
-}
-const MAX_AGENT_DEFAULTS: usize = 200;
-const MAX_SETTING: usize = 4096;
-impl AgentDefaults {
-    fn validate(&self) -> Result<(), String> {
-        if !matches!(self.mode.as_str(), "local" | "remote")
-            || !matches!(self.provider.as_str(), "codex" | "claude" | "opencode")
-        {
-            return Err("Unknown agent settings".into());
-        }
-        let texts = [
-            &self.model,
-            &self.effort,
-            &self.profile,
-            &self.repository,
-            &self.base_ref,
-            &self.branch,
-            &self.target_branch,
-        ];
-        if texts
-            .iter()
-            .any(|text| text.as_ref().is_some_and(|t| t.len() > MAX_SETTING))
-        {
-            return Err("An agent setting is too long".into());
-        }
-        Ok(())
-    }
+    /// Texts the user saved to add to a task's prompt. Additive as well.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prompts: Vec<SavedPrompt>,
 }
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]

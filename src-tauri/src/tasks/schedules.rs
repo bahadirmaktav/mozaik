@@ -7,7 +7,8 @@ use crate::{
     directory::blocking,
     files::atomic_write,
     tasks::agent_processes::{
-        StartLocalRequest, StartRemoteRequest, task_agent_start_local, task_agent_start_remote,
+        StartFolderRequest, StartLocalRequest, StartRemoteRequest, task_agent_start_folder,
+        task_agent_start_local, task_agent_start_remote,
     },
     tasks::agents::Sessions,
     tasks::{Status, Tasks},
@@ -32,6 +33,7 @@ const LONGEST_AHEAD_MS: u64 = 366 * 24 * 60 * 60 * 1000;
 pub enum ScheduledStart {
     Local { request: StartLocalRequest },
     Remote { request: StartRemoteRequest },
+    Folder { request: StartFolderRequest },
 }
 
 impl ScheduledStart {
@@ -39,6 +41,7 @@ impl ScheduledStart {
         match self {
             Self::Local { request } => &request.task_id,
             Self::Remote { request } => &request.task_id,
+            Self::Folder { request } => &request.task_id,
         }
     }
 }
@@ -208,6 +211,11 @@ fn schedule(app: &tauri::AppHandle, at: u64, start: ScheduledStart) -> Result<Sc
     let task_id = start.task_id().to_owned();
     check_task(app, &task_id)?;
     match &start {
+        ScheduledStart::Folder { request } => {
+            if request.prompt.trim().is_empty() {
+                return Err("The agent prompt cannot be empty".into());
+            }
+        }
         ScheduledStart::Local { request } => {
             if request.prompt.trim().is_empty() {
                 return Err("The agent prompt cannot be empty".into());
@@ -289,6 +297,15 @@ pub async fn task_schedule_remote(
     blocking(move || schedule(&app, at, ScheduledStart::Remote { request })).await
 }
 
+#[tauri::command]
+pub async fn task_schedule_folder(
+    app: tauri::AppHandle,
+    request: StartFolderRequest,
+    at: u64,
+) -> Result<Schedule, String> {
+    blocking(move || schedule(&app, at, ScheduledStart::Folder { request })).await
+}
+
 /// Cancels a task's scheduled start, or clears one that failed.
 #[tauri::command]
 pub async fn task_schedule_cancel(app: tauri::AppHandle, task_id: String) -> Result<(), String> {
@@ -331,6 +348,9 @@ async fn start(app: tauri::AppHandle, schedule: Schedule) {
         Err(error) if error == "The task no longer exists" => return,
         Err(error) => Err(error),
         Ok(()) => match schedule.start.clone() {
+            ScheduledStart::Folder { request } => task_agent_start_folder(app.clone(), request)
+                .await
+                .map(drop),
             ScheduledStart::Local { request } => {
                 task_agent_start_local(app.clone(), request).await.map(drop)
             }

@@ -137,7 +137,7 @@ pub fn first_prompt(session: &Session) -> Option<String> {
     let prompt = session.messages.first()?.text.trim();
     Some(match session.workspace {
         Workspace::Remote(_) => format!("{prompt}\n\n{MERGE_REQUEST_RULES}"),
-        Workspace::Local(_) => prompt.to_owned(),
+        Workspace::Local(_) | Workspace::Folder(_) => prompt.to_owned(),
     })
 }
 

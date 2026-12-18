@@ -54,6 +54,7 @@ topic. Add each new record here.
 - [049](049-tasks-stopped-agents-and-session-view.md): Tasks: stopped agents, the session view and the commit message
 - [050](050-tasks-cancel-clear-and-notices.md): Tasks: Cancel, Clear Done, even fields and corner notices
 - [051](051-tasks-claude-profiles.md): Tasks: Claude profiles
+- [055](055-tasks-folders-and-saved-prompts.md): Tasks: work without a repository, saved prompts
 
 ## Excalidraw, Mermaid, Notes and Calculator
 

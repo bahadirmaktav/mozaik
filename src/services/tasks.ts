@@ -61,11 +61,17 @@ export interface TasksDocument {
     selection: Selection;
     /** Start work's settings last used for a task with a label, by label. */
     agentDefaults?: Record<string, AgentDefaults>;
+    /** Texts saved to add to a task's prompt, by name. */
+    prompts?: SavedPrompt[];
   };
+}
+export interface SavedPrompt {
+  name: string;
+  text: string;
 }
 /** Where and how a label's tasks start; `branch` holds `{task}` for the task's own part. */
 export interface AgentDefaults {
-  mode: "local" | "remote";
+  mode: "local" | "remote" | "folder";
   provider: "codex" | "claude" | "opencode";
   model?: string;
   effort?: string;
@@ -110,6 +116,11 @@ export const tasksBackend = {
   /** Keeps Start work's settings for each of the labels. */
   rememberAgent: (labels: string[], defaults: AgentDefaults) =>
     native<TasksDocument>("tasks_remember_agent", { labels, defaults }),
+  /** A prompt of the same name is only written over with `replace`. */
+  savePrompt: (name: string, text: string, replace: boolean) =>
+    native<TasksDocument>("tasks_save_prompt", { name, text, replace }),
+  deletePrompt: (name: string) =>
+    native<TasksDocument>("tasks_delete_prompt", { name }),
   /** False when another window already shows the Tasks panel; that window is focused. */
   claimPanel: () => native<boolean>("tasks_claim_panel"),
   releasePanel: () => native<void>("tasks_release_panel"),

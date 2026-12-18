@@ -33,7 +33,11 @@ export function AgentSetup({ session }: { session: AgentSession }) {
     <div className="task-start-form" role="region" aria-label="Agent settings">
       {choice(
         "Workspace",
-        place.mode === "local" ? "Local Repository" : "Remote Repository",
+        {
+          local: "Local Repository",
+          remote: "Remote Repository",
+          folder: "No Repository",
+        }[place.mode],
       )}
       <div className="task-start-row">
         {choice("Agent", providerNames[session.provider])}
@@ -49,6 +53,8 @@ export function AgentSetup({ session }: { session: AgentSession }) {
             {locked("Branch", place.workspace.branch)}
           </div>
         </>
+      ) : place.mode === "folder" ? (
+        locked("Folder", plainPath(place.workspace.folder))
       ) : (
         <>
           {locked(
@@ -128,6 +134,11 @@ export function ScheduledStart({ schedule }: { schedule: AgentSchedule }) {
                 ? start.request.branch
                 : `${start.request.branch} from ${start.request.baseRef}`}
             </dd>
+          </>
+        ) : start.mode === "folder" ? (
+          <>
+            <dt>Workspace</dt>
+            <dd>No Repository</dd>
           </>
         ) : (
           <>

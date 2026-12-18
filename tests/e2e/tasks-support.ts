@@ -224,6 +224,21 @@ export async function installFakeBackend(
       });
     b.select = (selection: Record<string, string>) =>
       save("select", () => (doc.preferences.selection = selection));
+    b.savePrompt = (name: string, text: string, replace: boolean) =>
+      save("savePrompt", () => {
+        const rest = (doc.preferences.prompts ?? []).filter(
+          (p: any) => p.name !== name,
+        );
+        if (!replace && rest.length !== (doc.preferences.prompts ?? []).length)
+          throw new Error(`A prompt named ${name} is saved already`);
+        doc.preferences.prompts = [...rest, { name, text }];
+      });
+    b.deletePrompt = (name: string) =>
+      save("deletePrompt", () => {
+        doc.preferences.prompts = doc.preferences.prompts.filter(
+          (p: any) => p.name !== name,
+        );
+      });
     b.rememberAgent = (labels: string[], defaults: unknown) =>
       save("rememberAgent", () => {
         doc.preferences.agentDefaults = {
@@ -317,6 +332,10 @@ export async function installIntegrationFakes(page: Page) {
             },
           ]
         : [];
+    agents.startFolder = async (request: unknown) => {
+      seen.started = request;
+      return {};
+    };
     agents.startRemote = async (request: unknown) => {
       seen.started = request;
       return {};

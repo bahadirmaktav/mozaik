@@ -1,7 +1,7 @@
 import { native } from "./native";
 
 export type AgentProvider = "claude" | "codex" | "opencode";
-export type WorkMode = "local" | "remote";
+export type WorkMode = "local" | "remote" | "folder";
 export type AgentState =
   | "idle"
   | "starting"
@@ -41,7 +41,9 @@ export interface RemoteWorkspace {
 
 export type AgentWorkspace =
   | { mode: "local"; workspace: LocalWorkspace }
-  | { mode: "remote"; workspace: RemoteWorkspace };
+  | { mode: "remote"; workspace: RemoteWorkspace }
+  /** Work without a repository, in a folder of the task's own. */
+  | { mode: "folder"; workspace: { folder: string } };
 
 export interface AgentMessage {
   id: string;
@@ -118,6 +120,16 @@ export interface StartRemoteRequest {
   /** Claude's profile folder; null is the one Claude uses by itself. */
   profile: string | null;
 }
+export type StartFolderRequest = Pick<
+  StartLocalRequest,
+  | "taskId"
+  | "provider"
+  | "prompt"
+  | "extraPrompt"
+  | "model"
+  | "effort"
+  | "profile"
+>;
 /** An account of Claude Code: a folder in the home folder (`.claude`, `.claude2`). */
 export interface ClaudeProfile {
   name: string;
@@ -172,6 +184,8 @@ export const taskAgentsBackend = {
     native<AgentSession>("task_agent_start_local", { request }),
   startRemote: (request: StartRemoteRequest) =>
     native<AgentSession>("task_agent_start_remote", { request }),
+  startFolder: (request: StartFolderRequest) =>
+    native<AgentSession>("task_agent_start_folder", { request }),
   /** Agents run and this is the last window, so closing it would end them. */
   active: () => native<boolean>("task_agents_active"),
   openMergeRequest: (taskId: string) =>
@@ -205,7 +219,8 @@ export const taskAgentsBackend = {
 /** A Start work kept to run at a time (decision 041). */
 export type ScheduledStart =
   | { mode: "local"; request: StartLocalRequest }
-  | { mode: "remote"; request: StartRemoteRequest };
+  | { mode: "remote"; request: StartRemoteRequest }
+  | { mode: "folder"; request: StartFolderRequest };
 export interface AgentSchedule {
   taskId: string;
   /** Milliseconds since the Unix epoch. */
@@ -221,6 +236,8 @@ export const taskSchedulesBackend = {
     native<AgentSchedule>("task_schedule_local", { request, at }),
   scheduleRemote: (request: StartRemoteRequest, at: number) =>
     native<AgentSchedule>("task_schedule_remote", { request, at }),
+  scheduleFolder: (request: StartFolderRequest, at: number) =>
+    native<AgentSchedule>("task_schedule_folder", { request, at }),
   /** Cancels a task's scheduled start, or clears one that failed. */
   cancel: (taskId: string) => native<void>("task_schedule_cancel", { taskId }),
 };

@@ -136,11 +136,13 @@ export function askDiscard(session: AgentSession) {
   const kept =
     session.workspace.mode === "local"
       ? `Unfinished changes are committed to ${session.workspace.workspace.branch}, then the worktree is removed.`
-      : `The task's clone is removed, or kept aside if it has work that was not pushed.${
-          session.workspace.workspace.mergeRequestUrl
-            ? " The merge request stays on GitLab."
-            : ""
-        }`;
+      : session.workspace.mode === "folder"
+        ? "The files in the task's folder are kept aside."
+        : `The task's clone is removed, or kept aside if it has work that was not pushed.${
+            session.workspace.workspace.mergeRequestUrl
+              ? " The merge request stays on GitLab."
+              : ""
+          }`;
   return confirmAction(
     "Cancel the agent's work",
     `The agent stops, its session closes and the task goes back to To Do. ${kept}`,
@@ -229,6 +231,10 @@ function AgentActions({
   const ended = done || session.state === "closed" || !!session.closing;
   const local =
     session.workspace.mode === "local" ? session.workspace.workspace : null;
+  const folder =
+    session.workspace.mode === "folder"
+      ? session.workspace.workspace.folder
+      : null;
   // Finish is the same as a move to Done: from In Review, whatever the merge request says.
   const finishable =
     task.status === "in_review" &&
@@ -308,6 +314,15 @@ function AgentActions({
               onClick={() => void act(() => windowBackend.open(local.worktree))}
             />
           </>
+        )}
+        {folder && session.state === "review" && !done && (
+          <IconAction
+            label="Open Folder in IDE"
+            title={`Open Folder in IDE: ${folder}`}
+            icon={<FolderIcon />}
+            disabled={busy}
+            onClick={() => void act(() => windowBackend.open(folder))}
+          />
         )}
         {session.state === "publish_failed" && !done && (
           <IconAction

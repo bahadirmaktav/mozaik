@@ -119,6 +119,15 @@ async function startKept(
         extraPrompt: extra,
         ...picked,
       });
+    } else if (kept.mode === "folder") {
+      await replaceSchedule();
+      await taskAgentsBackend.startFolder({
+        taskId: task.id,
+        provider: kept.provider,
+        prompt,
+        extraPrompt: extra,
+        ...picked,
+      });
     } else {
       if (!kept.projectId || !kept.targetBranch)
         throw new Error(

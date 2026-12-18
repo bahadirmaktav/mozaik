@@ -7,6 +7,7 @@ fn the_prompt_is_never_read_as_an_option() {
         model: Some("opus".into()),
         effort: Some("high".into()),
         profile: None,
+        folder: false,
     };
     let args = claude_args("id", true, &options, Some("--help"));
     assert_eq!(args[..2], ["--session-id", "id"]);

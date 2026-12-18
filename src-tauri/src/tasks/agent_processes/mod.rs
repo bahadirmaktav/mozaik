@@ -4,11 +4,13 @@
 mod launch;
 mod models;
 mod output;
+pub mod starts;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use launch::*;
 pub(crate) use models::*;
+pub(crate) use starts::*;
 mod turns;
 
 pub(crate) use turns::*;
@@ -21,8 +23,7 @@ use crate::{
     tasks::Tasks,
     tasks::agent_terminals::{self as terminals, AgentTerminals},
     tasks::agents::{
-        AUTONOMY, AgentState, MessageRole, Provider, Session, Sessions, StartChoices,
-        TERMINAL_AUTONOMY, Workspace,
+        AUTONOMY, AgentState, MessageRole, Provider, Session, Sessions, StartChoices, Workspace,
     },
     tasks::gitlab::GitLab,
 };
@@ -41,50 +42,6 @@ use std::{
 };
 use tauri::{Emitter, Manager, State};
 
-/// Saved as given when the start is scheduled (`task_schedules.rs`), so it is also written.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StartLocalRequest {
-    pub(crate) task_id: String,
-    pub(crate) provider: Provider,
-    pub(crate) repository: String,
-    pub(crate) base_ref: String,
-    pub(crate) branch: String,
-    pub(crate) existing_branch: bool,
-    pub(crate) prompt: String,
-    /// What the user added to the prompt, kept with the session for its details.
-    #[serde(default)]
-    extra_prompt: Option<String>,
-    #[serde(default)]
-    model: Option<String>,
-    #[serde(default)]
-    effort: Option<String>,
-    /// Claude's profile folder in the home folder, such as `.claude2`.
-    #[serde(default)]
-    profile: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StartRemoteRequest {
-    pub(crate) task_id: String,
-    pub(crate) provider: Provider,
-    project_id: u64,
-    pub(crate) target_branch: String,
-    pub(crate) source_branch: String,
-    pub(crate) prompt: String,
-    /// What the user added to the prompt, kept with the session for its details.
-    #[serde(default)]
-    extra_prompt: Option<String>,
-    #[serde(default)]
-    model: Option<String>,
-    #[serde(default)]
-    effort: Option<String>,
-    /// Claude's profile folder in the home folder, such as `.claude2`.
-    #[serde(default)]
-    profile: Option<String>,
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CompletionResult {
@@ -94,108 +51,6 @@ pub struct CompletionResult {
     /// The agent writes the JIRA report; its session closes when that turn ends.
     reporting: bool,
     warning: Option<String>,
-}
-
-#[tauri::command]
-pub async fn task_agent_start_local(
-    app: tauri::AppHandle,
-    mut request: StartLocalRequest,
-) -> Result<Session, String> {
-    blocking(move || {
-        if request.prompt.trim().is_empty() {
-            return Err("The agent prompt cannot be empty".into());
-        }
-        if app.state::<Sessions>().load(&request.task_id)?.is_some() {
-            return Err("That task already has an agent session".into());
-        }
-        crate::tasks::agents::refuse_task_folder(
-            &crate::tasks::agents::task_folders(&app),
-            std::path::Path::new(&request.repository),
-        )?;
-        if !request.existing_branch {
-            crate::preferences::check_task_branch(&app, request.branch.trim())?;
-        }
-        let choices = StartChoices {
-            model: request.model.clone(),
-            effort: request.effort.clone(),
-            extra_prompt: request.extra_prompt.take(),
-            profile: picked_profile(request.provider, request.profile.take())?,
-        };
-        agent_options(
-            request.provider,
-            request.model.take(),
-            request.effort.take(),
-        )?;
-        let workspace = app.state::<Sessions>().prepare_local_workspace(
-            &request.task_id,
-            &request.repository,
-            &request.base_ref,
-            &request.branch,
-            request.existing_branch,
-        )?;
-        let session = Session::new(
-            request.task_id,
-            request.provider,
-            Workspace::Local(workspace.clone()),
-            request.prompt,
-        );
-        begin(&app, session, choices).inspect_err(|_| {
-            let _ = app.state::<Sessions>().cleanup_local_workspace(&workspace);
-        })
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn task_agent_start_remote(
-    app: tauri::AppHandle,
-    mut request: StartRemoteRequest,
-) -> Result<Session, String> {
-    if request.prompt.trim().is_empty() {
-        return Err("The agent prompt cannot be empty".into());
-    }
-    crate::tasks::agents::check_distinct_branches(
-        &request.target_branch,
-        &request.source_branch,
-        crate::tasks::agents::SAME_REMOTE_BRANCH,
-    )?;
-    crate::preferences::check_task_branch(&app, request.source_branch.trim())?;
-    if app.state::<Sessions>().load(&request.task_id)?.is_some() {
-        return Err("That task already has an agent session".into());
-    }
-    let choices = StartChoices {
-        model: request.model.clone(),
-        effort: request.effort.clone(),
-        extra_prompt: request.extra_prompt.take(),
-        profile: picked_profile(request.provider, request.profile.take())?,
-    };
-    agent_options(
-        request.provider,
-        request.model.take(),
-        request.effort.take(),
-    )?;
-    let workspace = app
-        .state::<GitLab>()
-        .prepare_remote(
-            &request.task_id,
-            request.project_id,
-            &request.target_branch,
-            &request.source_branch,
-        )
-        .await?;
-    let task_id = request.task_id.clone();
-    let session = Session::new(
-        request.task_id,
-        request.provider,
-        Workspace::Remote(workspace),
-        request.prompt,
-    );
-    // Starting a provider can wait for its server: off the async runtime's threads.
-    let started = {
-        let app = app.clone();
-        blocking(move || begin(&app, session, choices)).await
-    };
-    started.inspect_err(|_| app.state::<GitLab>().discard_clone(&task_id))
 }
 
 /// Saves the new session and opens its agent's terminal with the task's prompt. When that
@@ -379,7 +234,7 @@ pub(crate) fn serve_opencode(
     let saved = session.provider_session_id.as_deref();
     let prompt = prompt.map(|prompt| match saved {
         Some(_) => prompt.to_owned(),
-        None => format!("{TERMINAL_AUTONOMY}\n\n{prompt}"),
+        None => format!("{}\n\n{prompt}", options.rules()),
     });
     let (child, reader, api, conversation) = start_opencode(
         session.workspace.folder(),
@@ -514,6 +369,7 @@ fn discard(app: &tauri::AppHandle, task_id: &str, force: bool) -> Result<Option<
     };
     let removed = match &session.workspace {
         Workspace::Local(workspace) => sessions.cleanup_local_workspace(workspace),
+        Workspace::Folder(workspace) => sessions.cleanup_folder(workspace),
         Workspace::Remote(workspace) => app
             .state::<GitLab>()
             .remove_clean_clone(task_id, workspace)
@@ -578,6 +434,7 @@ fn cancel(app: &tauri::AppHandle, task_id: &str) -> Result<Option<String>, Strin
         end_process(app, task_id)?;
     }
     let kept = match &session.workspace {
+        Workspace::Folder(workspace) => sessions.release_folder(workspace)?,
         Workspace::Local(workspace) => {
             let document = app.state::<Tasks>().snapshot()?;
             let task = document.tasks.iter().find(|task| task.id == task_id);

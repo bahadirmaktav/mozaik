@@ -1,0 +1,49 @@
+/* The prompts saved to be added to any task, above the additional prompt (`PromptBox.tsx`). */
+.saved-prompts-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.saved-prompts-title button {
+  padding: 1px 8px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.saved-prompts-title button:hover,
+.saved-prompts-title button[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--text);
+}
+.saved-prompts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.saved-prompt {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.saved-prompt-add {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.saved-prompt-add:hover {
+  background: var(--hover);
+}
+.saved-prompt input {
+  flex: 1;
+  min-width: 0;
+}

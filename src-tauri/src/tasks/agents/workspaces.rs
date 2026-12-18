@@ -132,6 +132,7 @@ pub fn task_folders(app: &tauri::AppHandle) -> Vec<PathBuf> {
     use tauri::Manager;
     [
         app.state::<Sessions>().worktrees(),
+        app.state::<Sessions>().folders(),
         app.state::<crate::tasks::gitlab::GitLab>().clones(),
     ]
     .into_iter()
@@ -169,7 +170,7 @@ pub(super) fn recent_repositories(
         .into_iter()
         .filter_map(|session| match session.workspace {
             Workspace::Local(workspace) => Some(workspace.repository),
-            Workspace::Remote(_) => None,
+            Workspace::Remote(_) | Workspace::Folder(_) => None,
         });
     let mut seen: Vec<PathBuf> = Vec::new();
     for path in used.chain(ide) {

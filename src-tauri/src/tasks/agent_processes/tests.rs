@@ -197,6 +197,7 @@ fn claude_gets_the_model_and_effort_as_separate_arguments() {
         model: Some("sonnet".into()),
         effort: Some("max".into()),
         profile: None,
+        folder: false,
     };
     let args = claude_args("id", false, &options);
     assert_eq!(
