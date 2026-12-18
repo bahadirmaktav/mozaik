@@ -52,7 +52,7 @@ external coding agent add a JIRA issue to Mozaik and start its work.
 
 - Settings → General → MCP lists Codex, Claude and OpenCode and adds, repairs or removes a
   user-level `mozaik` server that runs this Mozaik executable with `--mcp`, only when the user
-  presses a button (`mcp_clients.rs`). The renderer names only a known client and action.
+  presses a button (`tasks/mcp_clients.rs`). The renderer names only a known client and action.
   Codex and Claude are changed through their own `mcp get/add/remove` commands (Claude with
   `--scope user`); OpenCode's global `opencode.json` gets `mcp.mozaik` with an atomic write,
   and a config that is not plain JSON (comments, trailing commas) is left unchanged. A

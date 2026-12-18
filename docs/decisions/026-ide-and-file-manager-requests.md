@@ -85,7 +85,7 @@ clears its marks; a file Git does not know shows none. The text is read again on
 Git state or `HEAD` changes. `gitGutter.ts` finds the changes with a diff of whole lines (see Large
 files below).
 
-The graph is `git log` of every branch and tag, read only like the rest of `git.rs`, 200 commits at
+The graph is `git log` of every branch and tag, read only like the rest of `ide/git.rs`, 200 commits at
 a time. It reads again when `HEAD` moves or on Refresh.
 
 **A commit's changes (2026-11-10).** As in VS Code, a click on a commit opens it to the files it

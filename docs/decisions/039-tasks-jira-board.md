@@ -31,7 +31,7 @@ the user places a card, and the agent state on it (Running, Review, …) says th
     within a column is JIRA's rank; Mozaik does not reorder.
   - **Title, description, priority and labels** are edited in the details and saved in JIRA.
     The description is edited as JIRA keeps it, **wiki markup**, and previewed through Rust's
-    converter (`task_jira_markup.rs`), so nothing is lost by a round trip through Markdown. It
+    converter (`tasks/jira_markup.rs`), so nothing is lost by a round trip through Markdown. It
     is saved when the field is left, not while typing (each save is an entry in JIRA's
     history). Priorities are JIRA's list (`/rest/api/2/priority`); JIRA refuses labels with
     spaces, so Mozaik does too.

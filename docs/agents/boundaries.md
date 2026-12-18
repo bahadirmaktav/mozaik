@@ -71,13 +71,13 @@ These invariants must remain true:
   found on `PATH` (rust-analyzer also through rustup's `rustup which`, never another app's copy)
   or chosen in a native dialog, started when a project file needs them and stopped with their
   panel or window; rust-analyzer gets its settings from Rust only, never a command override,
-  and runs offline (`docs/decisions/033-rust.md`), the fixed `git` commands of `git.rs` (read-only ones, plus stage, unstage
+  and runs offline (`docs/decisions/033-rust.md`), the fixed `git` commands of `ide/git.rs` (read-only ones, plus stage, unstage
   and discard of files the user picks in Source Control), and CMake (`cmake/`, see
   `docs/decisions/011-cmake.md`): the user-started configure/build/clean steps, the kit
   scan's fixed queries (`vswhere`, `<compiler> --version`, `vcvarsall.bat <arch> && set`) and
-  a built executable target run in the bottom panel, and CTest (`cmake/ctest.rs`, see
+  a built executable target run in the bottom panel, and CTest (`ide/cmake/ctest.rs`, see
   `docs/decisions/013-testing.md`): listing and running the build folder's tests from the
-  IDE's Testing view. Cargo (`cargo.rs`, see `docs/decisions/033-rust.md`) is alike: the
+  IDE's Testing view. Cargo (`ide/cargo.rs`, see `docs/decisions/033-rust.md`) is alike: the
   user-started build/check/clippy/clean steps, the fixed queries `cargo metadata --no-deps
 --offline`, `rustc -vV`, `rustc --print sysroot` and `rustup which rust-analyzer`, and a
   built binary or example run in the bottom panel. Rust builds every command line from the
@@ -85,13 +85,13 @@ These invariants must remain true:
   and a run target's or test's arguments and test names, never a program. Nothing CMake runs on
   its own: no automatic configure or build, and tests are only listed when the Testing
   view is shown (Debug and test runs build their target first because the user asked). The
-  debug adapters (`debug.rs`, see `docs/decisions/012-debugging.md`) are GDB's DAP
+  debug adapters (`ide/debug.rs`, see `docs/decisions/012-debugging.md`) are GDB's DAP
   interpreter and lldb-dap, found or chosen in a native dialog, one session in the whole
   application; Rust builds their launch request and passes on only the DAP requests the UI
   needs (no `launch`/`attach` from the renderer, no `repl` evaluation, no `runInTerminal`).
-  Coverage (`coverage.rs`, see `docs/decisions/015-coverage.md`) only reads an LCOV or
+  Coverage (`ide/coverage.rs`, see `docs/decisions/015-coverage.md`) only reads an LCOV or
   Cobertura report the user chose in a native dialog; Mozaik runs no coverage tool (a CMake
-  target the user builds writes the report). clang-tidy (`analysis.rs`, see
+  target the user builds writes the report). clang-tidy (`ide/analysis.rs`, see
   `docs/decisions/017-code-analysis.md`), found on `PATH` or chosen in a native dialog, runs
   on one file or the files of the active build folder's `compile_commands.json` when the user
   asks (or, if chosen in settings, on a C/C++ file just saved), a few at a time and
@@ -103,11 +103,11 @@ These invariants must remain true:
   part of that extension), and Mozaik runs no SonarScanner: SonarQube issues are the server's,
   of the analysis CI made (`docs/decisions/028-sonarqube.md`). A PowerShell terminal may run the one prompt file the
   user chose in Workspace Settings, after their profile (`docs/decisions/020-powershell-prompt.md`);
-  Mozaik ships no prompt itself. A Tasks agent (`task_agent_terminals.rs`, decision 048) runs
+  Mozaik ships no prompt itself. A Tasks agent (`tasks/agent_terminals.rs`, decision 048) runs
   the user's `claude`, `codex` or `opencode` in an application-owned terminal (OpenCode attached
   to its own `opencode serve` on loopback with a random password; the JIRA report's turn runs
-  without a terminal, `task_agent_processes.rs`) in the task's own worktree or cache clone, started by the user's Start work, at
-  once or at the time the user scheduled while Mozaik runs (`task_schedules.rs`, decision 041; Claude with
+  without a terminal, `tasks/agent_processes.rs`) in the task's own worktree or cache clone, started by the user's Start work, at
+  once or at the time the user scheduled while Mozaik runs (`tasks/schedules.rs`, decision 041; Claude with
   the user's picked profile folder, validated by Rust, as `CLAUDE_CONFIG_DIR`, decision 051; whose
   form lists models through `codex app-server`'s `model/list` or `opencode models`, and a chosen
   repository's branches through `git for-each-ref` and its checked-out ones through
@@ -118,7 +118,7 @@ These invariants must remain true:
   046 and the Notes tools of decision 009, and sends authenticated requests to a running Mozaik process; it opens no port and starts
   work only on an explicit MCP tool call. Settings → General → MCP may run `codex`/`claude`
   `--version` and their fixed `mcp get/add/remove mozaik` commands, or edit OpenCode's global
-  config, only to register that server on the user's press (`mcp_clients.rs`). Do not add background command runners, shell integration,
+  config, only to register that server on the user's press (`tasks/mcp_clients.rs`). Do not add background command runners, shell integration,
   terminal path/Git indicators, session persistence, SSH management, custom drawing tools,
   PlantUML or other external renderers, MSVC debugging, attach-to-process, remote or container
   debugging, several debug sessions, debugger downloads, test frameworks other than CTest's tests,

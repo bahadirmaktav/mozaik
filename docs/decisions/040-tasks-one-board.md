@@ -30,7 +30,7 @@ JIRA's fields are only shown, and the agent's work moves the card.
     The issue picked goes to the end of that column.
 - **A JIRA task is JIRA's, read only:** title (its summary), priority (JIRA's name, with
   Mozaik's Low/Medium/High level from it for the card's icon), labels and description
-  (converted from wiki markup to Markdown by `task_jira_markup.rs`). Rust refuses a title,
+  (converted from wiki markup to Markdown by `tasks/jira_markup.rs`). Rust refuses a title,
   description, priority or label change of a JIRA task.
   - The details show these as text, with the issue key, its URL in the tooltip and JIRA's
     status as a badge.
@@ -56,7 +56,7 @@ JIRA's fields are only shown, and the agent's work moves the card.
     [036](036-tasks-agent-board.md) first. Since [047](047-tasks-one-merge-request-and-finish.md)
     a card with agent work is moved by hand only from In Review to Done (or Finish), and a Done
     task's session is closed.
-  - Rust makes the move where the session's state changes (`task_agent_processes.rs`, `update`
+  - Rust makes the move where the session's state changes (`tasks/agent_processes.rs`, `update`
     and the two starts), so it happens whether or not the panel is open. It is the end of that
     column. A failed save leaves the agent work as it was.
 - **Refresh** reads the JIRA tasks on the board again (`issuekey in (…)`, 100 at a time; if

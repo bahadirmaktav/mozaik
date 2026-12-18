@@ -17,8 +17,8 @@ with JIRA issues the user adds ([040](040-tasks-one-board.md)).
 | TaskDetailView      | `TaskDetail`: title, status, priority, labels, Markdown Edit/Preview, Delete                         |
 | Panel state         | `src/plugins/tasks/store.ts`: shared document, per-view screen and collapse state, unsaved drafts    |
 | Pure logic          | `src/plugins/tasks/model.ts` (grouping, order anchors) and `markdown.ts` (safe Markdown tree)        |
-| TasksService        | `src-tauri/src/tasks.rs` `Document` methods: every domain rule and validation                        |
-| TasksJsonRepository | `src-tauri/src/tasks.rs` `Tasks`: load, repair, lock, atomic save                                    |
+| TasksService        | `src-tauri/src/tasks/mod.rs` `Document` methods: every domain rule and validation                    |
+| TasksJsonRepository | `src-tauri/src/tasks/mod.rs` `Tasks`: load, repair, lock, atomic save                                |
 | IPC bridge          | `src/services/tasks.ts`; the view never calls commands directly                                      |
 | Singleton           | `PanelOwner` in Rust plus two optional contract members, `claim` and `save` (see below)              |
 | Menu                | The File Manager popup menu moved to `src/components/Menu.tsx`, shared by both plugins, not modified |

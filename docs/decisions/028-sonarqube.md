@@ -23,7 +23,7 @@ Two ways to analyze locally were checked and are closed:
 
 ## Decisions
 
-- **Read only.** `src-tauri/src/sonar.rs` sends GET requests to the server the user entered,
+- **Read only.** `src-tauri/src/ide/sonar.rs` sends GET requests to the server the user entered,
   only on Connect and Refresh: no polling, no notifications, no background requests, no code
   sent, nothing changed on the server, no scanner or other process. Without a connection no
   request is made. The renderer cannot reach the network (CSP and capabilities are unchanged);
@@ -52,7 +52,7 @@ Two ways to analyze locally were checked and are closed:
   refuses it. Quality Gate: `api/qualitygates/project_status`. Severities map to error,
   warning and information (impacts first, else the older severity); the original stays.
 - **Matching the working tree.** Each issue is placed through Git (read-only `git_has_commit`,
-  `git_revision_text`, `git_changed_since` in `git.rs`; commit names are 7–64 hex digits):
+  `git_revision_text`, `git_changed_since` in `ide/git.rs`; commit names are 7–64 hex digits):
   files unchanged since the analyzed commit and not edited show issues where they are; other
   files compare the analyzed text with the current one (the editor's, unsaved edits included)
   line by line with the Git gutter's diff. An issue whose lines are all kept, in one piece,

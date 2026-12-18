@@ -16,7 +16,7 @@ run (`check.overrideCommand`, `cargo.buildScripts.overrideCommand`, `runnables.c
 
 ### Language server (rust-analyzer)
 
-- `lsp.rs` knows a second server, `rust-analyzer`, for `.rs` files (LSP language `rust`).
+- `ide/lsp.rs` knows a second server, `rust-analyzer`, for `.rs` files (LSP language `rust`).
   Its program is chosen in a native dialog, or found on `PATH` or in Cargo's `bin`. rustup's
   proxy there is resolved with the fixed query `rustup which rust-analyzer`, run in the
   project folder so its `rust-toolchain.toml` counts; a proxy whose component is missing is
@@ -64,7 +64,7 @@ run (`check.overrideCommand`, `cargo.buildScripts.overrideCommand`, `runnables.c
 
 ### Cargo
 
-- `cargo.rs` finds cargo (chosen in a native dialog, on `PATH`, or in Cargo's `bin`, where
+- `ide/cargo.rs` finds cargo (chosen in a native dialog, on `PATH`, or in Cargo's `bin`, where
   rustup's proxy follows the project's toolchain). A project with a `Cargo.toml` in its folder
   is a Cargo project: the status bar shows its profile (dev or release), Build (or the running
   step with ✕), the build target, Run, Debug and the run target, as CMake's do. Every action

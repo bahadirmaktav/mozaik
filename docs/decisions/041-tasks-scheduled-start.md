@@ -12,7 +12,7 @@ task's agent work starts, and to have it start then.
   is **Schedule**: the same start request (workspace, agent, model, effort, repository or
   project, branches and the prompt) is kept to run at that time. The time is the user's local
   time, sent to Rust as milliseconds since the Unix epoch.
-- **Kept by Rust:** `task_schedules.rs` keeps one entry per task in `task-schedules.json` in app
+- **Kept by Rust:** `tasks/schedules.rs` keeps one entry per task in `task-schedules.json` in app
   data (atomic save, under a gate and a `task-schedules.lock` shared with other Mozaik
   processes; a damaged file is left unchanged and refused). Scheduling checks what Start would
   check before anything runs: a future time within a year, the task exists, is not Done and has

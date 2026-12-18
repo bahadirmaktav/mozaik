@@ -43,11 +43,19 @@ others) could be plugins that Mozaik integrates through an API it offers.
   `src/plugins/boundaries.test.ts` (test files may compare two modules, as the Mermaid
   store's test compares diagrams with drawings).
 
-- On the Rust side each module's commands already live in its own files (`tasks.rs`,
-  `notes.rs`, `terminal.rs`, `drawings.rs`, the IDE's files). `lib.rs` keeps the one list
+- On the Rust side each module's commands live in its own files: the folders `tasks/` and `ide/`
+  (since 2026-12-18), `notes.rs`, `terminal.rs` and `drawings.rs`. `lib.rs` keeps the one list
   Tauri's `generate_handler!` takes: a handler per module would mean a Tauri plugin per module,
   which renames every command (`plugin:<name>|<command>`) and its permissions, for no change a
   user sees.
+
+## Revisited (2026-12-18)
+
+The user considered modules in repositories of their own, installed into Mozaik, and dropped the
+idea: more than half of the recent commits that changed a module also changed the core, a shared
+layer or Rust, and a runtime loader would need a sandbox and a frozen API. Instead each module
+keeps its styles and rules in its own folder, large files are split by responsibility, and
+`npm run check` keeps the sizes.
 
 ## Later
 

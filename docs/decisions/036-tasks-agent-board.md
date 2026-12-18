@@ -31,7 +31,7 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
 
 ## Agent sessions
 
-- A task has at most one session (`task_agents.rs`), with a provider (Claude, Codex or
+- A task has at most one session (`tasks/agents.rs`), with a provider (Claude, Codex or
   OpenCode) and a work mode (`local` or `remote`) that never change. The agent state (Idle,
   Starting, Running, Needs Approval, Review, Publish Failed, Failed, Cancelled,
   Interrupted; Needs Input is only read from sessions saved before agents stopped asking) is
@@ -54,7 +54,7 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   the run (v0.20.0). The commands that wait on a process or a provider (Stop, an approval's
   answer, the sessions list, a remote start's handshake) run off the main thread.
 - Providers are driven by their structured protocols, never by reading a terminal
-  (`task_agent_processes.rs`): `codex app-server --stdio` (JSON-RPC `thread/start`,
+  (`tasks/agent_processes.rs`): `codex app-server --stdio` (JSON-RPC `thread/start`,
   `turn/start`, approvals), `claude -p --input-format stream-json
 --output-format stream-json --permission-mode auto --permission-prompt-tool stdio --disallowedTools AskUserQuestion` with its own
   `--session-id`, and `opencode serve` on a free loopback port with a random password
@@ -227,7 +227,7 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   title, description (wiki markup), priority and labels edited in Mozaik and saved in JIRA,
   read on Refresh or when the board is shown. The import into the local board, its status and
   priority rules, and the transitions offered on Start, Done and a hand move are gone.
-- The description's wiki markup is previewed as Markdown (`task_jira_markup.rs`: headings,
+- The description's wiki markup is previewed as Markdown (`tasks/jira_markup.rs`: headings,
   emphasis, monospace, code and noformat blocks, quotes and panels, lists, links, tables;
   images become their file name, other macros stay as text), cut with a note at the
   description limit. Code and noformat blocks may start and end anywhere in a line, as in
@@ -243,7 +243,7 @@ completes, and the JIRA board's refresh, moves and edits ([039](039-tasks-jira-b
 renderer's CSP stays closed. The provider processes above, `git worktree`/`clone`/`add`/
 `commit`/`push` in Mozaik's own task folders, and the read-only `git` queries they need are the
 only new processes. They run in the background: on Windows each starts without a console
-window (`background.rs`, as `git.rs` and the language servers already did), and what they
+window (`background.rs`, as `ide/git.rs` and the language servers already did), and what they
 start shares that hidden console.
 
 ## Not verified

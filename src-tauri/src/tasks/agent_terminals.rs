@@ -5,12 +5,12 @@
 //! OpenCode's through its server's events (`task_agent_processes.rs`).
 use crate::{
     directory::blocking,
-    task_agent_processes::{
+    tasks::agent_processes::{
         AgentOptions, CLAUDE_CONFIG_DIR, CODEX_TASK_CONFIG, ClaudeHome, agent_options,
         agent_program, claude_home, complete_turn, end_process, sandbox_path, serve_opencode,
         update,
     },
-    task_agents::{
+    tasks::agents::{
         AgentState, COMMIT_REQUEST, MessageRole, Provider, Session, Sessions, TERMINAL_AUTONOMY,
         stated_commit,
     },
@@ -413,7 +413,7 @@ fn prompt_argument(
     fs::create_dir_all(app.state::<Sessions>().prompts())
         .and_then(|_| fs::write(&file, prompt))
         .map_err(|error| format!("The prompt could not be written: {error}"))?;
-    let shown = crate::git::plain(&file);
+    let shown = crate::ide::git::plain(&file);
     Ok((
         format!(
             "Your whole task is written in Markdown in the file {}. Read all of it first, then do it.",
@@ -487,7 +487,7 @@ pub fn open(app: &tauri::AppHandle, session: &Session, prompt: Option<&str>) -> 
                 argument.as_ref().map(|(text, _)| text.as_str()),
             );
             if argument.as_ref().is_some_and(|(_, in_file)| *in_file) {
-                let prompts = crate::git::plain(&app.state::<Sessions>().prompts());
+                let prompts = crate::ide::git::plain(&app.state::<Sessions>().prompts());
                 args.splice(
                     0..0,
                     [
@@ -563,7 +563,7 @@ pub fn open(app: &tauri::AppHandle, session: &Session, prompt: Option<&str>) -> 
             AGENT_WINDOW,
             &terminal.id,
             &Shell::program(&program, name, args, env).without(unset),
-            &crate::git::plain(Path::new(folder)),
+            &crate::ide::git::plain(Path::new(folder)),
             cols,
             rows,
             sink,

@@ -1,39 +1,21 @@
-mod analysis;
 mod background;
-mod cargo;
-mod cmake;
-mod coverage;
-mod debug;
 mod directory;
 mod drawings;
 mod drives;
 mod file_clipboard;
 mod files;
-mod git;
+mod ide;
 mod layouts;
-mod lsp;
-pub mod mcp;
-mod mcp_clients;
 mod notes;
 mod operations;
 mod panels;
 mod pins;
 mod preferences;
-mod project;
 mod recovery;
 mod rename;
 mod requests;
-mod search;
 mod secrets;
 mod shortcuts;
-mod sonar;
-mod task_agent_processes;
-mod task_agent_terminals;
-pub mod task_agents;
-mod task_gitlab;
-mod task_jira;
-mod task_jira_markup;
-mod task_schedules;
 mod tasks;
 mod terminal;
 mod text_recents;
@@ -41,6 +23,8 @@ mod watching;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use tauri::Manager;
+
+pub use tasks::{agents, mcp};
 
 /// What a new window opens at start, by window label: an IDE on a project folder (File
 /// Manager's Open in IDE, `mozaik -i <path>`, Reload Window) or a text file
@@ -93,7 +77,9 @@ async fn new_workspace(
 ) -> Result<(), String> {
     let label = format!("workspace-{}", uuid::Uuid::new_v4());
     let start = match (ide, module) {
-        (Some(path), _) => Some(Start::Ide(project::display(&project::root(&path)?))),
+        (Some(path), _) => Some(Start::Ide(ide::project::display(&ide::project::root(
+            &path,
+        )?))),
         (None, Some(module)) => {
             if !MODULES.contains(&module.as_str()) {
                 return Err(format!("Unknown module: {module}"));
@@ -152,14 +138,14 @@ fn reload_window(
 ) -> Result<(), String> {
     forget_start(&starts, window.label());
     if let Some(path) = ide {
-        let root = project::root(&path)?;
+        let root = ide::project::root(&path)?;
         starts
             .0
             .lock()
             .map_err(|_| "Window state is unavailable")?
             .insert(
                 window.label().to_string(),
-                Start::Ide(project::display(&root)),
+                Start::Ide(ide::project::display(&root)),
             );
     }
     release_window(window.app_handle(), window.label());
@@ -170,8 +156,8 @@ fn reload_window(
 fn start_argument(args: &[String], cwd: &std::path::Path) -> Option<Result<Start, String>> {
     if let Some(folder) = requests::argument(args, &IDE_FLAGS, cwd) {
         return Some(
-            project::root(&folder.to_string_lossy())
-                .map(|root| Start::Ide(project::display(&root)))
+            ide::project::root(&folder.to_string_lossy())
+                .map(|root| Start::Ide(ide::project::display(&root)))
                 .map_err(|e| format!("-i {}: {e}", folder.display())),
         );
     }
@@ -183,10 +169,10 @@ fn release_window(app: &tauri::AppHandle, label: &str) {
     app.state::<watching::Watches>().remove_window(label);
     app.state::<terminal::TerminalSessions>()
         .close_window(label);
-    app.state::<lsp::LanguageServers>().close_window(label);
-    app.state::<cmake::jobs::Jobs>().close_window(label);
-    app.state::<analysis::Analyses>().close_window(label);
-    app.state::<debug::DebugAdapters>().close_window(label);
+    app.state::<ide::lsp::LanguageServers>().close_window(label);
+    app.state::<ide::cmake::jobs::Jobs>().close_window(label);
+    app.state::<ide::analysis::Analyses>().close_window(label);
+    app.state::<ide::debug::DebugAdapters>().close_window(label);
     app.state::<panels::PanelOwner>().release_window(label);
 }
 /// Windows start hidden and the page shows its window once its theme is applied, so the
@@ -232,32 +218,32 @@ pub fn run() {
                 watching::Watches::new(app.handle().clone()).map_err(std::io::Error::other)?,
             );
             app.manage(terminal::TerminalSessions::default());
-            app.manage(lsp::LanguageServers::default());
-            app.manage(cmake::jobs::Jobs::default());
-            app.manage(analysis::Analyses::default());
-            app.manage(debug::DebugAdapters::default());
+            app.manage(ide::lsp::LanguageServers::default());
+            app.manage(ide::cmake::jobs::Jobs::default());
+            app.manage(ide::analysis::Analyses::default());
+            app.manage(ide::debug::DebugAdapters::default());
             app.manage(operations::Operations::default());
-            app.manage(search::Searches::default());
+            app.manage(ide::search::Searches::default());
             app.manage(file_clipboard::FileClipboard::default());
             app.manage(pins::storage(app.handle()).map_err(std::io::Error::other)?);
             app.manage(tasks::storage(app.handle()).map_err(std::io::Error::other)?);
-            app.manage(task_agents::storage(app.handle()).map_err(std::io::Error::other)?);
-            app.manage(task_agent_processes::AgentProcesses::default());
-            app.manage(task_agent_terminals::AgentTerminals::default());
-            app.manage(task_gitlab::storage(app.handle()).map_err(std::io::Error::other)?);
-            app.manage(task_jira::storage(app.handle()).map_err(std::io::Error::other)?);
-            app.manage(task_schedules::storage(app.handle()).map_err(std::io::Error::other)?);
+            app.manage(tasks::agents::storage(app.handle()).map_err(std::io::Error::other)?);
+            app.manage(tasks::agent_processes::AgentProcesses::default());
+            app.manage(tasks::agent_terminals::AgentTerminals::default());
+            app.manage(tasks::gitlab::storage(app.handle()).map_err(std::io::Error::other)?);
+            app.manage(tasks::jira::storage(app.handle()).map_err(std::io::Error::other)?);
+            app.manage(tasks::schedules::storage(app.handle()).map_err(std::io::Error::other)?);
             // Before anything can start an agent.
-            task_agent_processes::recover_sessions(app.handle());
+            tasks::agent_processes::recover_sessions(app.handle());
             let handle = app.handle().clone();
-            std::thread::spawn(move || task_agent_processes::discard_orphans(&handle));
+            std::thread::spawn(move || tasks::agent_processes::discard_orphans(&handle));
             let handle = app.handle().clone();
-            std::thread::spawn(move || task_schedules::run(handle));
+            std::thread::spawn(move || tasks::schedules::run(handle));
             app.manage(panels::PanelOwner::default());
             app.manage(WindowStarts::default());
             app.manage(drawings::storage(app.handle()).map_err(std::io::Error::other)?);
             app.manage(requests::start(app.handle()));
-            app.manage(mcp::start(app.handle()));
+            app.manage(tasks::mcp::start(app.handle()));
             let config = &app.config().app.windows[0];
             // `mozaik -i <path>` opens the first window with an IDE on that folder, and
             // `mozaik -t <file>` (outside a Mozaik terminal) with the file in a Text Editor.
@@ -318,8 +304,8 @@ pub fn run() {
             directory::file_manager_settings,
             directory::set_show_hidden,
             drives::list_drives,
-            search::search_directory,
-            search::cancel_search,
+            ide::search::search_directory,
+            ide::search::cancel_search,
             shortcuts::shortcut_target,
             file_clipboard::file_clipboard_get,
             file_clipboard::file_clipboard_set,
@@ -345,47 +331,47 @@ pub fn run() {
             tasks::tasks_remember_agent,
             tasks::tasks_claim_panel,
             tasks::tasks_release_panel,
-            task_agents::task_agent_session,
-            task_agents::task_agent_sessions,
-            task_agent_processes::task_agent_start_local,
-            task_agent_processes::task_agent_start_remote,
-            task_agent_processes::task_agents_active,
-            task_agent_processes::task_agent_open_merge_request,
-            task_agent_processes::task_agents_stop_all,
-            task_agent_processes::task_agent_follow_up,
-            task_agent_processes::task_agent_stop,
-            task_agent_terminals::task_agent_attach,
-            task_agent_terminals::task_agent_open_terminal,
-            task_agent_terminals::task_agent_to_review,
-            task_agent_processes::task_agent_complete,
-            task_agent_processes::task_agent_retry_publish,
-            task_agent_processes::task_agent_refresh_merge_request,
-            task_agent_processes::task_agent_resolve_approval,
-            task_gitlab::task_gitlab_settings,
-            task_gitlab::task_gitlab_connect,
-            task_gitlab::task_gitlab_projects,
-            task_gitlab::task_gitlab_branches,
-            task_gitlab::task_gitlab_set_group,
-            task_agents::task_local_branches,
-            task_agents::task_recent_repositories,
-            task_agent_processes::task_agent_discard,
-            task_agent_processes::task_agent_cancel,
-            task_agent_processes::task_agent_models,
-            task_agent_processes::task_agent_claude_profiles,
-            task_schedules::task_schedules,
-            task_schedules::task_schedule_local,
-            task_schedules::task_schedule_remote,
-            task_schedules::task_schedule_cancel,
-            task_jira::task_jira_settings,
-            task_jira::task_jira_connect,
-            task_jira::task_jira_set_workflow,
-            task_jira::task_jira_statuses,
-            task_jira::task_jira_refresh,
-            task_jira::task_jira_search,
-            task_jira::task_jira_add,
-            mcp_clients::mcp_clients,
-            mcp_clients::mcp_install,
-            mcp_clients::mcp_remove,
+            tasks::agents::task_agent_session,
+            tasks::agents::task_agent_sessions,
+            tasks::agent_processes::task_agent_start_local,
+            tasks::agent_processes::task_agent_start_remote,
+            tasks::agent_processes::task_agents_active,
+            tasks::agent_processes::task_agent_open_merge_request,
+            tasks::agent_processes::task_agents_stop_all,
+            tasks::agent_processes::task_agent_follow_up,
+            tasks::agent_processes::task_agent_stop,
+            tasks::agent_terminals::task_agent_attach,
+            tasks::agent_terminals::task_agent_open_terminal,
+            tasks::agent_terminals::task_agent_to_review,
+            tasks::agent_processes::task_agent_complete,
+            tasks::agent_processes::task_agent_retry_publish,
+            tasks::agent_processes::task_agent_refresh_merge_request,
+            tasks::agent_processes::task_agent_resolve_approval,
+            tasks::gitlab::task_gitlab_settings,
+            tasks::gitlab::task_gitlab_connect,
+            tasks::gitlab::task_gitlab_projects,
+            tasks::gitlab::task_gitlab_branches,
+            tasks::gitlab::task_gitlab_set_group,
+            tasks::agents::task_local_branches,
+            tasks::agents::task_recent_repositories,
+            tasks::agent_processes::task_agent_discard,
+            tasks::agent_processes::task_agent_cancel,
+            tasks::agent_processes::task_agent_models,
+            tasks::agent_processes::task_agent_claude_profiles,
+            tasks::schedules::task_schedules,
+            tasks::schedules::task_schedule_local,
+            tasks::schedules::task_schedule_remote,
+            tasks::schedules::task_schedule_cancel,
+            tasks::jira::task_jira_settings,
+            tasks::jira::task_jira_connect,
+            tasks::jira::task_jira_set_workflow,
+            tasks::jira::task_jira_statuses,
+            tasks::jira::task_jira_refresh,
+            tasks::jira::task_jira_search,
+            tasks::jira::task_jira_add,
+            tasks::mcp_clients::mcp_clients,
+            tasks::mcp_clients::mcp_install,
+            tasks::mcp_clients::mcp_remove,
             notes::notes_snapshot,
             notes::notes_read,
             notes::notes_write,
@@ -410,92 +396,92 @@ pub fn run() {
             terminal::resize_terminal,
             terminal::ack_terminal,
             terminal::close_terminal,
-            project::project_open,
-            project::project_files,
-            project::project_search,
-            project::project_replace_text,
-            project::project_replace,
-            project::project_set_settings,
-            project::project_recent,
+            ide::project::project_open,
+            ide::project::project_files,
+            ide::project::project_search,
+            ide::project::project_replace_text,
+            ide::project::project_replace,
+            ide::project::project_set_settings,
+            ide::project::project_recent,
             text_recents::text_recents,
             text_recents::text_recents_add,
-            project::project_recents,
-            project::project_create_cmake,
-            git::git_status,
-            git::git_log,
-            git::git_head_text,
-            git::git_index_text,
-            git::git_stage,
-            git::git_unstage,
-            git::git_discard,
-            git::git_has_commit,
-            git::git_revision_text,
-            git::git_changed_since,
-            git::git_commit_files,
-            git::git_commit_text,
-            lsp::lsp_servers,
-            lsp::lsp_choose_server,
-            lsp::lsp_reset_server,
-            lsp::lsp_start,
-            lsp::lsp_send,
-            lsp::lsp_stop,
-            cargo::rust_settings,
-            cargo::rust_set_settings,
-            cargo::rust_choose_cargo,
-            cargo::cargo_project,
-            cargo::cargo_targets,
-            cargo::cargo_run,
-            cargo::cargo_cancel,
-            cmake::cmake_settings,
-            cmake::cmake_set_settings,
-            cmake::cmake_choose_program,
-            cmake::cmake_kits,
-            cmake::cmake_project,
-            cmake::cmake_run,
-            cmake::cmake_cancel,
-            cmake::ctest::cmake_tests,
-            cmake::ctest::cmake_test,
-            debug::debug_debuggers,
-            debug::debug_set_choice,
-            debug::debug_choose_debugger,
-            debug::debug_reset_debugger,
-            debug::debug_state,
-            debug::debug_set_state,
-            debug::debug_config,
-            debug::debug_set_config,
-            debug::debug_start,
-            debug::debug_launch,
-            debug::debug_send,
-            debug::debug_stop,
-            coverage::coverage_choose,
-            coverage::coverage_report,
-            coverage::coverage_forget,
-            coverage::coverage_modified,
-            analysis::analysis_info,
-            analysis::analysis_set_settings,
-            analysis::analysis_choose_program,
-            analysis::analysis_run,
-            analysis::analysis_cancel,
-            analysis::analysis_check,
-            sonar::sonar_info,
-            sonar::sonar_connect,
-            sonar::sonar_disconnect,
-            sonar::sonar_fetch
+            ide::project::project_recents,
+            ide::project::project_create_cmake,
+            ide::git::git_status,
+            ide::git::git_log,
+            ide::git::git_head_text,
+            ide::git::git_index_text,
+            ide::git::git_stage,
+            ide::git::git_unstage,
+            ide::git::git_discard,
+            ide::git::git_has_commit,
+            ide::git::git_revision_text,
+            ide::git::git_changed_since,
+            ide::git::git_commit_files,
+            ide::git::git_commit_text,
+            ide::lsp::lsp_servers,
+            ide::lsp::lsp_choose_server,
+            ide::lsp::lsp_reset_server,
+            ide::lsp::lsp_start,
+            ide::lsp::lsp_send,
+            ide::lsp::lsp_stop,
+            ide::cargo::rust_settings,
+            ide::cargo::rust_set_settings,
+            ide::cargo::rust_choose_cargo,
+            ide::cargo::cargo_project,
+            ide::cargo::cargo_targets,
+            ide::cargo::cargo_run,
+            ide::cargo::cargo_cancel,
+            ide::cmake::cmake_settings,
+            ide::cmake::cmake_set_settings,
+            ide::cmake::cmake_choose_program,
+            ide::cmake::cmake_kits,
+            ide::cmake::cmake_project,
+            ide::cmake::cmake_run,
+            ide::cmake::cmake_cancel,
+            ide::cmake::ctest::cmake_tests,
+            ide::cmake::ctest::cmake_test,
+            ide::debug::debug_debuggers,
+            ide::debug::debug_set_choice,
+            ide::debug::debug_choose_debugger,
+            ide::debug::debug_reset_debugger,
+            ide::debug::debug_state,
+            ide::debug::debug_set_state,
+            ide::debug::debug_config,
+            ide::debug::debug_set_config,
+            ide::debug::debug_start,
+            ide::debug::debug_launch,
+            ide::debug::debug_send,
+            ide::debug::debug_stop,
+            ide::coverage::coverage_choose,
+            ide::coverage::coverage_report,
+            ide::coverage::coverage_forget,
+            ide::coverage::coverage_modified,
+            ide::analysis::analysis_info,
+            ide::analysis::analysis_set_settings,
+            ide::analysis::analysis_choose_program,
+            ide::analysis::analysis_run,
+            ide::analysis::analysis_cancel,
+            ide::analysis::analysis_check,
+            ide::sonar::sonar_info,
+            ide::sonar::sonar_connect,
+            ide::sonar::sonar_disconnect,
+            ide::sonar::sonar_fetch
         ])
         .build(tauri::generate_context!())
         .expect("failed to build Mozaik")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 app.state::<terminal::TerminalSessions>().close_all();
-                app.state::<lsp::LanguageServers>().close_all();
-                app.state::<cmake::jobs::Jobs>().close_all();
-                app.state::<analysis::Analyses>().close_all();
-                app.state::<debug::DebugAdapters>().close_all();
-                app.state::<task_agent_processes::AgentProcesses>()
+                app.state::<ide::lsp::LanguageServers>().close_all();
+                app.state::<ide::cmake::jobs::Jobs>().close_all();
+                app.state::<ide::analysis::Analyses>().close_all();
+                app.state::<ide::debug::DebugAdapters>().close_all();
+                app.state::<tasks::agent_processes::AgentProcesses>()
                     .stop_all();
                 file_clipboard::clear_own(app);
                 requests::stop();
-                mcp::stop();
+                tasks::mcp::stop();
             }
         });
 }
@@ -531,7 +517,7 @@ mod tests {
         let args = |list: &[&str]| list.iter().map(|a| a.to_string()).collect::<Vec<_>>();
         let dir = tempfile::tempdir().unwrap();
         let cwd = dir.path().canonicalize().unwrap();
-        let ide = Start::Ide(project::display(&cwd));
+        let ide = Start::Ide(ide::project::display(&cwd));
         for flag in IDE_FLAGS {
             assert_eq!(
                 start_argument(&args(&[flag, "."]), &cwd),

@@ -793,7 +793,7 @@ pub async fn create_terminal(
         let (shell, cwd) = match run {
             // A program CMake or Cargo built: Rust finds it from the target name, never a path.
             Some(run) => {
-                let launch = crate::cargo::launch_for(&app, &run.root, &run.target)?;
+                let launch = crate::ide::cargo::launch_for(&app, &run.root, &run.target)?;
                 let shell = Shell {
                     id: launch.program.to_string_lossy().into_owned(),
                     name: run.target,
@@ -836,7 +836,7 @@ pub async fn create_terminal(
         }
         // A canonical `\\?\C:\…` folder makes Command Prompt fall back to the Windows
         // folder and PowerShell show a provider path: shells get the plain one.
-        let cwd = crate::git::plain(&cwd);
+        let cwd = crate::ide::git::plain(&cwd);
         sessions.start(&label, &id, &shell, &cwd, cols, rows, move |event| {
             // The renderer may already be gone; the session is closed through its own path.
             let _ = events.send(event);

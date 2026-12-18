@@ -1,7 +1,7 @@
 //! Explicit, user-triggered installation of Mozaik's MCP server in supported agent clients.
 //! The renderer chooses only a known client and action. Rust resolves both executables and
 //! supplies the fixed `mozaik --mcp` command; no renderer-provided process or argument runs.
-use crate::{background::NoWindow, files::atomic_write, task_agent_processes::agent_program};
+use crate::{background::NoWindow, files::atomic_write, tasks::agent_processes::agent_program};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{

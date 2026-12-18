@@ -158,7 +158,7 @@ them when a file is added, moved or given another job.
   cross-process Mozaik locks, and safe replacement.
 - `src-tauri/src/recovery.rs`: local crash snapshots and live-session exclusion. Recovery data
   is separate from user files and layout state.
-- `src-tauri/src/coverage.rs`: the coverage report chosen per project in a native dialog
+- `src-tauri/src/ide/coverage.rs`: the coverage report chosen per project in a native dialog
   (path in app data `coverage.json`), read with a size limit, and source file times.
 - `src-tauri/src/rename.rs`: copies the data of the former name (Tessera) once at start
   (see `docs/decisions/014-mozaik.md`).
@@ -175,42 +175,42 @@ them when a file is added, moved or given another job.
 
 ## Rust: Tasks and Notes
 
-- `src-tauri/src/tasks.rs`: versioned `tasks.json`, domain validation, load repair, locked
+- `src-tauri/src/tasks/mod.rs`: versioned `tasks.json`, domain validation, load repair, locked
   read-modify-write with atomic save. `src-tauri/src/panels.rs`: the per-process owner of
-  single-panel plugins (Tasks, Notes). `task_agents.rs`: per-task agent sessions and local
-  worktrees in app data; `task_agent_terminals.rs`: the agents' terminals, their
-  command lines and the conversation files that say when a turn ends; `task_agent_processes.rs`:
-  starts, a turn's end, OpenCode's server, the report turn, publish and Done cleanup; `task_gitlab.rs` and `task_jira.rs`: the GitLab connection and
-  the JIRA search, add and refresh of the issues on the board. `task_schedules.rs`: the scheduled
+  single-panel plugins (Tasks, Notes). `tasks/agents.rs`: per-task agent sessions and local
+  worktrees in app data; `tasks/agent_terminals.rs`: the agents' terminals, their
+  command lines and the conversation files that say when a turn ends; `tasks/agent_processes.rs`:
+  starts, a turn's end, OpenCode's server, the report turn, publish and Done cleanup; `tasks/gitlab.rs` and `tasks/jira.rs`: the GitLab connection and
+  the JIRA search, add and refresh of the issues on the board. `tasks/schedules.rs`: the scheduled
   Start work requests (`task-schedules.json`) and the thread that starts them at their time.
 - `src-tauri/src/notes.rs`: the notes folder (`notesFolder` preference): scan, path
   resolution inside it, revision-checked note saves, no-replace create/rename/move and Trash.
 
 ## Rust: IDE
 
-- `src-tauri/src/cargo.rs`: Rust (`docs/decisions/033-rust.md`): rustup's tools,
+- `src-tauri/src/ide/cargo.rs`: Rust (`docs/decisions/033-rust.md`): rustup's tools,
   rust-analyzer's settings (built in Rust, its configuration requests answered there),
   Cargo's targets from metadata, build steps, run launches and the debugger toolchain.
   `src/plugins/ide/cargo.ts` (per-project Cargo state, pick lists, steps, run),
   `cargoModel.ts` (rustc's messages), `buildSystem.ts` (CMake or Cargo for Run and Debug),
   `inlayHints.ts` and `refresh.ts` (server refresh requests); `src/services/rust.ts` is
   the adapter.
-- `src-tauri/src/project.rs`: project roots, `.gitignore`-aware file walk, line search and
+- `src-tauri/src/ide/project.rs`: project roots, `.gitignore`-aware file walk, line search and
   revision-checked replace, per-project settings (including CMake choices).
   `src-tauri/src/cmake/`: kits, presets, File API targets, configure/build jobs with
   cancellable process trees, run targets, CTest (`ctest.rs`) and clangd's compilation
   database.
-  `src-tauri/src/debug.rs`: debug adapter detection (compiler from CMake's record), the
-  allowlisted DAP bridge on `lsp.rs`'s processes, launch requests, `.mozaik/debug.json`
+  `src-tauri/src/ide/debug.rs`: debug adapter detection (compiler from CMake's record), the
+  allowlisted DAP bridge on `ide/lsp.rs`'s processes, launch requests, `.mozaik/debug.json`
   and per-project `debug-state.json` in app data.
-  `src-tauri/src/git.rs`: fixed Git commands (status, committed and staged text, stage,
+  `src-tauri/src/ide/git.rs`: fixed Git commands (status, committed and staged text, stage,
   unstage, discard with literal pathspecs; whether a commit exists, a file's text at a commit
   and the files changed since one, for SonarQube; a commit's changed files and their text, for
-  the Source Control graph). `src-tauri/src/sonar.rs`: the SonarQube
+  the Source Control graph). `src-tauri/src/ide/sonar.rs`: the SonarQube
   connection per project (`sonar.json`), the token in `secrets.rs`'s `credentials.json`, read-only GETs
   with same-origin redirects only, `sonar-project.properties` read (never a token), target,
-  issues and Quality Gate. `src-tauri/src/lsp.rs`: window-owned language server processes with framed stdio.
-  `src-tauri/src/analysis.rs`: clang-tidy detection and settings (`analysis.json`), runs on
+  issues and Quality Gate. `src-tauri/src/ide/lsp.rs`: window-owned language server processes with framed stdio.
+  `src-tauri/src/ide/analysis.rs`: clang-tidy detection and settings (`analysis.json`), runs on
   `cmake::jobs` with `--export-fixes` read by a small LLVM-YAML reader, text fallback,
   protocol positions and SHA-256 checks before fixes apply.
 

@@ -5,7 +5,7 @@
 //! The PAT stays in Mozaik's token file (`secrets.rs`) and is never serialized for the renderer.
 use crate::{
     files::atomic_write,
-    task_jira_markup::wiki_to_markdown,
+    tasks::jira_markup::wiki_to_markdown,
     tasks::{Document, ImportedIssue, JiraIssue, Priority, Status, Tasks},
 };
 use reqwest::{StatusCode, Url};

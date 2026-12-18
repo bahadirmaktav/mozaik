@@ -143,7 +143,7 @@ fn info_in(
     let path = match chosen {
         Some(path) => executable(&path).then_some(path),
         None if server == Server::RustAnalyzer => {
-            let found = crate::cargo::find_rust_analyzer(cwd);
+            let found = crate::ide::cargo::find_rust_analyzer(cwd);
             note = found.note;
             found.path
         }
@@ -298,7 +298,7 @@ impl LanguageServers {
         command
             .args(args)
             .envs(env.iter().map(|(k, v)| (k, v)))
-            .current_dir(crate::git::plain(root))
+            .current_dir(crate::ide::git::plain(root))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -484,7 +484,7 @@ pub async fn lsp_start(
     events: Channel<LspEvent>,
 ) -> Result<String, String> {
     let server = Server::parse(&server)?;
-    let root = crate::project::root(&root)?;
+    let root = crate::ide::project::root(&root)?;
     let servers = servers.inner().clone();
     let label = window.label().to_owned();
     tauri::async_runtime::spawn_blocking(move || {
@@ -498,11 +498,11 @@ pub async fn lsp_start(
             Server::Clangd => {
                 // A CMake project gives clangd its build folder and the kit's compiler
                 // environment.
-                let (mut args, env) = crate::cmake::clangd_launch(&app, &root);
+                let (mut args, env) = crate::ide::cmake::clangd_launch(&app, &root);
                 // clangd runs the checks of the project's .clang-tidy while editing, unless
                 // turned off.
                 args.push(
-                    if crate::analysis::live_clang_tidy(&app) {
+                    if crate::ide::analysis::live_clang_tidy(&app) {
                         "--clang-tidy"
                     } else {
                         "--clang-tidy=false"
@@ -522,9 +522,9 @@ pub async fn lsp_start(
                 )?;
             }
             Server::RustAnalyzer => {
-                let gate = Arc::new(crate::cargo::Gate::new(crate::cargo::analyzer_config(
-                    &crate::cargo::settings(&app),
-                )));
+                let gate = Arc::new(crate::ide::cargo::Gate::new(
+                    crate::ide::cargo::analyzer_config(&crate::ide::cargo::settings(&app)),
+                ));
                 let outgoing = gate.clone();
                 let rewrite: Rewrite = Arc::new(move |message| outgoing.outgoing(message));
                 // Its settings requests are answered here, never by the renderer.
@@ -535,7 +535,7 @@ pub async fn lsp_start(
                     &id,
                     Path::new(&program),
                     &[],
-                    &crate::cargo::analyzer_env(),
+                    &crate::ide::cargo::analyzer_env(),
                     &root,
                     Some(rewrite),
                     move |event| {
@@ -658,7 +658,7 @@ mod tests {
     /// settings, and a settings change from the renderer never reaches the server.
     #[test]
     fn rust_analyzer_answers_initialize_when_installed() {
-        let Some(program) = crate::cargo::find_rust_analyzer(None).path else {
+        let Some(program) = crate::ide::cargo::find_rust_analyzer(None).path else {
             eprintln!("rust-analyzer is not installed; skipped");
             return;
         };
@@ -666,7 +666,8 @@ mod tests {
         let servers = LanguageServers::default();
         let (sender, receiver) = mpsc::channel();
         let id = uuid::Uuid::new_v4().to_string();
-        let gate = crate::cargo::Gate::new(crate::cargo::analyzer_config(&Default::default()));
+        let gate =
+            crate::ide::cargo::Gate::new(crate::ide::cargo::analyzer_config(&Default::default()));
         let rewrite: Rewrite = Arc::new(move |m| gate.outgoing(m));
         servers
             .start_with(
@@ -674,7 +675,7 @@ mod tests {
                 &id,
                 &program,
                 &[],
-                &crate::cargo::analyzer_env(),
+                &crate::ide::cargo::analyzer_env(),
                 dir.path(),
                 Some(rewrite),
                 move |event| {

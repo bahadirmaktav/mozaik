@@ -1,6 +1,16 @@
 //! Personal tasks in one versioned JSON document in the app data directory. Rust owns every
 //! read and write: each mutation runs under an in-process gate and a cross-process lock,
 //! re-reads the file, validates, and is reported as done only after an atomic save.
+pub mod agent_processes;
+pub mod agent_terminals;
+pub mod agents;
+pub mod gitlab;
+pub mod jira;
+mod jira_markup;
+pub mod mcp;
+pub mod mcp_clients;
+pub mod schedules;
+
 use crate::directory::{blocking, display};
 use crate::files::atomic_write;
 use crate::panels::PanelOwner;
@@ -986,7 +996,7 @@ pub async fn tasks_create_task(
     .await
 }
 fn agent_work(app: &tauri::AppHandle, tasks: &Tasks, id: &str) -> AgentWork {
-    use crate::task_agents::{AgentState, Sessions};
+    use crate::tasks::agents::{AgentState, Sessions};
     if !tasks.has_agent_work(id) {
         return AgentWork::None;
     }

@@ -257,7 +257,7 @@ pub fn source_dir(root: &Path, cmake: &ProjectCMake) -> Result<PathBuf, String> 
     if !dir.starts_with(root) {
         return Err("The CMake source folder must be inside the project".into());
     }
-    Ok(crate::git::plain(&dir))
+    Ok(crate::ide::git::plain(&dir))
 }
 
 /// What the current choices resolve to.
@@ -520,10 +520,10 @@ pub struct ProjectInfo {
 }
 
 fn project_info(app: &tauri::AppHandle, root: &Path) -> Result<ProjectInfo, String> {
-    let cmake = crate::project::settings_for(app, root)?.cmake;
+    let cmake = crate::ide::project::settings_for(app, root)?.cmake;
     let mut info = ProjectInfo {
         cmake: false,
-        source: crate::project::display(root),
+        source: crate::ide::project::display(root),
         presets: false,
         configure_presets: Vec::new(),
         build_presets: Vec::new(),
@@ -540,7 +540,7 @@ fn project_info(app: &tauri::AppHandle, root: &Path) -> Result<ProjectInfo, Stri
             return Ok(info);
         }
     };
-    info.source = crate::project::display(&source);
+    info.source = crate::ide::project::display(&source);
     info.cmake = source.join("CMakeLists.txt").is_file();
     if !info.cmake {
         return Ok(info);
@@ -558,7 +558,7 @@ fn project_info(app: &tauri::AppHandle, root: &Path) -> Result<ProjectInfo, Stri
     match resolve(app, root, &cmake) {
         Ok(active) => {
             info.compile_commands = active.build.join("compile_commands.json").is_file();
-            info.build_dir = Some(crate::project::display(&active.build));
+            info.build_dir = Some(crate::ide::project::display(&active.build));
             info.generator = active.generator.clone();
             match active.targets() {
                 Ok(targets) => info.targets = targets,
@@ -583,8 +583,8 @@ pub struct RunLaunch {
 /// The program, arguments, folder and environment of a run target, from the last
 /// configure's code model.
 pub fn run_launch(app: &tauri::AppHandle, root: &str, target: &str) -> Result<RunLaunch, String> {
-    let root = crate::project::root(root)?;
-    let cmake = crate::project::settings_for(app, &root)?.cmake;
+    let root = crate::ide::project::root(root)?;
+    let cmake = crate::ide::project::settings_for(app, &root)?.cmake;
     let active = resolve(app, &root, &cmake)?;
     let targets = active
         .targets()?
@@ -601,7 +601,10 @@ pub fn run_launch(app: &tauri::AppHandle, root: &str, target: &str) -> Result<Ru
     if !program.starts_with(&build) && !program.starts_with(&root) {
         return Err("The program is outside the project and its build folder".into());
     }
-    let (program, build) = (crate::git::plain(&program), crate::git::plain(&build));
+    let (program, build) = (
+        crate::ide::git::plain(&program),
+        crate::ide::git::plain(&build),
+    );
     let launch = cmake.launch.get(target).cloned().unwrap_or_default();
     let cwd = if launch.cwd.trim().is_empty() {
         program
@@ -622,7 +625,7 @@ pub fn run_launch(app: &tauri::AppHandle, root: &str, target: &str) -> Result<Ru
         args: launch.args,
         cwd,
         env: active.environment(app)?,
-        source: crate::git::plain(&active.source),
+        source: crate::ide::git::plain(&active.source),
         build,
     })
 }
@@ -630,7 +633,7 @@ pub fn run_launch(app: &tauri::AppHandle, root: &str, target: &str) -> Result<Ru
 /// clangd's arguments and environment for a project configured with CMake: the active
 /// build folder's compilation database and the kit's compiler for system headers.
 pub fn clangd_launch(app: &tauri::AppHandle, root: &Path) -> (Vec<String>, Vec<(String, String)>) {
-    let Ok(settings) = crate::project::settings_for(app, root) else {
+    let Ok(settings) = crate::ide::project::settings_for(app, root) else {
         return Default::default();
     };
     let Ok(active) = resolve(app, root, &settings.cmake) else {
@@ -643,7 +646,7 @@ pub fn clangd_launch(app: &tauri::AppHandle, root: &Path) -> (Vec<String>, Vec<(
     if active.build.join("compile_commands.json").is_file() {
         args.push(format!(
             "--compile-commands-dir={}",
-            crate::analysis::clangd_database(app, &active.build).display()
+            crate::ide::analysis::clangd_database(app, &active.build).display()
         ));
     }
     // clangd asks these compilers for their system headers (MinGW's standard library is not
@@ -656,7 +659,7 @@ pub fn clangd_launch(app: &tauri::AppHandle, root: &Path) -> (Vec<String>, Vec<(
         drivers.extend(kit.c.iter().cloned());
         drivers.push(kit.cxx.clone());
     }
-    for compiler in crate::debug::compilers(&active.build) {
+    for compiler in crate::ide::debug::compilers(&active.build) {
         if trusted_driver(root, &compiler) && !drivers.contains(&compiler) {
             drivers.push(compiler);
         }
@@ -768,7 +771,7 @@ pub async fn cmake_kits(app: tauri::AppHandle, rescan: bool) -> Result<Vec<Kit>,
 }
 #[tauri::command]
 pub async fn cmake_project(app: tauri::AppHandle, root: String) -> Result<ProjectInfo, String> {
-    blocking(move || project_info(&app, &crate::project::root(&root)?)).await
+    blocking(move || project_info(&app, &crate::ide::project::root(&root)?)).await
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -806,7 +809,7 @@ pub async fn cmake_run(
     let jobs = jobs.inner().clone();
     let label = window.label().to_owned();
     blocking(move || {
-        let root = crate::project::root(&root)?;
+        let root = crate::ide::project::root(&root)?;
         let key = format!("{label}|{}", root.display());
         if jobs.busy(&key) {
             return Err("A CMake task is already running for this project".into());
@@ -816,7 +819,7 @@ pub async fn cmake_run(
         });
         let say = |text: String| sink(jobs::JobEvent::Output { text: text + "\n" });
         let settings = stored(&app)?.settings;
-        let cmake = crate::project::settings_for(&app, &root)?.cmake;
+        let cmake = crate::ide::project::settings_for(&app, &root)?.cmake;
         let active = resolve(&app, &root, &cmake)?;
         if !active.source.join("CMakeLists.txt").is_file() {
             return Err(format!("{} has no CMakeLists.txt", active.source.display()));
@@ -880,7 +883,7 @@ pub fn cmake_cancel(
     jobs: State<jobs::Jobs>,
     root: String,
 ) -> Result<(), String> {
-    let root = crate::project::root(&root)?;
+    let root = crate::ide::project::root(&root)?;
     jobs.cancel(
         window.label(),
         &format!("{}|{}", window.label(), root.display()),
@@ -1062,7 +1065,7 @@ mod tests {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
-        let source = crate::git::plain(&dir.path().canonicalize().unwrap());
+        let source = crate::ide::git::plain(&dir.path().canonicalize().unwrap());
         fs::write(
             source.join("CMakeLists.txt"),
             "cmake_minimum_required(VERSION 3.16)\nproject(t CXX)\nadd_library(core STATIC core.cpp)\nadd_executable(app main.cpp)\ntarget_link_libraries(app core)\nadd_custom_target(slow COMMAND ${CMAKE_COMMAND} -E sleep 30)\n",
@@ -1139,7 +1142,7 @@ mod tests {
         };
         assert_eq!(
             source_dir(&root, &cmake).unwrap(),
-            crate::git::plain(&root.join("cpp"))
+            crate::ide::git::plain(&root.join("cpp"))
         );
         cmake.source_directory = "..".into();
         assert!(source_dir(&root, &cmake).is_err());

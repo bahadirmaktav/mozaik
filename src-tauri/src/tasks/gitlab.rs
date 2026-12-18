@@ -1,7 +1,7 @@
 //! GitLab remote task work: connection settings, project discovery, clean task clones and
 //! idempotent commit/push/merge-request publishing. Tokens never enter Git or renderer state.
 use crate::background::NoWindow;
-use crate::{files::atomic_write, task_agents::RemoteWorkspace};
+use crate::{files::atomic_write, tasks::agents::RemoteWorkspace};
 use reqwest::{StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -479,7 +479,7 @@ fn git(directory: &Path, args: &[&str]) -> Result<Output, String> {
 }
 
 fn validate_branch(name: &str, label: &str) -> Result<(), String> {
-    super::task_agents::check_ref(name, label)?;
+    super::agents::check_ref(name, label)?;
     let output = Command::new("git")
         .no_window()
         .args(["check-ref-format", "--branch", name])

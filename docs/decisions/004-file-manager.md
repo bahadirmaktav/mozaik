@@ -164,7 +164,7 @@ The user asked for a search like Windows File Explorer's instead of the filter, 
 with the drives. This changes the earlier scope (recursive search was out):
 
 - **Search names, not contents.** The box searches the shown folder and its subfolders
-  (`search.rs`): case-insensitive, text anywhere in the name, or `*`/`?` wildcards on the whole
+  (`ide/search.rs`): case-insensitive, text anywhere in the name, or `*`/`?` wildcards on the whole
   name. Links are not followed, hidden items follow Show hidden files, at most 5000 results,
   streamed in batches over a channel; a newer search of the panel (typing, 250 ms after the
   last key) cancels the older, and navigating or clearing the box cancels it. Results replace

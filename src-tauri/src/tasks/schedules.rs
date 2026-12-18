@@ -6,10 +6,10 @@
 use crate::{
     directory::blocking,
     files::atomic_write,
-    task_agent_processes::{
+    tasks::agent_processes::{
         StartLocalRequest, StartRemoteRequest, task_agent_start_local, task_agent_start_remote,
     },
-    task_agents::Sessions,
+    tasks::agents::Sessions,
     tasks::{Status, Tasks},
 };
 use serde::{Deserialize, Serialize};
@@ -212,14 +212,14 @@ fn schedule(app: &tauri::AppHandle, at: u64, start: ScheduledStart) -> Result<Sc
             if request.prompt.trim().is_empty() {
                 return Err("The agent prompt cannot be empty".into());
             }
-            crate::task_agents::refuse_task_folder(
-                &crate::task_agents::task_folders(app),
+            crate::tasks::agents::refuse_task_folder(
+                &crate::tasks::agents::task_folders(app),
                 std::path::Path::new(&request.repository),
             )?;
-            crate::task_agents::check_distinct_branches(
+            crate::tasks::agents::check_distinct_branches(
                 &request.base_ref,
                 &request.branch,
-                crate::task_agents::SAME_LOCAL_BRANCH,
+                crate::tasks::agents::SAME_LOCAL_BRANCH,
             )?;
             if !request.existing_branch {
                 crate::preferences::check_task_branch(app, request.branch.trim())?;
@@ -229,10 +229,10 @@ fn schedule(app: &tauri::AppHandle, at: u64, start: ScheduledStart) -> Result<Sc
             if request.prompt.trim().is_empty() {
                 return Err("The agent prompt cannot be empty".into());
             }
-            crate::task_agents::check_distinct_branches(
+            crate::tasks::agents::check_distinct_branches(
                 &request.target_branch,
                 &request.source_branch,
-                crate::task_agents::SAME_REMOTE_BRANCH,
+                crate::tasks::agents::SAME_REMOTE_BRANCH,
             )?;
             crate::preferences::check_task_branch(app, request.source_branch.trim())?;
         }

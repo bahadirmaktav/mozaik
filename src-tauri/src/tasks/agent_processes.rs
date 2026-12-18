@@ -4,13 +4,13 @@
 use crate::background::NoWindow;
 use crate::{
     directory::blocking,
-    task_agent_terminals::{self as terminals, AgentTerminals},
-    task_agents::{
+    tasks::Tasks,
+    tasks::agent_terminals::{self as terminals, AgentTerminals},
+    tasks::agents::{
         AUTONOMY, AgentState, MessageRole, Provider, Session, Sessions, StartChoices,
         TERMINAL_AUTONOMY, Workspace,
     },
-    task_gitlab::GitLab,
-    tasks::Tasks,
+    tasks::gitlab::GitLab,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -962,7 +962,7 @@ fn move_card(app: &tauri::AppHandle, task_id: &str, state: AgentState) {
             let app = app.clone();
             let task_id = task_id.to_owned();
             tauri::async_runtime::spawn(async move {
-                if let Err(error) = crate::task_jira::move_to_in_progress(&app, &task_id).await {
+                if let Err(error) = crate::tasks::jira::move_to_in_progress(&app, &task_id).await {
                     let _ = update(&app, &task_id, |session| {
                         session.add_message(
                             MessageRole::System,
@@ -1136,14 +1136,14 @@ pub(crate) fn complete_turn(
         .unwrap_or_else(|| format!("Task {}", &task_id[..8.min(task_id.len())]));
     let jira = task.as_ref().and_then(|task| task.jira.as_ref());
     let summary = match asked {
-        Some(first) => match crate::task_agents::requested_commit(&summary) {
+        Some(first) => match crate::tasks::agents::requested_commit(&summary) {
             Some(commit) => format!("{first}\n\n{commit}"),
             None => first,
         },
         None => {
             if ask
-                && crate::task_agents::stated_commit(&summary).is_none()
-                && crate::task_agents::has_changes(current.workspace.folder())
+                && crate::tasks::agents::stated_commit(&summary).is_none()
+                && crate::tasks::agents::has_changes(current.workspace.folder())
                 && terminals::ask_commit(app, task_id, &summary)
             {
                 return;
@@ -1154,14 +1154,14 @@ pub(crate) fn complete_turn(
     // The agent writes the commit message (`AUTONOMY`); Mozaik runs the commit, as the
     // agent's sandbox keeps `.git` read-only. A JIRA task's key goes in as a footer.
     let (message, from_agent) =
-        crate::task_agents::commit_message(&summary, &title, jira.map(|jira| jira.key.as_str()));
+        crate::tasks::agents::commit_message(&summary, &title, jira.map(|jira| jira.key.as_str()));
     let fallback_note = (!from_agent).then(|| {
         format!(
             "The agent gave no Conventional Commits message; changes are committed as \"{}\".",
             message.lines().next().unwrap_or_default()
         )
     });
-    let summary = crate::task_agents::without_commit_block(&summary);
+    let summary = crate::tasks::agents::without_commit_block(&summary);
     if let Workspace::Remote(mut workspace) = current.workspace.clone() {
         let description = if let Some(jira) = jira {
             format!("JIRA: [{}]({})\n\n{}", jira.key, jira.url, summary)
@@ -1169,7 +1169,7 @@ pub(crate) fn complete_turn(
             summary.clone()
         };
         let pushed_before = workspace.pushed_sha.clone();
-        let published = tauri::async_runtime::block_on(crate::task_gitlab::publish(
+        let published = tauri::async_runtime::block_on(crate::tasks::gitlab::publish(
             &app.state::<GitLab>(),
             &mut workspace,
             &title,
@@ -1242,12 +1242,13 @@ fn finish_report(app: &tauri::AppHandle, task_id: &str, ok: bool, answer: &str) 
         .and_then(|document| document.tasks.into_iter().find(|task| task.id == task_id))
         .and_then(|task| task.jira)
         .map(|jira| jira.key);
-    let report = crate::task_agents::without_commit_block(answer);
+    let report = crate::tasks::agents::without_commit_block(answer);
     let note = match (ok, &key) {
         (false, _) => "The agent's report turn failed; no comment was added in JIRA.".to_owned(),
         (true, None) => "The task is no longer a JIRA task; the report was not sent.".to_owned(),
         (true, Some(key)) => {
-            match tauri::async_runtime::block_on(crate::task_jira::send_report(app, key, &report)) {
+            match tauri::async_runtime::block_on(crate::tasks::jira::send_report(app, key, &report))
+            {
                 Ok(()) => format!("Added a comment to {key} in JIRA."),
                 Err(error) => format!("No comment was added in JIRA: {error}"),
             }
@@ -1267,7 +1268,7 @@ fn close_reported(app: &tauri::AppHandle, task_id: &str, mut note: String) {
     });
     if jira
         && let Err(error) =
-            tauri::async_runtime::block_on(crate::task_jira::move_to_done(app, task_id))
+            tauri::async_runtime::block_on(crate::tasks::jira::move_to_done(app, task_id))
     {
         note.push_str(&format!(" JIRA was not moved to Done: {error}"));
     }
@@ -1361,14 +1362,14 @@ fn close_session(
 /// has one. Returns where it came from and what came.
 fn pull_task_branch(
     workspace: &Workspace,
-) -> Result<Option<(String, crate::task_agents::Pulled)>, String> {
-    use crate::task_agents::{pull_ff_only, upstream};
+) -> Result<Option<(String, crate::tasks::agents::Pulled)>, String> {
+    use crate::tasks::agents::{pull_ff_only, upstream};
     match workspace {
         Workspace::Remote(workspace) => pull_ff_only(
             std::path::Path::new(&workspace.cache_path),
             "origin",
             &workspace.source_branch,
-            Some(crate::task_gitlab::GIT_PROTOCOLS),
+            Some(crate::tasks::gitlab::GIT_PROTOCOLS),
         )
         .map(|pulled| pulled.map(|pulled| (format!("origin/{}", workspace.source_branch), pulled))),
         Workspace::Local(workspace) => {
@@ -1847,8 +1848,8 @@ pub async fn task_agent_start_local(
         if app.state::<Sessions>().load(&request.task_id)?.is_some() {
             return Err("That task already has an agent session".into());
         }
-        crate::task_agents::refuse_task_folder(
-            &crate::task_agents::task_folders(&app),
+        crate::tasks::agents::refuse_task_folder(
+            &crate::tasks::agents::task_folders(&app),
             std::path::Path::new(&request.repository),
         )?;
         if !request.existing_branch {
@@ -1893,10 +1894,10 @@ pub async fn task_agent_start_remote(
     if request.prompt.trim().is_empty() {
         return Err("The agent prompt cannot be empty".into());
     }
-    crate::task_agents::check_distinct_branches(
+    crate::tasks::agents::check_distinct_branches(
         &request.target_branch,
         &request.source_branch,
-        crate::task_agents::SAME_REMOTE_BRANCH,
+        crate::tasks::agents::SAME_REMOTE_BRANCH,
     )?;
     crate::preferences::check_task_branch(&app, request.source_branch.trim())?;
     if app.state::<Sessions>().load(&request.task_id)?.is_some() {
@@ -2245,7 +2246,7 @@ fn resume_session(
 /// kept, with its session, and the task is not deleted; with `force` (a Done task) only the
 /// folder is kept, whatever stands in its way, and its note is returned.
 fn discard(app: &tauri::AppHandle, task_id: &str, force: bool) -> Result<Option<String>, String> {
-    crate::task_schedules::forget(app, task_id)?;
+    crate::tasks::schedules::forget(app, task_id)?;
     end_process(app, task_id)?;
     let sessions = app.state::<Sessions>();
     let Some(session) = sessions.load(task_id)? else {
@@ -2259,7 +2260,7 @@ fn discard(app: &tauri::AppHandle, task_id: &str, force: bool) -> Result<Option<
             .map(|cleanup| cleanup.removed),
     };
     let kept = if force && !matches!(removed, Ok(true)) {
-        Some(crate::task_agents::kept_note(std::path::Path::new(
+        Some(crate::tasks::agents::kept_note(std::path::Path::new(
             session.workspace.folder(),
         )))
     } else if removed? {
@@ -2320,9 +2321,9 @@ fn cancel(app: &tauri::AppHandle, task_id: &str) -> Result<Option<String>, Strin
         Workspace::Local(workspace) => {
             let document = app.state::<Tasks>().snapshot()?;
             let task = document.tasks.iter().find(|task| task.id == task_id);
-            let (message, _) = crate::task_agents::commit_message(
+            let (message, _) = crate::tasks::agents::commit_message(
                 "",
-                &crate::task_agents::unfinished_title(
+                &crate::tasks::agents::unfinished_title(
                     task.map(|task| task.title.as_str()).unwrap_or_default(),
                 ),
                 task.and_then(|task| task.jira.as_ref())
@@ -2336,8 +2337,8 @@ fn cancel(app: &tauri::AppHandle, task_id: &str) -> Result<Option<String>, Strin
                 // The clone of a task is always `clones()/<task id>`.
                 _ => {
                     let clone = app.state::<GitLab>().clones().join(&session.task_id);
-                    Some(crate::task_agents::kept_note(
-                        &crate::task_agents::set_aside(&clone)?,
+                    Some(crate::tasks::agents::kept_note(
+                        &crate::tasks::agents::set_aside(&clone)?,
                     ))
                 }
             }
@@ -2545,7 +2546,7 @@ pub async fn task_agent_complete(
         .map(|jira| jira.key.clone());
     let report = jira_key
         .clone()
-        .filter(|_| crate::task_jira::report_wanted(&app));
+        .filter(|_| crate::tasks::jira::report_wanted(&app));
     if let Some(key) = report {
         let session = update(&app, &task_id, |session| {
             session.closing = true;
@@ -2579,7 +2580,7 @@ pub async fn task_agent_complete(
     }
     // Without a comment (or when it could not be asked for) the issue still moves.
     if jira_key.is_some()
-        && let Err(error) = crate::task_jira::move_to_done(&app, &task_id).await
+        && let Err(error) = crate::tasks::jira::move_to_done(&app, &task_id).await
     {
         warnings.push(format!("JIRA was not moved to Done: {error}"));
     }
@@ -2649,12 +2650,12 @@ pub async fn task_agent_retry_publish(
     let summary = current.result_summary.as_deref().unwrap_or("");
     // The turn's commit usually exists already (the push failed); if the commit itself
     // failed, the agent's message is gone with its answer and the fallback is used.
-    let (message, _) = crate::task_agents::commit_message(
+    let (message, _) = crate::tasks::agents::commit_message(
         summary,
         &task.title,
         task.jira.as_ref().map(|jira| jira.key.as_str()),
     );
-    crate::task_gitlab::publish(
+    crate::tasks::gitlab::publish(
         &app.state::<GitLab>(),
         &mut workspace,
         &task.title,
@@ -2747,9 +2748,9 @@ fn resolve_approval(
         session.resolve_approval(
             approval_id,
             if allow {
-                crate::task_agents::ApprovalDecision::Allowed
+                crate::tasks::agents::ApprovalDecision::Allowed
             } else {
-                crate::task_agents::ApprovalDecision::Denied
+                crate::tasks::agents::ApprovalDecision::Denied
             },
         )
     })

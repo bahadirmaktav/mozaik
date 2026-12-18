@@ -125,8 +125,8 @@ struct Setup {
     targets: Vec<fileapi::Target>,
 }
 fn setup(app: &tauri::AppHandle, label: &str, root: &str) -> Result<Setup, String> {
-    let root = crate::project::root(root)?;
-    let cmake = crate::project::settings_for(app, &root)?.cmake;
+    let root = crate::ide::project::root(root)?;
+    let cmake = crate::ide::project::settings_for(app, &root)?.cmake;
     let active = resolve(app, &root, &cmake)?;
     let targets = active
         .targets()?
@@ -320,7 +320,7 @@ mod tests {
         };
         let ctest = cmake.with_file_name(if cfg!(windows) { "ctest.exe" } else { "ctest" });
         let dir = tempfile::tempdir().unwrap();
-        let source = crate::git::plain(&dir.path().canonicalize().unwrap());
+        let source = crate::ide::git::plain(&dir.path().canonicalize().unwrap());
         std::fs::write(
             source.join("CMakeLists.txt"),
             "cmake_minimum_required(VERSION 3.20)\nproject(t CXX)\nenable_testing()\nadd_executable(check check.cpp)\nadd_test(NAME \"Suite.ok/(1, 2)\" COMMAND check 0)\nadd_test(NAME Suite.bad COMMAND check 1)\nadd_test(NAME Suite.off COMMAND check 0)\nset_tests_properties(Suite.off PROPERTIES DISABLED TRUE)\n",

@@ -10,7 +10,7 @@ runs stay out (coverage reports are read since [decision 015](015-coverage.md)).
 
 | Part   | Where                                      | Notes                                                        |
 | ------ | ------------------------------------------ | ------------------------------------------------------------ |
-| CTest  | `src-tauri/src/cmake/ctest.rs`             | `ctest` beside the CMake program, in the active build folder |
+| CTest  | `src-tauri/src/ide/cmake/ctest.rs`         | `ctest` beside the CMake program, in the active build folder |
 | Model  | `src/plugins/ide/testModel.ts`             | Grouping, CTest output → results, definition search          |
 | State  | `src/plugins/ide/testing.ts`               | Per project: tests, results, discovering/building/running    |
 | View   | `src/plugins/ide/TestingView.tsx`          | Activity bar **Testing** (flask icon)                        |

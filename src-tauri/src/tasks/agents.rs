@@ -900,7 +900,7 @@ pub fn task_folders(app: &tauri::AppHandle) -> Vec<PathBuf> {
     use tauri::Manager;
     [
         app.state::<Sessions>().worktrees(),
-        app.state::<crate::task_gitlab::GitLab>().clones(),
+        app.state::<crate::tasks::gitlab::GitLab>().clones(),
     ]
     .into_iter()
     .filter_map(|folder| folder.canonicalize().ok())
@@ -960,7 +960,7 @@ pub async fn task_recent_repositories(app: tauri::AppHandle) -> Result<Vec<Strin
         Ok(recent_repositories(
             &task_folders(&app),
             app.state::<Sessions>().list().unwrap_or_default(),
-            crate::project::recent_folders(&app),
+            crate::ide::project::recent_folders(&app),
         ))
     })
     .await
@@ -1149,7 +1149,7 @@ pub async fn task_agent_session(
 ) -> Result<Option<Session>, String> {
     use tauri::Manager;
     let session = app.state::<Sessions>().load(&task_id)?;
-    Ok(session.map(|session| crate::task_agent_terminals::view(&app, session)))
+    Ok(session.map(|session| crate::tasks::agent_terminals::view(&app, session)))
 }
 
 /// Every window asks again when it gains focus: the files are read off the main thread.
@@ -1161,7 +1161,7 @@ pub async fn task_agent_sessions(app: tauri::AppHandle) -> Result<Vec<Session>, 
             .state::<Sessions>()
             .list()?
             .into_iter()
-            .map(|session| crate::task_agent_terminals::view(&app, session))
+            .map(|session| crate::tasks::agent_terminals::view(&app, session))
             .collect())
     })
     .await

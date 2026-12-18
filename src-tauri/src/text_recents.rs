@@ -1,6 +1,6 @@
 //! The files and folders the Text Editor opened last (`text-recent.json`), apart from the IDE's
 //! folders (`ide-recent.json` in `project.rs`).
-use crate::{files::atomic_write, project::remembered};
+use crate::{files::atomic_write, ide::project::remembered};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,

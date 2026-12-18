@@ -2,8 +2,8 @@
 //! chosen in a native dialog or found on `PATH`, and runs only when the user asks, on one
 //! file or on every file of the active CMake build folder's `compile_commands.json`. Rust
 //! builds every command line; the renderer names only a project root and a file in it.
-use crate::cmake::jobs::{JobEvent, Jobs};
 use crate::files::atomic_write;
+use crate::ide::cmake::jobs::{JobEvent, Jobs};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -268,26 +268,30 @@ fn fallbacks() -> Vec<PathBuf> {
 /// The chosen program while it exists; else `PATH`, the usual LLVM folders, or beside clangd.
 fn find_program(app: &tauri::AppHandle, chosen: Option<PathBuf>) -> Option<PathBuf> {
     if let Some(path) = chosen {
-        return crate::lsp::executable(&path).then_some(path);
+        return crate::ide::lsp::executable(&path).then_some(path);
     }
     env::var_os("PATH")
         .and_then(|paths| {
             env::split_paths(&paths)
                 .map(|dir| dir.join(program_name()))
-                .find(|p| crate::lsp::executable(p))
+                .find(|p| crate::ide::lsp::executable(p))
         })
-        .or_else(|| fallbacks().into_iter().find(|p| crate::lsp::executable(p)))
         .or_else(|| {
-            crate::lsp::clangd_program(app)
+            fallbacks()
+                .into_iter()
+                .find(|p| crate::ide::lsp::executable(p))
+        })
+        .or_else(|| {
+            crate::ide::lsp::clangd_program(app)
                 .and_then(|clangd| Some(clangd.parent()?.join(program_name())))
-                .filter(|p| crate::lsp::executable(p))
+                .filter(|p| crate::ide::lsp::executable(p))
         })
 }
 /// `clang-tidy --version`'s version line, a fixed query.
 fn version(program: &Path) -> Option<String> {
     let mut command = Command::new(program);
     command.arg("--version");
-    crate::cmake::kits::hide_window(&mut command);
+    crate::ide::cmake::kits::hide_window(&mut command);
     let output = command.output().ok()?;
     String::from_utf8_lossy(&output.stdout)
         .lines()
@@ -551,7 +555,7 @@ impl Texts {
                 let canonical = Path::new(path).canonicalize().ok()?;
                 let bytes = fs::read(&canonical).ok()?;
                 Some((
-                    crate::project::display(&crate::git::plain(&canonical)),
+                    crate::ide::project::display(&crate::ide::git::plain(&canonical)),
                     bytes,
                 ))
             })
@@ -839,7 +843,7 @@ fn analyze(
         format!("--export-fixes={}", fixes.display()),
     ];
     args.extend_from_slice(extra);
-    args.push(crate::git::plain(file).display().to_string());
+    args.push(crate::ide::git::plain(file).display().to_string());
     let output = Arc::new(Mutex::new(String::new()));
     let collected = output.clone();
     let finished = jobs.run(
@@ -855,7 +859,7 @@ fn analyze(
     sink(AnalysisEvent::Output {
         text: format!(
             "[clang-tidy] {}\n{output}{}",
-            crate::cmake::jobs::shown(program, &args),
+            crate::ide::cmake::jobs::shown(program, &args),
             if output.is_empty() || output.ends_with('\n') {
                 ""
             } else {
@@ -881,7 +885,7 @@ fn analyze(
     let analyzed = texts
         .get(&file.display().to_string())
         .map(|(shown, _)| shown.clone())
-        .unwrap_or_else(|| crate::project::display(&crate::git::plain(file)));
+        .unwrap_or_else(|| crate::ide::project::display(&crate::ide::git::plain(file)));
     Ok((
         FileResult {
             path: analyzed,
@@ -927,7 +931,7 @@ pub async fn analysis_choose_program(
             return Ok(None);
         };
         let path = file.path().canonicalize().map_err(|e| e.to_string())?;
-        if !crate::lsp::executable(&path) {
+        if !crate::ide::lsp::executable(&path) {
             return Err("That file is not an executable program".into());
         }
         Some(path)
@@ -954,7 +958,7 @@ pub async fn analysis_run(
     let analyses = analyses.inner().clone();
     let label = window.label().to_owned();
     crate::directory::blocking(move || {
-        let root = crate::project::root(&root)?;
+        let root = crate::ide::project::root(&root)?;
         let stored = stored(&app)?;
         if !stored.settings.clang_tidy_enabled {
             return Err("clang-tidy is turned off (Settings → IDE → Code Analysis)".into());
@@ -962,8 +966,8 @@ pub async fn analysis_run(
         let program = find_program(&app, stored.program).ok_or(
             "clang-tidy was not found. Install LLVM's clang-tidy or choose the program in Settings → IDE → Code Analysis.",
         )?;
-        let cmake = crate::project::settings_for(&app, &root)?.cmake;
-        let active = crate::cmake::resolve(&app, &root, &cmake)?;
+        let cmake = crate::ide::project::settings_for(&app, &root)?.cmake;
+        let active = crate::ide::cmake::resolve(&app, &root, &cmake)?;
         let database = active.build.join("compile_commands.json");
         if !database.is_file() {
             return Err(format!(
@@ -1018,7 +1022,7 @@ pub async fn analysis_run(
             fs::create_dir_all(&scratch).map_err(|e| format!("{}: {e}", scratch.display()))?;
             sink(AnalysisEvent::Started {
                 total: files.len(),
-                build: crate::project::display(&crate::git::plain(&active.build)),
+                build: crate::ide::project::display(&crate::ide::git::plain(&active.build)),
             });
             let next = AtomicUsize::new(0);
             let done = AtomicUsize::new(0);
@@ -1075,7 +1079,7 @@ pub fn analysis_cancel(
     analyses: State<Analyses>,
     root: String,
 ) -> Result<(), String> {
-    let root = crate::project::root(&root)?;
+    let root = crate::ide::project::root(&root)?;
     analyses.cancel(&Analyses::key(window.label(), &root));
     Ok(())
 }
@@ -1353,14 +1357,14 @@ Diagnostics:
         let Some(program) = env::var_os("PATH").and_then(|paths| {
             env::split_paths(&paths)
                 .map(|d| d.join(program_name()))
-                .find(|p| crate::lsp::executable(p))
+                .find(|p| crate::ide::lsp::executable(p))
         }) else {
             eprintln!("clang-tidy is not on PATH; skipped");
             return;
         };
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
-        let root = crate::git::plain(&root);
+        let root = crate::ide::git::plain(&root);
         let build = root.join("build");
         fs::create_dir_all(&build).unwrap();
         fs::write(root.join("a.cpp"), SOURCE).unwrap();

@@ -9,7 +9,7 @@ line by line, with the sources opened read only. Coverage left the excluded feat
 
 | Part    | Where                              | Notes                                                   |
 | ------- | ---------------------------------- | ------------------------------------------------------- |
-| Native  | `src-tauri/src/coverage.rs`        | Dialog, chosen path per project (`coverage.json`), read |
+| Native  | `src-tauri/src/ide/coverage.rs`    | Dialog, chosen path per project (`coverage.json`), read |
 | Model   | `src/plugins/ide/coverageModel.ts` | LCOV and Cobertura, totals, line states, folder tree    |
 | State   | `src/plugins/ide/coverage.ts`      | Report per project, reload on change, stale files, tabs |
 | View    | `src/plugins/ide/CoverageView.tsx` | Activity bar **Coverage** (pie icon)                    |

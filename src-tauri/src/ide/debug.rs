@@ -3,9 +3,9 @@
 //! and starts the adapter, builds the launch request from the CMake run target and the
 //! project's `.mozaik/debug.json`, and passes on only the requests a debugging UI needs: the
 //! renderer never names a program, a debugger command or a launch configuration.
-use crate::cmake::{self, kits};
 use crate::files::atomic_write;
-use crate::lsp::{LanguageServers, LspEvent, executable};
+use crate::ide::cmake::{self, kits};
+use crate::ide::lsp::{LanguageServers, LspEvent, executable};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -328,7 +328,7 @@ fn read_states(path: &Path) -> Result<BTreeMap<String, DebugState>, String> {
 fn state_for(app: &tauri::AppHandle, root: &Path) -> Result<DebugState, String> {
     let _guard = lock(&STATE);
     Ok(read_states(&state_path(app)?)?
-        .remove(&crate::project::display(root))
+        .remove(&crate::ide::project::display(root))
         .unwrap_or_default())
 }
 fn update_state(
@@ -339,7 +339,7 @@ fn update_state(
     let _guard = lock(&STATE);
     let path = state_path(app)?;
     let mut all = read_states(&path)?;
-    let state = all.entry(crate::project::display(root)).or_default();
+    let state = all.entry(crate::ide::project::display(root)).or_default();
     change(state);
     state.validate()?;
     let result = state.clone();
@@ -702,10 +702,10 @@ struct Resolved {
 /// a CMake project too.
 fn rust_debugging(app: &tauri::AppHandle, root: &Path, target: Option<&str>) -> bool {
     match target {
-        Some(target) => crate::cargo::is_target(target),
+        Some(target) => crate::ide::cargo::is_target(target),
         None => {
             root.join("Cargo.toml").is_file()
-                && !crate::project::settings_for(app, root)
+                && !crate::ide::project::settings_for(app, root)
                     .ok()
                     .and_then(|s| cmake::source_dir(root, &s.cmake).ok())
                     .is_some_and(|dir| dir.join("CMakeLists.txt").is_file())
@@ -717,7 +717,7 @@ fn rust_debugging(app: &tauri::AppHandle, root: &Path, target: Option<&str>) -> 
 fn resolve(app: &tauri::AppHandle, root: &Path, target: Option<&str>) -> Result<Resolved, String> {
     let state = state_for(app, root)?;
     let (chain, env) = if rust_debugging(app, root, target) {
-        (crate::cargo::debug_toolchain(app, root), Vec::new())
+        (crate::ide::cargo::debug_toolchain(app, root), Vec::new())
     } else {
         cmake_toolchain(app, root)?
     };
@@ -728,7 +728,7 @@ fn cmake_toolchain(
     app: &tauri::AppHandle,
     root: &Path,
 ) -> Result<(Option<Toolchain>, Environment), String> {
-    let settings = crate::project::settings_for(app, root)?;
+    let settings = crate::ide::project::settings_for(app, root)?;
     let active = cmake::resolve(app, root, &settings.cmake)?;
     let chain = toolchain(&active.build).or_else(|| {
         // Before a configure, the kit tells what will be built.
@@ -847,7 +847,7 @@ async fn blocking<T: Send + 'static>(
 
 #[tauri::command]
 pub async fn debug_debuggers(app: tauri::AppHandle, root: String) -> Result<DebuggersInfo, String> {
-    blocking(move || Ok(resolve(&app, &crate::project::root(&root)?, None)?.info)).await
+    blocking(move || Ok(resolve(&app, &crate::ide::project::root(&root)?, None)?.info)).await
 }
 #[tauri::command]
 pub async fn debug_set_choice(
@@ -856,7 +856,7 @@ pub async fn debug_set_choice(
     choice: Choice,
 ) -> Result<DebuggersInfo, String> {
     blocking(move || {
-        let root = crate::project::root(&root)?;
+        let root = crate::ide::project::root(&root)?;
         update_state(&app, &root, |state| state.adapter = choice)?;
         Ok(resolve(&app, &root, None)?.info)
     })
@@ -870,7 +870,7 @@ pub async fn debug_choose_debugger(
     root: String,
     adapter: Adapter,
 ) -> Result<Option<DebuggersInfo>, String> {
-    let root = crate::project::root(&root)?;
+    let root = crate::ide::project::root(&root)?;
     let Some(file) = rfd::AsyncFileDialog::new()
         .set_title(format!("Choose the {} program", adapter.programs()[0]))
         .pick_file()
@@ -878,7 +878,7 @@ pub async fn debug_choose_debugger(
     else {
         return Ok(None);
     };
-    let path = crate::git::plain(&file.path().canonicalize().map_err(|e| e.to_string())?);
+    let path = crate::ide::git::plain(&file.path().canonicalize().map_err(|e| e.to_string())?);
     blocking(move || {
         check(adapter, &path)?;
         update_state(&app, &root, |state| {
@@ -901,7 +901,7 @@ pub async fn debug_reset_debugger(
     adapter: Adapter,
 ) -> Result<DebuggersInfo, String> {
     blocking(move || {
-        let root = crate::project::root(&root)?;
+        let root = crate::ide::project::root(&root)?;
         update_state(&app, &root, |state| {
             state.programs.remove(&adapter);
         })?;
@@ -921,7 +921,7 @@ pub struct SharedState {
 #[tauri::command]
 pub async fn debug_state(app: tauri::AppHandle, root: String) -> Result<SharedState, String> {
     blocking(move || {
-        let state = state_for(&app, &crate::project::root(&root)?)?;
+        let state = state_for(&app, &crate::ide::project::root(&root)?)?;
         Ok(SharedState {
             breakpoints: state.breakpoints,
             breakpoints_active: state.breakpoints_active,
@@ -937,7 +937,7 @@ pub async fn debug_set_state(
     state: SharedState,
 ) -> Result<(), String> {
     blocking(move || {
-        update_state(&app, &crate::project::root(&root)?, |stored| {
+        update_state(&app, &crate::ide::project::root(&root)?, |stored| {
             stored.breakpoints = state.breakpoints;
             stored.breakpoints_active = state.breakpoints_active;
             stored.watches = state.watches;
@@ -957,7 +957,7 @@ pub struct ConfigInfo {
     error: Option<String>,
 }
 fn config_info(root: &Path) -> ConfigInfo {
-    let path = crate::project::display(&root.join(CONFIG));
+    let path = crate::ide::project::display(&root.join(CONFIG));
     match read_config(root) {
         Ok(file) => ConfigInfo {
             path,
@@ -975,7 +975,7 @@ fn config_info(root: &Path) -> ConfigInfo {
 }
 #[tauri::command]
 pub async fn debug_config(root: String) -> Result<ConfigInfo, String> {
-    blocking(move || Ok(config_info(&crate::project::root(&root)?))).await
+    blocking(move || Ok(config_info(&crate::ide::project::root(&root)?))).await
 }
 /// Replaces one target's entry (an empty one removes it); the file is created on the first
 /// save and other targets are kept. A file that does not parse is never overwritten.
@@ -986,7 +986,7 @@ pub async fn debug_set_config(
     config: TargetConfig,
 ) -> Result<ConfigInfo, String> {
     blocking(move || {
-        let root = crate::project::root(&root)?;
+        let root = crate::ide::project::root(&root)?;
         if target.is_empty() || !one_line(&target, 300) {
             return Err("Invalid target name".into());
         }
@@ -1032,7 +1032,7 @@ pub async fn debug_start(
     let adapters = adapters.inner().clone();
     let label = window.label().to_owned();
     blocking(move || {
-        let root = crate::project::root(&root)?;
+        let root = crate::ide::project::root(&root)?;
         let resolved = resolve(&app, &root, target.as_deref())?;
         let (Some(adapter), Some(program)) = (resolved.info.selected, resolved.program) else {
             return Err(resolved
@@ -1041,10 +1041,10 @@ pub async fn debug_start(
                 .unwrap_or_else(|| "No debugger is available".into()));
         };
         // GDB finds Rust's pretty-printers as rust-gdb shows it the toolchain's scripts.
-        let extra = match crate::cargo::debugger_scripts(&app, &root) {
+        let extra = match crate::ide::cargo::debugger_scripts(&app, &root) {
             Some(dir)
                 if adapter == Adapter::Gdb
-                    && target.as_deref().is_some_and(crate::cargo::is_target) =>
+                    && target.as_deref().is_some_and(crate::ide::cargo::is_target) =>
             {
                 let dir = dir.display().to_string();
                 vec![
@@ -1062,7 +1062,7 @@ pub async fn debug_start(
             &program,
             &extra,
             &resolved.env,
-            &crate::git::plain(&root),
+            &crate::ide::git::plain(&root),
             move |event| {
                 let _ = events.send(event);
             },
@@ -1100,8 +1100,8 @@ pub async fn debug_launch(
     let label = window.label().to_owned();
     blocking(move || {
         let adapter = adapters.adapter(&id)?;
-        let launch = crate::cargo::launch_for(&app, &root, &target)?;
-        let workspace = crate::git::plain(&crate::project::root(&root)?);
+        let launch = crate::ide::cargo::launch_for(&app, &root, &target)?;
+        let workspace = crate::ide::git::plain(&crate::ide::project::root(&root)?);
         let file = read_config(&workspace)?;
         let mut plan = plan(
             launch,
@@ -1116,8 +1116,8 @@ pub async fn debug_launch(
             plan.args = args;
         }
         if adapter == Adapter::Lldb
-            && crate::cargo::is_target(&target)
-            && let Some(dir) = crate::cargo::debugger_scripts(&app, &workspace)
+            && crate::ide::cargo::is_target(&target)
+            && let Some(dir) = crate::ide::cargo::debugger_scripts(&app, &workspace)
         {
             plan.init_commands = rust_lldb_commands(&dir);
         }
@@ -1387,7 +1387,7 @@ mod tests {
             return;
         }
         let dir = tempfile::tempdir().unwrap();
-        let dir = crate::git::plain(&dir.path().canonicalize().unwrap());
+        let dir = crate::ide::git::plain(&dir.path().canonicalize().unwrap());
         let source = dir.join("main.cpp");
         fs::write(
             &source,
@@ -1540,7 +1540,7 @@ mod tests {
             return;
         }
         let dir = tempfile::tempdir().unwrap();
-        let dir = crate::git::plain(&dir.path().canonicalize().unwrap());
+        let dir = crate::ide::git::plain(&dir.path().canonicalize().unwrap());
         fs::create_dir_all(dir.join("src")).unwrap();
         fs::write(
             dir.join("Cargo.toml"),

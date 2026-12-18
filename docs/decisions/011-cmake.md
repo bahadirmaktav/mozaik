@@ -15,10 +15,10 @@ project is not at the top).
 
 | Part              | Where                                        | Notes                                                                                                                                                    |
 | ----------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Kits              | `src-tauri/src/cmake/kits.rs`                | MSVC (x64, x86, arm64 per Visual Studio), GCC, Clang, clang-cl                                                                                           |
-| Presets           | `cmake/presets.rs`                           | Read without running CMake: includes, inheritance, conditions                                                                                            |
-| Configure/build   | `cmake/mod.rs`, `cmake/jobs.rs`              | Command lines built in Rust; one job per project and window                                                                                              |
-| Targets           | `cmake/fileapi.rs`                           | CMake File API `codemodel` v2, never `compile_commands.json`                                                                                             |
+| Kits              | `src-tauri/src/ide/cmake/kits.rs`            | MSVC (x64, x86, arm64 per Visual Studio), GCC, Clang, clang-cl                                                                                           |
+| Presets           | `ide/cmake/presets.rs`                       | Read without running CMake: includes, inheritance, conditions                                                                                            |
+| Configure/build   | `ide/cmake/mod.rs`, `ide/cmake/jobs.rs`      | Command lines built in Rust; one job per project and window                                                                                              |
+| Targets           | `ide/cmake/fileapi.rs`                       | CMake File API `codemodel` v2, never `compile_commands.json`                                                                                             |
 | Run               | `terminal.rs` (`create_terminal` with `run`) | The executable in its own PTY session, the panel's **Run** view                                                                                          |
 | Output            | `src/plugins/ide/channels.ts`, `Output.tsx`  | Output channels (first: CMake), bounded, virtual rendering                                                                                               |
 | Problems          | `buildOutput.ts`                             | GCC/Clang, MSVC and `CMake Error/Warning at` lines become problems                                                                                       |

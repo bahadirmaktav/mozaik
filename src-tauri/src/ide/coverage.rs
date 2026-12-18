@@ -46,7 +46,7 @@ fn read_report(path: &Path) -> Result<Report, String> {
     let text = String::from_utf8(bytes.to_vec())
         .map_err(|_| "The coverage report is not UTF-8 text".to_string())?;
     Ok(Report {
-        path: crate::project::display(path),
+        path: crate::ide::project::display(path),
         text,
         modified: modified(path),
     })
@@ -75,7 +75,7 @@ fn read_store(path: &Path) -> Result<BTreeMap<String, PathBuf>, String> {
 fn update_store(path: &Path, root: &Path, report: Option<PathBuf>) -> Result<(), String> {
     let _guard = STORE.lock().unwrap_or_else(|e| e.into_inner());
     let mut all = read_store(path)?;
-    let key = crate::project::display(root);
+    let key = crate::ide::project::display(root);
     match report {
         Some(report) => all.insert(key, report),
         None => all.remove(&key),
@@ -89,7 +89,7 @@ fn update_store(path: &Path, root: &Path, report: Option<PathBuf>) -> Result<(),
 }
 fn stored(path: &Path, root: &Path) -> Result<Option<PathBuf>, String> {
     let _guard = STORE.lock().unwrap_or_else(|e| e.into_inner());
-    Ok(read_store(path)?.remove(&crate::project::display(root)))
+    Ok(read_store(path)?.remove(&crate::ide::project::display(root)))
 }
 
 async fn blocking<T: Send + 'static>(
@@ -106,10 +106,10 @@ pub async fn coverage_choose(
     app: tauri::AppHandle,
     root: String,
 ) -> Result<Option<Report>, String> {
-    let root = crate::project::root(&root)?;
+    let root = crate::ide::project::root(&root)?;
     let Some(file) = rfd::AsyncFileDialog::new()
         .set_title("Open Coverage Report")
-        .set_directory(crate::git::plain(&root))
+        .set_directory(crate::ide::git::plain(&root))
         .add_filter(
             "Coverage reports (LCOV, Cobertura)",
             &["info", "lcov", "xml"],
@@ -120,7 +120,7 @@ pub async fn coverage_choose(
     else {
         return Ok(None);
     };
-    let path = crate::git::plain(&file.path().canonicalize().map_err(|e| e.to_string())?);
+    let path = crate::ide::git::plain(&file.path().canonicalize().map_err(|e| e.to_string())?);
     blocking(move || {
         let report = read_report(&path)?;
         update_store(&store_path(&app)?, &root, Some(path))?;
@@ -135,7 +135,7 @@ pub async fn coverage_report(
     root: String,
 ) -> Result<Option<Report>, String> {
     blocking(move || {
-        let root = crate::project::root(&root)?;
+        let root = crate::ide::project::root(&root)?;
         match stored(&store_path(&app)?, &root)? {
             Some(path) => read_report(&path).map(Some),
             None => Ok(None),
@@ -147,7 +147,7 @@ pub async fn coverage_report(
 #[tauri::command]
 pub async fn coverage_forget(app: tauri::AppHandle, root: String) -> Result<(), String> {
     blocking(move || {
-        let root = crate::project::root(&root)?;
+        let root = crate::ide::project::root(&root)?;
         update_store(&store_path(&app)?, &root, None)
     })
     .await

@@ -222,7 +222,7 @@ fn save(path: &Path, all: &BTreeMap<String, Binding>) -> Result<(), String> {
 }
 fn binding_of(app: &tauri::AppHandle, root: &Path) -> Result<Option<Binding>, String> {
     let _guard = lock();
-    Ok(stored(&stored_path(app)?)?.remove(&crate::project::display(root)))
+    Ok(stored(&stored_path(app)?)?.remove(&crate::ide::project::display(root)))
 }
 
 fn stored_token(url: &str) -> Result<Option<String>, String> {
@@ -344,12 +344,12 @@ fn properties(root: &Path) -> Properties {
     let all = parse_properties(&String::from_utf8_lossy(&bytes));
     let value = |key: &str| all.get(key).filter(|v| !v.is_empty()).cloned();
     Properties {
-        file: Some(crate::project::display(&file)),
+        file: Some(crate::ide::project::display(&file)),
         host_url: value("sonar.host.url"),
         project_key: value("sonar.projectKey"),
         base_dir: value("sonar.projectBaseDir")
             .and_then(|dir| inside(root, &dir))
-            .map(|dir| crate::project::display(&dir)),
+            .map(|dir| crate::ide::project::display(&dir)),
         has_token: value("sonar.token").is_some() || value("sonar.login").is_some(),
     }
 }
@@ -705,7 +705,7 @@ fn issue(base: &Path, key: &str, raw: &Value) -> Issue {
         level,
         kind: text(raw, "type"),
         message: text(raw, "message").unwrap_or_default(),
-        path: place.as_ref().map(|(p, _)| crate::project::display(p)),
+        path: place.as_ref().map(|(p, _)| crate::ide::project::display(p)),
         relative: place.map(|(_, r)| r).unwrap_or_else(|| {
             component
                 .rsplit_once(':')
@@ -867,7 +867,7 @@ async fn blocking<T: Send + 'static>(
 /// The project's connection, its token's presence and what its properties file says.
 #[tauri::command]
 pub async fn sonar_info(app: tauri::AppHandle, root: String) -> Result<Info, String> {
-    blocking(move || info(&app, &crate::project::root(&root)?)).await
+    blocking(move || info(&app, &crate::ide::project::root(&root)?)).await
 }
 
 /// Checks the token and the project, then keeps the connection (and a newly given token).
@@ -880,7 +880,7 @@ pub async fn sonar_connect(
     project_key: String,
     token: Option<String>,
 ) -> Result<Info, String> {
-    let root = crate::project::root(&root)?;
+    let root = crate::ide::project::root(&root)?;
     let url = server_url(&url)?;
     let key = self::project_key(&project_key)?;
     let given = token
@@ -905,7 +905,7 @@ pub async fn sonar_connect(
         let path = stored_path(&app)?;
         let mut all = stored(&path)?;
         all.insert(
-            crate::project::display(&root),
+            crate::ide::project::display(&root),
             Binding {
                 url,
                 project_key: key,
@@ -922,11 +922,11 @@ pub async fn sonar_connect(
 #[tauri::command]
 pub async fn sonar_disconnect(app: tauri::AppHandle, root: String) -> Result<Info, String> {
     blocking(move || {
-        let root = crate::project::root(&root)?;
+        let root = crate::ide::project::root(&root)?;
         let _guard = lock();
         let path = stored_path(&app)?;
         let mut all = stored(&path)?;
-        if let Some(binding) = all.remove(&crate::project::display(&root)) {
+        if let Some(binding) = all.remove(&crate::ide::project::display(&root)) {
             save(&path, &all)?;
             if !all.values().any(|b| b.url == binding.url) {
                 forget_token(&binding.url)?;
@@ -947,7 +947,7 @@ pub async fn sonar_fetch(
     branch: Option<String>,
     main_only: bool,
 ) -> Result<Fetched, String> {
-    let root = crate::project::root(&root)?;
+    let root = crate::ide::project::root(&root)?;
     let (binding, token, base) = {
         let root = root.clone();
         blocking(move || {
@@ -1099,7 +1099,7 @@ mod tests {
         assert_eq!(found.host_url.as_deref(), Some("https://sonar.local"));
         assert_eq!(
             found.base_dir,
-            Some(crate::project::display(&root.join("code")))
+            Some(crate::ide::project::display(&root.join("code")))
         );
         assert!(found.has_token);
         // The token's value is not part of what Mozaik keeps or shows.
@@ -1183,7 +1183,7 @@ mod tests {
         let issue = &fetched.issues[0];
         assert_eq!(
             issue.path,
-            Some(crate::project::display(&base.join("src/a.cpp")))
+            Some(crate::ide::project::display(&base.join("src/a.cpp")))
         );
         assert_eq!(
             issue.range,

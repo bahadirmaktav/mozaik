@@ -17,7 +17,7 @@ the IDE's clangd, CMake, Problems and Output instead of a separate Code Quality 
   setting is off), so the checks of the project's `.clang-tidy` / `.clangd` appear while
   editing with the source `clang-tidy` and the check name as code. Mozaik never writes those
   files. clangd's code actions (Quick Fix…) already offer their fixes.
-- **Runs** (`src-tauri/src/analysis.rs`). `Analysis: Run Current File` and
+- **Runs** (`src-tauri/src/ide/analysis.rs`). `Analysis: Run Current File` and
   `Analysis: Run Entire Project` start `clang-tidy -p <build> --export-fixes=<cache file>
 <file>` per file, built in Rust as an argument list (no shell). The build folder is the one
   the project's CMake choices resolve to (kit or preset, variant, build folder template); its

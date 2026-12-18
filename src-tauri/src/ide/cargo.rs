@@ -2,8 +2,8 @@
 //! finding rustup's tools, the settings of Workspace Settings → IDE → Rust and the
 //! configuration rust-analyzer gets. Rust builds that configuration; the renderer never sends
 //! rust-analyzer settings, which can name commands (`overrideCommand`) for it to run.
-use crate::cmake::kits;
 use crate::files::atomic_write;
+use crate::ide::cmake::kits;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -143,13 +143,13 @@ pub fn cargo_bin() -> Vec<PathBuf> {
 fn on_path(program: &str) -> Option<PathBuf> {
     env::split_paths(&env::var_os("PATH")?)
         .map(|dir| dir.join(program))
-        .find(|path| crate::lsp::executable(path))
+        .find(|path| crate::ide::lsp::executable(path))
 }
 /// rustup's proxies (`cargo`, `rust-analyzer` in Cargo's `bin`) run the tool of the folder's
 /// toolchain (`rust-toolchain.toml`); a proxy of a component that is not installed fails.
 fn rustup_beside(program: &Path) -> Option<PathBuf> {
     let rustup = program.parent()?.join(exe("rustup"));
-    crate::lsp::executable(&rustup).then_some(rustup)
+    crate::ide::lsp::executable(&rustup).then_some(rustup)
 }
 /// The real program behind a rustup proxy for this folder, from the fixed query
 /// `rustup which <tool>`; `None` when the toolchain has no such component.
@@ -157,11 +157,11 @@ fn rustup_which(rustup: &Path, tool: &str, cwd: Option<&Path>) -> Option<PathBuf
     let mut command = Command::new(rustup);
     command.args(["which", tool]);
     if let Some(cwd) = cwd {
-        command.current_dir(crate::git::plain(cwd));
+        command.current_dir(crate::ide::git::plain(cwd));
     }
     let out = kits::query(&mut command, QUERY)?;
     let path = PathBuf::from(String::from_utf8_lossy(&out).trim());
-    crate::lsp::executable(&path).then_some(path)
+    crate::ide::lsp::executable(&path).then_some(path)
 }
 
 /// rust-analyzer as found: the real program, or why rustup's proxy cannot start one.
@@ -178,7 +178,7 @@ pub fn find_rust_analyzer(cwd: Option<&Path>) -> Found {
     candidates.extend(cargo_bin().into_iter().map(|dir| dir.join(&name)));
     let mut note = None;
     for candidate in candidates {
-        if !crate::lsp::executable(&candidate) {
+        if !crate::ide::lsp::executable(&candidate) {
             continue;
         }
         let Some(rustup) = rustup_beside(&candidate) else {
@@ -210,7 +210,7 @@ pub fn find_rust_analyzer(cwd: Option<&Path>) -> Found {
 /// project's toolchain itself).
 pub fn cargo_program(app: &tauri::AppHandle) -> Result<Option<(PathBuf, bool)>, String> {
     if let Some(chosen) = stored(app)?.cargo {
-        return Ok(crate::lsp::executable(&chosen).then_some((chosen, true)));
+        return Ok(crate::ide::lsp::executable(&chosen).then_some((chosen, true)));
     }
     let name = exe("cargo");
     Ok(on_path(&name)
@@ -218,7 +218,7 @@ pub fn cargo_program(app: &tauri::AppHandle) -> Result<Option<(PathBuf, bool)>, 
             cargo_bin()
                 .into_iter()
                 .map(|dir| dir.join(&name))
-                .find(|p| crate::lsp::executable(p))
+                .find(|p| crate::ide::lsp::executable(p))
         })
         .map(|p| (p, false)))
 }
@@ -357,7 +357,7 @@ pub struct ProjectCargo {
     pub build_target: Option<String>,
     pub run_target: Option<String>,
     /// Run's arguments and working folder (relative to the project), by target id.
-    pub launch: BTreeMap<String, crate::cmake::Launch>,
+    pub launch: BTreeMap<String, crate::ide::cmake::Launch>,
 }
 pub const PROFILES: [&str; 2] = ["dev", "release"];
 impl ProjectCargo {
@@ -592,8 +592,8 @@ pub fn metadata(app: &tauri::AppHandle, root: &Path) -> Result<Metadata, String>
             "--offline",
         ])
         .arg("--manifest-path")
-        .arg(crate::git::plain(&manifest))
-        .current_dir(crate::git::plain(root))
+        .arg(crate::ide::git::plain(&manifest))
+        .current_dir(crate::ide::git::plain(root))
         .stdin(std::process::Stdio::null());
     kits::hide_window(&mut command);
     let out = command
@@ -662,8 +662,8 @@ pub fn run_launch(
     app: &tauri::AppHandle,
     root: &str,
     target: &str,
-) -> Result<crate::cmake::RunLaunch, String> {
-    let root = crate::project::root(root)?;
+) -> Result<crate::ide::cmake::RunLaunch, String> {
+    let root = crate::ide::project::root(root)?;
     let id = TargetId::parse(target).ok_or_else(|| format!("Invalid Cargo target {target}"))?;
     if !id.kind.runnable() {
         return Err(format!("{} is not a binary or an example", id.name));
@@ -673,7 +673,7 @@ pub fn run_launch(
     if !known {
         return Err(format!("{} is not a target of this workspace", id.name));
     }
-    let project = crate::project::settings_for(app, &root)?.cargo;
+    let project = crate::ide::project::settings_for(app, &root)?.cargo;
     let program = program_path(&meta, &project, &id);
     let program = program
         .canonicalize()
@@ -702,12 +702,12 @@ pub fn run_launch(
     if let Some(package) = meta.packages.iter().find(|p| p.name == id.package) {
         vars.push((
             "CARGO_MANIFEST_DIR".into(),
-            crate::git::plain(&package.dir).display().to_string(),
+            crate::ide::git::plain(&package.dir).display().to_string(),
         ));
         vars.push(("CARGO_PKG_NAME".into(), package.name.clone()));
         vars.push(("CARGO_PKG_VERSION".into(), package.version.clone()));
     }
-    let deps = crate::git::plain(&targets.join(project.profile_dir()).join("deps"));
+    let deps = crate::ide::git::plain(&targets.join(project.profile_dir()).join("deps"));
     let library_path = if cfg!(windows) {
         "PATH"
     } else if cfg!(target_os = "macos") {
@@ -724,13 +724,13 @@ pub fn run_launch(
     if let Ok(joined) = env::join_paths(paths) {
         vars.push((library_path.into(), joined.to_string_lossy().into_owned()));
     }
-    Ok(crate::cmake::RunLaunch {
-        program: crate::git::plain(&program),
+    Ok(crate::ide::cmake::RunLaunch {
+        program: crate::ide::git::plain(&program),
         args: launch.args,
-        cwd: crate::git::plain(&cwd),
+        cwd: crate::ide::git::plain(&cwd),
         env: vars,
-        source: crate::git::plain(&meta.workspace_root),
-        build: crate::git::plain(&targets),
+        source: crate::ide::git::plain(&meta.workspace_root),
+        build: crate::ide::git::plain(&targets),
     })
 }
 /// Where `cargo build` writes a binary or example of the project's profile.
@@ -747,37 +747,40 @@ pub fn launch_for(
     app: &tauri::AppHandle,
     root: &str,
     target: &str,
-) -> Result<crate::cmake::RunLaunch, String> {
+) -> Result<crate::ide::cmake::RunLaunch, String> {
     if is_target(target) {
         run_launch(app, root, target)
     } else {
-        crate::cmake::run_launch(app, root, target)
+        crate::ide::cmake::run_launch(app, root, target)
     }
 }
 
 fn rustc_beside(app: &tauri::AppHandle) -> Option<PathBuf> {
     let cargo = cargo_program(app).ok()??.0;
     let rustc = cargo.parent()?.join(exe("rustc"));
-    crate::lsp::executable(&rustc).then_some(rustc)
+    crate::ide::lsp::executable(&rustc).then_some(rustc)
 }
 fn rustc_query(app: &tauri::AppHandle, root: &Path, args: &[&str]) -> Option<String> {
     let mut command = Command::new(rustc_beside(app)?);
-    command.args(args).current_dir(crate::git::plain(root));
+    command.args(args).current_dir(crate::ide::git::plain(root));
     kits::query(&mut command, QUERY).map(|out| String::from_utf8_lossy(&out).into_owned())
 }
 /// The project's Rust compiler as the debugger sees it, from the fixed query `rustc -vV`
 /// (rustup's proxy follows the project's toolchain): MSVC targets carry PDB debug
 /// information, which only LLDB reads.
-pub fn debug_toolchain(app: &tauri::AppHandle, root: &Path) -> Option<crate::debug::Toolchain> {
+pub fn debug_toolchain(
+    app: &tauri::AppHandle,
+    root: &Path,
+) -> Option<crate::ide::debug::Toolchain> {
     toolchain_of(&rustc_query(app, root, &["-vV"])?)
 }
-pub fn toolchain_of(text: &str) -> Option<crate::debug::Toolchain> {
+pub fn toolchain_of(text: &str) -> Option<crate::ide::debug::Toolchain> {
     let field = |name: &str| {
         text.lines()
             .find_map(|l| l.strip_prefix(name).map(|v| v.trim().to_owned()))
     };
     let host = field("host:")?;
-    Some(crate::debug::Toolchain {
+    Some(crate::ide::debug::Toolchain {
         id: if host.contains("apple") {
             "Clang".into()
         } else {
@@ -811,13 +814,13 @@ pub struct CargoProjectInfo {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StepResult {
-    finished: crate::cmake::jobs::Finished,
+    finished: crate::ide::cmake::jobs::Finished,
 }
 /// Reads only whether the folder is a Cargo project; runs nothing.
 #[tauri::command]
 pub async fn cargo_project(root: String) -> Result<CargoProjectInfo, String> {
     blocking(move || {
-        let root = crate::project::root(&root)?;
+        let root = crate::ide::project::root(&root)?;
         Ok(CargoProjectInfo {
             cargo: root.join("Cargo.toml").is_file(),
         })
@@ -827,7 +830,7 @@ pub async fn cargo_project(root: String) -> Result<CargoProjectInfo, String> {
 /// The workspace's targets, from `cargo metadata` (asked when a list or a run needs them).
 #[tauri::command]
 pub async fn cargo_targets(app: tauri::AppHandle, root: String) -> Result<Vec<Target>, String> {
-    blocking(move || Ok(metadata(&app, &crate::project::root(&root)?)?.targets)).await
+    blocking(move || Ok(metadata(&app, &crate::ide::project::root(&root)?)?.targets)).await
 }
 /// Runs one Cargo step to its end, streaming its output. `target` must be one of the
 /// workspace's targets; `None` is the default members.
@@ -835,17 +838,17 @@ pub async fn cargo_targets(app: tauri::AppHandle, root: String) -> Result<Vec<Ta
 pub async fn cargo_run(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
-    jobs: tauri::State<'_, crate::cmake::jobs::Jobs>,
+    jobs: tauri::State<'_, crate::ide::cmake::jobs::Jobs>,
     root: String,
     step: Step,
     target: Option<String>,
-    events: tauri::ipc::Channel<crate::cmake::jobs::JobEvent>,
+    events: tauri::ipc::Channel<crate::ide::cmake::jobs::JobEvent>,
 ) -> Result<StepResult, String> {
-    use crate::cmake::jobs::{self, JobEvent};
+    use crate::ide::cmake::jobs::{self, JobEvent};
     let jobs = jobs.inner().clone();
     let label = window.label().to_owned();
     blocking(move || {
-        let root = crate::project::root(&root)?;
+        let root = crate::ide::project::root(&root)?;
         let key = format!("{label}|cargo|{}", root.display());
         if jobs.busy(&key) {
             return Err("A Cargo task is already running for this project".into());
@@ -867,11 +870,11 @@ pub async fn cargo_run(
             }
             None => None,
         };
-        let project = crate::project::settings_for(&app, &root)?.cargo;
+        let project = crate::ide::project::settings_for(&app, &root)?.cargo;
         let settings = settings(&app);
         let args = step_args(
             step,
-            &crate::git::plain(&manifest),
+            &crate::ide::git::plain(&manifest),
             &project,
             &settings,
             id.as_ref(),
@@ -885,7 +888,7 @@ pub async fn cargo_run(
             &key,
             &program,
             &args,
-            &crate::git::plain(&root),
+            &crate::ide::git::plain(&root),
             &env,
             sink.clone(),
         )?;
@@ -905,10 +908,10 @@ pub async fn cargo_run(
 #[tauri::command]
 pub fn cargo_cancel(
     window: tauri::WebviewWindow,
-    jobs: tauri::State<crate::cmake::jobs::Jobs>,
+    jobs: tauri::State<crate::ide::cmake::jobs::Jobs>,
     root: String,
 ) -> Result<(), String> {
-    let root = crate::project::root(&root)?;
+    let root = crate::ide::project::root(&root)?;
     jobs.cancel(
         window.label(),
         &format!("{}|cargo|{}", window.label(), root.display()),
@@ -971,7 +974,7 @@ pub async fn rust_choose_cargo(
             return Ok(None);
         };
         let path = file.path().canonicalize().map_err(|e| e.to_string())?;
-        if !crate::lsp::executable(&path) {
+        if !crate::ide::lsp::executable(&path) {
             return Err("That file is not an executable program".into());
         }
         Some(path)
@@ -1214,18 +1217,18 @@ mod tests {
         assert_eq!(msvc.simulate, "MSVC");
         assert_eq!(msvc.version, "rustc 1.92.0");
         assert_eq!(
-            crate::debug::suitable(&msvc).unwrap(),
-            [crate::debug::Adapter::Lldb]
+            crate::ide::debug::suitable(&msvc).unwrap(),
+            [crate::ide::debug::Adapter::Lldb]
         );
         let gnu = toolchain_of("host: x86_64-unknown-linux-gnu\nrelease: 1.92.0").unwrap();
         assert_eq!(
-            crate::debug::suitable(&gnu).unwrap()[0],
-            crate::debug::Adapter::Gdb
+            crate::ide::debug::suitable(&gnu).unwrap()[0],
+            crate::ide::debug::Adapter::Gdb
         );
         let mac = toolchain_of("host: aarch64-apple-darwin\n").unwrap();
         assert_eq!(
-            crate::debug::suitable(&mac).unwrap()[0],
-            crate::debug::Adapter::Lldb
+            crate::ide::debug::suitable(&mac).unwrap()[0],
+            crate::ide::debug::Adapter::Lldb
         );
         assert!(toolchain_of("nothing").is_none());
     }
@@ -1254,7 +1257,7 @@ mod tests {
         )
         .unwrap();
         fs::write(root.join("examples/hello.rs"), "fn main() {}\n").unwrap();
-        let manifest = crate::git::plain(&root.join("Cargo.toml"));
+        let manifest = crate::ide::git::plain(&root.join("Cargo.toml"));
         let out = Command::new(&cargo)
             .args([
                 "metadata",

@@ -172,7 +172,7 @@ async fn execute(app: &tauri::AppHandle, request: BridgeRequest) -> Result<Value
         "tasks_cancel_schedule" => {
             let task_id = text(&arguments, "taskId")?.ok_or("taskId is required")?;
             uuid::Uuid::parse_str(&task_id).map_err(|_| "Invalid task ID")?;
-            crate::task_schedules::task_schedule_cancel(app.clone(), task_id.clone()).await?;
+            crate::tasks::schedules::task_schedule_cancel(app.clone(), task_id.clone()).await?;
             Ok(json!({ "cancelled": task_id }))
         }
         "notes_list" => {
@@ -251,8 +251,8 @@ fn only(arguments: &Value, names: &[&str]) -> Result<(), String> {
 /// a session's conversation is left out (its count and the agent's summary stay).
 fn list(app: &tauri::AppHandle) -> Result<Value, String> {
     let document = app.state::<crate::tasks::Tasks>().snapshot()?;
-    let schedules = app.state::<crate::task_schedules::Schedules>().list()?;
-    let sessions = app.state::<crate::task_agents::Sessions>().list()?;
+    let schedules = app.state::<crate::tasks::schedules::Schedules>().list()?;
+    let sessions = app.state::<crate::tasks::agents::Sessions>().list()?;
     let mut value = serde_json::to_value(document).map_err(|error| error.to_string())?;
     value["schedules"] = schedules
         .iter()
@@ -298,7 +298,7 @@ async fn add(app: &tauri::AppHandle, arguments: Value) -> Result<Value, String> 
         {
             return Err("A JIRA task's title, description, priority and labels are JIRA's".into());
         }
-        let document = crate::task_jira::add_issue(app, &key, crate::tasks::Status::Todo).await?;
+        let document = crate::tasks::jira::add_issue(app, &key, crate::tasks::Status::Todo).await?;
         let task = document
             .tasks
             .iter()
@@ -419,7 +419,7 @@ async fn start_work(app: &tauri::AppHandle, arguments: Value) -> Result<Value, S
                 .trim()
                 .to_owned();
             let branches =
-                crate::task_agents::task_local_branches(app.clone(), repository.clone()).await?;
+                crate::tasks::agents::task_local_branches(app.clone(), repository.clone()).await?;
             let existing = branches.local.contains(&branch);
             // An existing branch is worked on as it is: its base ref only has to differ.
             let base = match text(&local, "baseRef")? {
@@ -439,10 +439,10 @@ async fn start_work(app: &tauri::AppHandle, arguments: Value) -> Result<Value, S
                 .map_err(|error| format!("Invalid start: {error}"))?;
             match at {
                 Some(at) => Some(
-                    crate::task_schedules::task_schedule_local(app.clone(), request, at).await?,
+                    crate::tasks::schedules::task_schedule_local(app.clone(), request, at).await?,
                 ),
                 None => {
-                    crate::task_agent_processes::task_agent_start_local(app.clone(), request)
+                    crate::tasks::agent_processes::task_agent_start_local(app.clone(), request)
                         .await?;
                     None
                 }
@@ -451,7 +451,7 @@ async fn start_work(app: &tauri::AppHandle, arguments: Value) -> Result<Value, S
         (None, Some(gitlab)) => {
             only(&gitlab, &["project", "sourceBranch", "targetBranch"])?;
             let path = text(&gitlab, "project")?.ok_or("gitlab.project is required")?;
-            let projects = crate::task_gitlab::task_gitlab_projects(app.state()).await?;
+            let projects = crate::tasks::gitlab::task_gitlab_projects(app.state()).await?;
             let project = projects
                 .iter()
                 .find(|project| {
@@ -487,10 +487,10 @@ async fn start_work(app: &tauri::AppHandle, arguments: Value) -> Result<Value, S
                 .map_err(|error| format!("Invalid start: {error}"))?;
             match at {
                 Some(at) => Some(
-                    crate::task_schedules::task_schedule_remote(app.clone(), request, at).await?,
+                    crate::tasks::schedules::task_schedule_remote(app.clone(), request, at).await?,
                 ),
                 None => {
-                    crate::task_agent_processes::task_agent_start_remote(app.clone(), request)
+                    crate::tasks::agent_processes::task_agent_start_remote(app.clone(), request)
                         .await?;
                     None
                 }
@@ -505,7 +505,7 @@ async fn start_work(app: &tauri::AppHandle, arguments: Value) -> Result<Value, S
 }
 
 /// A kept schedule with its time also as an RFC 3339 UTC timestamp, for the agent to read.
-fn scheduled(schedule: &crate::task_schedules::Schedule) -> Result<Value, String> {
+fn scheduled(schedule: &crate::tasks::schedules::Schedule) -> Result<Value, String> {
     let mut value = serde_json::to_value(schedule).map_err(|error| error.to_string())?;
     if let Some(object) = value.as_object_mut() {
         object.insert(

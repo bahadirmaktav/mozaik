@@ -1,4 +1,4 @@
-// A local stand-in for the JIRA REST endpoints Tasks uses (src-tauri/src/task_jira.rs), to
+// A local stand-in for the JIRA REST endpoints Tasks uses (src-tauri/src/tasks/jira.rs), to
 // try adding JIRA issues without a JIRA server. Development only: it keeps its issues in
 // memory and listens on the loopback interface.
 //

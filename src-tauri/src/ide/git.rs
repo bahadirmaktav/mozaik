@@ -255,7 +255,7 @@ fn status_filter_overrides(top: &Path) -> Result<Vec<String>, String> {
 #[tauri::command]
 pub async fn git_status(root: String) -> Result<Option<Status>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let root = crate::project::root(&root)?;
+        let root = crate::ide::project::root(&root)?;
         let Some(top) = toplevel(&root)? else {
             return Ok(None);
         };
@@ -308,7 +308,7 @@ fn parse_log(output: &[u8]) -> Vec<Commit> {
 #[tauri::command]
 pub async fn git_log(root: String, skip: u32, limit: u32) -> Result<Option<Vec<Commit>>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let root = crate::project::root(&root)?;
+        let root = crate::ide::project::root(&root)?;
         let Some(top) = toplevel(&root)? else {
             return Ok(None);
         };
@@ -382,7 +382,7 @@ fn commit_name(revision: &str) -> Result<&str, String> {
 pub async fn git_has_commit(root: String, revision: String) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let revision = commit_name(&revision)?;
-        let root = crate::project::root(&root)?;
+        let root = crate::ide::project::root(&root)?;
         let Some(top) = toplevel(&root)? else {
             return Ok(false);
         };
@@ -442,7 +442,7 @@ fn parse_name_status(top: &Path, output: &[u8]) -> Vec<CommitFile> {
 pub async fn git_commit_files(root: String, revision: String) -> Result<Vec<CommitFile>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let revision = commit_name(&revision)?;
-        let root = crate::project::root(&root)?;
+        let root = crate::ide::project::root(&root)?;
         let top = toplevel(&root)?.ok_or("The project is not in a Git repository")?;
         let parent = format!("{revision}^1");
         let mut args = vec![
@@ -494,7 +494,7 @@ pub async fn git_commit_text(
 pub async fn git_changed_since(root: String, revision: String) -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let revision = commit_name(&revision)?;
-        let root = crate::project::root(&root)?;
+        let root = crate::ide::project::root(&root)?;
         let top = toplevel(&root)?.ok_or("The project is not in a Git repository")?;
         let overrides = status_filter_overrides(&top)?;
         let mut args: Vec<&str> = overrides.iter().map(String::as_str).collect();
@@ -522,7 +522,7 @@ pub async fn git_changed_since(root: String, revision: String) -> Result<Vec<Str
 /// The repository of a project and the given files in it as literal pathspecs (no globs).
 /// Files may be deleted, so they are checked lexically against the repository folder.
 fn pathspecs(root: &str, paths: &[String]) -> Result<(PathBuf, Vec<String>), String> {
-    let root = crate::project::root(root)?;
+    let root = crate::ide::project::root(root)?;
     let top = toplevel(&root)?.ok_or("The project is not in a Git repository")?;
     let base = plain(&top);
     if paths.is_empty() {
