@@ -300,7 +300,8 @@
     );
   }
 }
-.code-editor .cm-definition-link {
+.code-editor .cm-definition-link,
+.diff .cm-definition-link {
   color: var(--syntax-function);
   text-decoration: underline;
   cursor: pointer;

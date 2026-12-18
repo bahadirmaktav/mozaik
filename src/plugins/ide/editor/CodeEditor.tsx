@@ -1,15 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import {
-  Compartment,
-  EditorState,
-  StateEffect,
-  StateField,
-  type Extension,
-} from "@codemirror/state";
-import {
-  Decoration,
   EditorView,
-  ViewPlugin,
   drawSelection,
   dropCursor,
   highlightActiveLine,
@@ -108,6 +100,7 @@ import {
 import { debugExtension, expressionAtCursor } from "../debug/debugEditor";
 import { baseText, gitGutter, setGitBase } from "../git/gitGutter";
 import { minimap, minimapEnabled, onMinimap } from "./minimap";
+import { definitionLinks } from "./definitionLinks";
 import { codeFolding, foldMarker } from "../../../editor-core/folding";
 import { includeFolders } from "./includes";
 import { centeredHistory } from "./centering";
@@ -163,111 +156,14 @@ function codeKeys(view: EditorView, event: KeyboardEvent) {
   return gotoLine(view);
 }
 /** Ctrl+click goes to the definition while a language server serves the file. */
-const definitionClick = (instanceId: string) =>
-  EditorView.domEventHandlers({
-    mousedown(event, view) {
-      if (
-        event.button !== 0 ||
-        !event.ctrlKey ||
-        event.altKey ||
-        event.shiftKey ||
-        event.metaKey
-      )
-        return false;
-      const path = hasDocument(instanceId)
-        ? getDocument(instanceId).path
-        : null;
-      const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
-      if (serverForFile(path)?.server.status !== "ready" || pos === null)
-        return false;
-      event.preventDefault();
-      view.dispatch({ selection: { anchor: pos } });
-      void goTo(view, "definition").catch((e) => host().report(message(e)));
-      return true;
-    },
+const definitionLink = (instanceId: string) =>
+  definitionLinks({
+    ready: () =>
+      serverForFile(
+        hasDocument(instanceId) ? getDocument(instanceId).path : null,
+      )?.server.status === "ready",
+    follow: (view) => goTo(view, "definition"),
   });
-
-/** The word under the pointer while Ctrl is held: a link to its definition. */
-const setLink = StateEffect.define<{ from: number; to: number } | null>();
-const linkMark = Decoration.mark({ class: "cm-definition-link" });
-const linkField = StateField.define({
-  create: () => Decoration.none,
-  update(value, transaction) {
-    for (const effect of transaction.effects)
-      if (effect.is(setLink))
-        return effect.value
-          ? Decoration.set(linkMark.range(effect.value.from, effect.value.to))
-          : Decoration.none;
-    return transaction.docChanged ? Decoration.none : value;
-  },
-  provide: (field) => EditorView.decorations.from(field),
-});
-/** As in VS Code: with Ctrl held, the word under the pointer is underlined like a link. */
-const definitionHover = (instanceId: string) => [
-  linkField,
-  ViewPlugin.fromClass(
-    class {
-      pointer: { x: number; y: number } | null = null;
-      ctrl = false;
-      constructor(readonly view: EditorView) {
-        window.addEventListener("keydown", this.key, true);
-        window.addEventListener("keyup", this.key, true);
-        window.addEventListener("blur", this.clear);
-      }
-      key = (event: KeyboardEvent) => {
-        if (event.key !== "Control") return;
-        this.ctrl = event.type === "keydown";
-        this.show();
-      };
-      clear = () => {
-        this.ctrl = false;
-        this.show();
-      };
-      show() {
-        const view = this.view;
-        let range: { from: number; to: number } | null = null;
-        const path = hasDocument(instanceId)
-          ? getDocument(instanceId).path
-          : null;
-        if (
-          this.ctrl &&
-          this.pointer &&
-          serverForFile(path)?.server.status === "ready"
-        ) {
-          const pos = view.posAtCoords(this.pointer, false);
-          const word = pos === null ? null : view.state.wordAt(pos);
-          if (word) range = { from: word.from, to: word.to };
-        }
-        const shown = view.state.field(linkField).iter();
-        const now = shown.value ? { from: shown.from, to: shown.to } : null;
-        if (
-          (!range && !now) ||
-          (range && now && now.from === range.from && now.to === range.to)
-        )
-          return;
-        view.dispatch({ effects: setLink.of(range) });
-      }
-      destroy() {
-        window.removeEventListener("keydown", this.key, true);
-        window.removeEventListener("keyup", this.key, true);
-        window.removeEventListener("blur", this.clear);
-      }
-    },
-    {
-      eventHandlers: {
-        mousemove(event) {
-          this.pointer = { x: event.clientX, y: event.clientY };
-          this.ctrl = event.ctrlKey && !event.altKey && !event.shiftKey;
-          this.show();
-        },
-        mouseleave() {
-          this.pointer = null;
-          this.show();
-        },
-      },
-    },
-  ),
-];
 
 const syntax = new Map<string, Compartment>();
 const lspCompartment = new Map<string, Compartment>();
@@ -417,8 +313,7 @@ function CodeEditorView({ instanceId, focused }: ViewProps) {
           autocompletion(),
           includeFolders,
           cursorClicks,
-          definitionClick(documentId),
-          definitionHover(documentId),
+          definitionLink(documentId),
           highlightActiveLine(),
           highlightSelectionMatches(),
           todoHighlight,

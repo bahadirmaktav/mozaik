@@ -44,6 +44,7 @@ import {
 import { DiffOverview } from "./diffOverview";
 import { DiffSides } from "./diffSides";
 import { lineDiff } from "./lineDiff";
+import { currentSide } from "./currentSide";
 import { baseName } from "../../../lib/paths";
 import {
   diffChangesOnly,
@@ -148,6 +149,8 @@ export default function Diff({ instanceId, focused }: ViewProps) {
       sides: DiffSides | null = null,
       unsubscribe = () => {},
       live = true;
+    // The right side navigates as the Code Editor does.
+    const side = currentSide(path);
     // Both sides' updates (edits, folds, sizes) draw the overview and place the bars again.
     const follow = EditorView.updateListener.of(() => {
       overview?.schedule();
@@ -202,6 +205,7 @@ export default function Diff({ instanceId, focused }: ViewProps) {
               doc: after ?? "",
               extensions: [
                 ...readOnly,
+                side.navigation,
                 EditorView.contentAttributes.of({
                   "aria-label": "Commit version",
                 }),
@@ -279,6 +283,7 @@ export default function Diff({ instanceId, focused }: ViewProps) {
           extensions: [
             ...config,
             ...editing,
+            side.navigation,
             EditorView.contentAttributes.of({
               "aria-label": staged ? "Staged version" : "Current version",
             }),
@@ -319,6 +324,7 @@ export default function Diff({ instanceId, focused }: ViewProps) {
       overview?.destroy();
       sides?.destroy();
       merge?.destroy();
+      side.leave();
       if (shown.current === merge) shown.current = null;
     };
   }, [path, staged, commit, round]);

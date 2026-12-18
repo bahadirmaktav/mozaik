@@ -84,6 +84,34 @@ test("a comparison edits its file: the code tab opens behind it and arrows rever
   await expect(code(page, "main.cpp")).toContainText("return total;");
 });
 
+test("a comparison's current side goes to definitions and references, also without its code tab", async ({
+  page,
+}) => {
+  await start(page, { server: true });
+  await openProject(page);
+  await openFile(page, "src", "main.cpp");
+  await expect(page.locator(".code-status")).toHaveText("clangd");
+  await codeMenu(page, "Open Changes");
+  const current = page.getByRole("textbox", { name: "Current version" });
+  await expect(current).toContainText("return total;");
+  await page
+    .getByRole("button", { name: "Close main.cpp", exact: true })
+    .click();
+  await current.getByText("total").first().click();
+  await page.keyboard.press("F12");
+  await expect(code(page, "foo.h")).toBeFocused();
+  await page.getByRole("tab", { name: "main.cpp (changes)" }).click();
+  await current
+    .getByText("total")
+    .first()
+    .click({ modifiers: ["Control"] });
+  await expect(code(page, "foo.h")).toBeFocused();
+  await page.getByRole("tab", { name: "main.cpp (changes)" }).click();
+  await current.getByText("total").first().click();
+  await page.keyboard.press("Shift+F12");
+  await expect(page.getByText(/^References to /)).toBeVisible();
+});
+
 test("a comparison shows the whole file with an overview of its changes, or only the changes", async ({
   page,
 }) => {

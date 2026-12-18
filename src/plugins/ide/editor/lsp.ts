@@ -1,8 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { ChangeSet, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
-import { LanguageDescription } from "@codemirror/language";
-import { languages } from "@codemirror/language-data";
 import {
   LSPClient,
   LSPPlugin,
@@ -53,6 +51,7 @@ import {
   setInactiveRegions,
 } from "./inactiveRegions";
 import { paint } from "../analysis/lint";
+import { codeLanguage, sanitize } from "./serverHtml";
 import { refresh } from "../project/refresh";
 import {
   baseName,
@@ -219,14 +218,13 @@ class DocumentWorkspace extends Workspace {
       return;
     }
     const documentId = documentOf.get(view);
-    if (!documentId) return;
-    const file = new DocumentFile(
-      uri,
-      languageId,
-      this.next(uri),
-      view.state.doc,
-      documentId,
-    );
+    if (documentId)
+      this.openDocument(uri, languageId, documentId, view.state.doc);
+  }
+  /** A document without a view here, such as a comparison's, follows its own text. */
+  openDocument(uri: string, language: string, id: string, doc: Text) {
+    if (this.getFile(uri)) return;
+    const file = new DocumentFile(uri, language, this.next(uri), doc, id);
     this.files.push(file);
     this.client.didOpen(file);
     this.onSynced?.(uri);
@@ -249,63 +247,6 @@ class DocumentWorkspace extends Workspace {
 
 /** Shows stored diagnostics (with other providers' marks) in a view. */
 const showDiagnostics = paint;
-
-// Plain-text rendering of server Markdown (hover, completion docs) through a fixed set of
-// elements: no attributes, links, images or raw HTML survive.
-const ALLOWED = new Set([
-  "P",
-  "PRE",
-  "CODE",
-  "EM",
-  "STRONG",
-  "UL",
-  "OL",
-  "LI",
-  "HR",
-  "BR",
-  "H1",
-  "H2",
-  "H3",
-  "H4",
-  "BLOCKQUOTE",
-  "SPAN",
-  "DIV",
-]);
-/** A hover's code block language (`cpp`, `c`), if an editor has already loaded it. */
-function codeLanguage(name: string) {
-  return (
-    LanguageDescription.matchLanguageName(languages, name)?.support?.language ??
-    null
-  );
-}
-
-export function sanitize(html: string) {
-  const source = new DOMParser().parseFromString(html, "text/html").body;
-  const output = document.createElement("div");
-  const copy = (from: Node, to: Node) => {
-    for (const node of from.childNodes) {
-      if (node.nodeType === Node.TEXT_NODE)
-        to.appendChild(document.createTextNode(node.textContent ?? ""));
-      else if (node instanceof Element) {
-        if (ALLOWED.has(node.tagName)) {
-          const clean = document.createElement(node.tagName.toLowerCase());
-          // Keep only highlighting classes from the client's own renderer (CodeMirror
-          // names them like `ͼ1a`).
-          const classes = node.getAttribute("class");
-          if (classes && /^[\p{L}\p{N}_\s-]+$/u.test(classes))
-            clean.setAttribute("class", classes);
-          to.appendChild(clean);
-          copy(node, clean);
-        } else if (
-          !["SCRIPT", "STYLE", "IFRAME", "OBJECT"].includes(node.tagName)
-        )
-          copy(node, to);
-      }
-    }
-  };
-  copy(source, output);
-  return output.innerHTML;
-}
 
 const capabilities = {
   textDocument: {
@@ -736,10 +677,9 @@ async function resultItems(list: Location[]) {
   return items;
 }
 /** Lists navigation results in the sidebar of the project the request came from. */
-async function showResults(view: EditorView, title: string, found: Location[]) {
+async function showResults(uri: string, title: string, found: Location[]) {
   setResults({ title, items: await resultItems(found) });
-  const plugin = LSPPlugin.get(view);
-  const project = plugin && projectFor(fromUri(plugin.uri));
+  const project = projectFor(fromUri(uri));
   if (project) setView(project.id, "results");
 }
 const wordAt = (view: EditorView) => {
@@ -755,16 +695,42 @@ const labels: Record<Navigation, string> = {
   implementation: "Implementations",
   typeDefinition: "Type definitions",
 };
-/** Jumps to the only result, or lists several in the project sidebar. */
-export async function goTo(view: EditorView, kind: Navigation) {
+/** Where a navigation starts: the cursor of a code editor, unless another view names it. */
+export interface ServerPlace {
+  client: LSPClient;
+  uri: string;
+  position: LspPosition;
+}
+function placeOf(view: EditorView): ServerPlace {
   const plugin = pluginOf(view);
-  plugin.client.sync();
-  const response = await plugin.client.request<unknown, any>(
+  const position = plugin.toPosition(view.state.selection.main.head);
+  return { client: plugin.client, uri: plugin.uri, position };
+}
+/** A place in an open document that no code editor needs to show. */
+export function placeIn(id: string, path: string, position: LspPosition) {
+  const running = serverForFile(path);
+  if (running?.server.status !== "ready")
+    throw new Error("No language server is ready for this file.");
+  const { client } = running.server;
+  const uri = toUri(path);
+  (client.workspace as DocumentWorkspace).openDocument(
+    uri,
+    running.language,
+    id,
+    Text.of(getDocument(id).text.split("\n")),
+  );
+  return { client, uri, position };
+}
+/** Jumps to the only result, or lists several in the project sidebar. */
+export async function goTo(
+  view: EditorView,
+  kind: Navigation,
+  at: ServerPlace = placeOf(view),
+) {
+  at.client.sync();
+  const response = await at.client.request<unknown, any>(
     `textDocument/${kind}`,
-    {
-      textDocument: { uri: plugin.uri },
-      position: plugin.toPosition(view.state.selection.main.head),
-    },
+    { textDocument: { uri: at.uri }, position: at.position },
   );
   const found = locations(response);
   if (!found.length) throw new Error(`No ${labels[kind].toLowerCase()} found.`);
@@ -772,22 +738,24 @@ export async function goTo(view: EditorView, kind: Navigation) {
     await reveal(fromUri(found[0].uri), found[0].range.start);
     return;
   }
-  await showResults(view, `${labels[kind]} of ${wordAt(view)}`, found);
+  await showResults(at.uri, `${labels[kind]} of ${wordAt(view)}`, found);
 }
-export async function findReferences(view: EditorView) {
-  const plugin = pluginOf(view);
-  plugin.client.sync();
-  const response = await plugin.client.request<unknown, Location[] | null>(
+export async function findReferences(
+  view: EditorView,
+  at: ServerPlace = placeOf(view),
+) {
+  at.client.sync();
+  const response = await at.client.request<unknown, Location[] | null>(
     "textDocument/references",
     {
-      textDocument: { uri: plugin.uri },
-      position: plugin.toPosition(view.state.selection.main.head),
+      textDocument: { uri: at.uri },
+      position: at.position,
       context: { includeDeclaration: true },
     },
   );
   const found = locations(response);
   if (!found.length) throw new Error("No references found.");
-  await showResults(view, `References to ${wordAt(view)}`, found);
+  await showResults(at.uri, `References to ${wordAt(view)}`, found);
 }
 /** clangd's extension: from a source file to its header, or back. */
 export async function switchSourceHeader(view: EditorView) {
