@@ -17,8 +17,14 @@ import {
   useCMake,
   useCMakeStore,
   variantOf,
-} from "./cmake";
-import { allProblems, current, host, useCursor, useEditors } from "./editors";
+} from "./build/cmake";
+import {
+  allProblems,
+  current,
+  host,
+  useCursor,
+  useEditors,
+} from "./editor/editors";
 import {
   BranchIcon,
   BuildIcon,
@@ -33,12 +39,12 @@ import {
   getDocument,
   useDocuments,
 } from "../../documents/documents";
-import { startDebugging, stopDebugging, useDebug } from "./debug";
+import { startDebugging, stopDebugging, useDebug } from "./debug/debug";
 import { useStatus } from "./panels";
 import { dismissMessage, useLatestMessage } from "./channels";
 import { within } from "../../lib/paths";
-import { useProject } from "./projects";
-import { cancelAnalysis, useAnalysis } from "./analysis";
+import { useProject } from "./project/projects";
+import { cancelAnalysis, useAnalysis } from "./analysis/analysis";
 import { useFeatures } from "./features";
 import { pickEncoding } from "../shared/encoding";
 import { encodingLabel } from "../../documents/encodings";
@@ -53,9 +59,9 @@ import {
   selectProfile,
   selectRunTarget as selectCargoRunTarget,
   useCargo,
-} from "./cargo";
-import { targetLabel } from "./cargoModel";
-import { systemOf } from "./buildSystem";
+} from "./build/cargo";
+import { targetLabel } from "./build/cargoModel";
+import { systemOf } from "./build/buildSystem";
 
 const STEPS = {
   configure: "Configuring",

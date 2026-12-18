@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Lines } from "./buildOutput";
+import { Lines } from "./build/buildOutput";
 
 /**
  * Output channels, like VS Code's Output: text that tools print, independent of any panel

@@ -2,12 +2,12 @@ import { useEffect, useState } from "react";
 import type { Command, PaletteMode } from "../../components/CommandPalette";
 import { ideBackend } from "../../services/ide";
 import { getDocument } from "../../documents/documents";
-import { activeProject } from "./cmake";
-import { current, host, message, reveal, viewOf } from "./editors";
-import { documentSymbols, serverOf, type OutlineSymbol } from "./lsp";
+import { activeProject } from "./build/cmake";
+import { current, host, message, reveal, viewOf } from "./editor/editors";
+import { documentSymbols, serverOf, type OutlineSymbol } from "./editor/lsp";
 import { rank } from "./model";
 import { baseName, join, separator } from "../../lib/paths";
-import { revealInTree } from "./projects";
+import { revealInTree } from "./project/projects";
 
 const SYMBOL_KINDS: Record<number, string> = {
   2: "module",

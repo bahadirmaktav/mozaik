@@ -71,7 +71,7 @@ export interface Preferences {
   ideFontSize: number;
   /** The IDE features turned off (`plugins/ide/features.ts`). */
   ideDisabledFeatures: string[];
-  /** The Explorer's file icon theme (`plugins/ide/fileIcons.tsx`). */
+  /** The Explorer's file icon theme (`plugins/ide/project/fileIcons.tsx`). */
   ideIconTheme: string;
   /** The Code Editor's minimap at the right of the code. */
   ideMinimap: boolean;
@@ -79,7 +79,7 @@ export interface Preferences {
   ideMinimapWidth: number;
   /** How large the minimap draws the code: 1 to 3 times its smallest size. */
   ideMinimapScale: number;
-  /** The C/C++ highlighting colors (`plugins/ide/cppThemes.ts`). */
+  /** The C/C++ highlighting colors (`plugins/ide/editor/cppThemes.ts`). */
   ideCppTheme: string;
   /** Comparisons open with only their changes, the unchanged lines folded. */
   ideDiffChangesOnly: boolean;

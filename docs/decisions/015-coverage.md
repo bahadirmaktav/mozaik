@@ -7,14 +7,14 @@ line by line, with the sources opened read only. Coverage left the excluded feat
 
 ## What exists
 
-| Part    | Where                              | Notes                                                   |
-| ------- | ---------------------------------- | ------------------------------------------------------- |
-| Native  | `src-tauri/src/ide/coverage.rs`    | Dialog, chosen path per project (`coverage.json`), read |
-| Model   | `src/plugins/ide/coverageModel.ts` | LCOV and Cobertura, totals, line states, folder tree    |
-| State   | `src/plugins/ide/coverage.ts`      | Report per project, reload on change, stale files, tabs |
-| View    | `src/plugins/ide/CoverageView.tsx` | Activity bar **Coverage** (pie icon)                    |
-| Tab     | `src/plugins/ide/CoverageFile.tsx` | One file, read only, among the code editors             |
-| Adapter | `src/services/coverage.ts`         | `choose`, `report`, `forget`, `modified`                |
+| Part    | Where                                      | Notes                                                   |
+| ------- | ------------------------------------------ | ------------------------------------------------------- |
+| Native  | `src-tauri/src/ide/coverage.rs`            | Dialog, chosen path per project (`coverage.json`), read |
+| Model   | `src/plugins/ide/testing/coverageModel.ts` | LCOV and Cobertura, totals, line states, folder tree    |
+| State   | `src/plugins/ide/testing/coverage.ts`      | Report per project, reload on change, stale files, tabs |
+| View    | `src/plugins/ide/testing/CoverageView.tsx` | Activity bar **Coverage** (pie icon)                    |
+| Tab     | `src/plugins/ide/testing/CoverageFile.tsx` | One file, read only, among the code editors             |
+| Adapter | `src/services/coverage.ts`                 | `choose`, `report`, `forget`, `modified`                |
 
 ## Decisions
 

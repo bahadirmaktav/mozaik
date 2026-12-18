@@ -133,9 +133,9 @@ import {
 import { setScrollback } from "./terminal-core/scrollback";
 import { applyTheme, THEMES } from "./workspace/themes";
 import { setPinsPlacement } from "./services/pins";
-import { setMinimap } from "./plugins/ide/minimap";
-import { setDiffChangesOnly } from "./plugins/ide/diffs";
-import { CPP_THEMES, setCppTheme } from "./plugins/ide/cppThemes";
+import { setMinimap } from "./plugins/ide/editor/minimap";
+import { setDiffChangesOnly } from "./plugins/ide/git/diffs";
+import { CPP_THEMES, setCppTheme } from "./plugins/ide/editor/cppThemes";
 import {
   current as currentCode,
   isEmptyArea,
@@ -146,12 +146,12 @@ import {
   setHost,
   viewOf,
   type PickItem,
-} from "./plugins/ide/editors";
+} from "./plugins/ide/editor/editors";
 import {
   createCodeView,
   viewDocument,
   viewsOfDocument,
-} from "./plugins/ide/codeViews";
+} from "./plugins/ide/editor/codeViews";
 import { createFileTab, fileTabFor } from "./plugins/ide/fileTabs";
 import {
   addAgentSession,
@@ -169,13 +169,16 @@ import {
   commands as debugCommands,
   debugShortcut,
   isDebugging,
-} from "./plugins/ide/debug";
-import { commands as testCommands } from "./plugins/ide/testing";
-import { DebugToolbar } from "./plugins/ide/DebugConsole";
+} from "./plugins/ide/debug/debug";
+import { commands as testCommands } from "./plugins/ide/testing/testing";
+import { DebugToolbar } from "./plugins/ide/debug/DebugConsole";
 import { setIdeZoom } from "./workspace/ideZoom";
 import { logMessage, type ChannelName } from "./plugins/ide/channels";
-import { commands as cmakeCommands, noteProject } from "./plugins/ide/cmake";
-import { cargoCommands } from "./plugins/ide/cargo";
+import {
+  commands as cmakeCommands,
+  noteProject,
+} from "./plugins/ide/build/cmake";
+import { cargoCommands } from "./plugins/ide/build/cargo";
 import { useQuickModes } from "./plugins/ide/quick";
 import type { PanelView } from "./plugins/ide/panels";
 import {
@@ -183,21 +186,21 @@ import {
   createDiff,
   diffDocument,
   diffFor,
-} from "./plugins/ide/diffs";
+} from "./plugins/ide/git/diffs";
 import {
   commands as coverageCommands,
   coverageTabFor,
   createCoverageTab,
-} from "./plugins/ide/coverage";
-import { formatBeforeSave } from "./plugins/ide/save";
+} from "./plugins/ide/testing/coverage";
+import { formatBeforeSave } from "./plugins/ide/editor/save";
 import {
   analyzeAfterSave,
   commands as analysisCommands,
   loadInfo as loadAnalysis,
-} from "./plugins/ide/analysis";
-import { commands as sonarCommands } from "./plugins/ide/sonar";
-import { FixPreview } from "./plugins/ide/FixPreview";
-import { setTodoTags } from "./plugins/ide/todos";
+} from "./plugins/ide/analysis/analysis";
+import { commands as sonarCommands } from "./plugins/ide/analysis/sonar";
+import { FixPreview } from "./plugins/ide/analysis/FixPreview";
+import { setTodoTags } from "./plugins/ide/todos/todos";
 import { enabled, setDisabledFeatures } from "./plugins/ide/features";
 import { setWordWrap } from "./plugins/text-editor/wrap";
 import { applyFonts } from "./workspace/fonts";
@@ -219,7 +222,7 @@ import {
   projectFor,
   setView,
   useProjectTitle,
-} from "./plugins/ide/projects";
+} from "./plugins/ide/project/projects";
 import { SearchIcon } from "./components/Icons";
 import { readingTime, Toast } from "./components/Toast";
 import { ideBackend } from "./services/ide";
@@ -229,7 +232,7 @@ import {
   DEFAULT_ICON_THEME,
   ICON_THEMES,
   setIconTheme,
-} from "./plugins/ide/fileIcons";
+} from "./plugins/ide/project/fileIcons";
 import "./styles/index.css";
 
 /** A pick list's entry selected first, and what follows the entry under the cursor. */

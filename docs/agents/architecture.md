@@ -191,7 +191,7 @@ them when a file is added, moved or given another job.
 - `src-tauri/src/ide/cargo.rs`: Rust (`docs/decisions/033-rust.md`): rustup's tools,
   rust-analyzer's settings (built in Rust, its configuration requests answered there),
   Cargo's targets from metadata, build steps, run launches and the debugger toolchain.
-  `src/plugins/ide/cargo.ts` (per-project Cargo state, pick lists, steps, run),
+  `src/plugins/ide/build/cargo.ts` (per-project Cargo state, pick lists, steps, run),
   `cargoModel.ts` (rustc's messages), `buildSystem.ts` (CMake or Cargo for Run and Debug),
   `inlayHints.ts` and `refresh.ts` (server refresh requests); `src/services/rust.ts` is
   the adapter.

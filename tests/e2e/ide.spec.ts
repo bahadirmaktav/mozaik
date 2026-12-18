@@ -1710,7 +1710,7 @@ test("a file shows where it was left: tabs, explorer, closing and an explicit ju
     const editors = performance
       .getEntriesByType("resource")
       .map((e) => e.name)
-      .find((url) => new URL(url).pathname === "/src/plugins/ide/editors.ts");
+      .find((url) => new URL(url).pathname === "/src/plugins/ide/editor/editors.ts");
     await (
       await import(editors!)
     ).reveal("/proj/src/main.cpp", { line: 5, column: 0 });
@@ -5030,7 +5030,7 @@ test("Claude Code, Codex and OpenCode open one panel of sessions that minimizes 
         loaded("/src/terminal-core/sessions.ts")
       );
       const { allProjects } = await import(
-        loaded("/src/plugins/ide/projects.ts")
+        loaded("/src/plugins/ide/project/projects.ts")
       );
       const panel = agentPanelOf(allProjects()[0].id);
       return (panel?.sessions ?? []).map((s: { id: string }) =>
@@ -5228,7 +5228,7 @@ test("the Explorer menu reveals a folder in a floating File Manager and opens a 
         loaded("/src/terminal-core/sessions.ts")
       );
       const { allProjects } = await import(
-        loaded("/src/plugins/ide/projects.ts")
+        loaded("/src/plugins/ide/project/projects.ts")
       );
       return panelsOf(allProjects()[0].id).flatMap(
         (p: { view: string; groups: string[][] }) =>

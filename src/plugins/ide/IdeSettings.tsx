@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { ideBackend, type ServerInfo } from "../../services/ide";
 import type { CMakeSettings, CMakeSettingsInfo } from "../../services/cmake";
-import { chooseProgram, loadKits, useCMakeStore } from "./cmake";
-import { restart, serverInfo } from "./lsp";
-import { chooseCargo, useCargoStore } from "./cargo";
+import { chooseProgram, loadKits, useCMakeStore } from "./build/cmake";
+import { restart, serverInfo } from "./editor/lsp";
+import { chooseCargo, useCargoStore } from "./build/cargo";
 import type { ServerKind } from "../../lib/paths";
-import { allProjects } from "./projects";
+import { allProjects } from "./project/projects";
 import { analysisBackend, type AnalysisInfo } from "../../services/analysis";
-import { setInfo } from "./analysis";
+import { setInfo } from "./analysis/analysis";
 
 /*
  * Workspace Settings → IDE. Programs are chosen in a native dialog and apply at once (the

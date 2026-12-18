@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { problemIn } from "./buildOutput";
-import { host, reveal } from "./editors";
+import { problemIn } from "./build/buildOutput";
+import { host, reveal } from "./editor/editors";
 import { useOutput, type ChannelName } from "./channels";
 import { useIdeZoom } from "../../workspace/ideZoom";
 

@@ -14,10 +14,10 @@ import {
   sessionTitle,
   useTerminalSession,
 } from "../../terminal-core/sessions";
-import { run as runAgain, useCMake } from "./cmake";
-import { clearConsole } from "./debug";
-import { DebugConsole } from "./DebugConsole";
-import { host, message } from "./editors";
+import { run as runAgain, useCMake } from "./build/cmake";
+import { clearConsole } from "./debug/debug";
+import { DebugConsole } from "./debug/DebugConsole";
+import { host, message } from "./editor/editors";
 import { Output } from "./Output";
 import { CHANNELS, clearOutput } from "./channels";
 import {
@@ -31,10 +31,10 @@ import {
   usePanel,
   type PanelView,
 } from "./panels";
-import { Problems, ProblemsFilter } from "./Problems";
-import { useProject } from "./projects";
+import { Problems, ProblemsFilter } from "./analysis/Problems";
+import { useProject } from "./project/projects";
 import { useFeatures } from "./features";
-import { targetLabel } from "./cargoModel";
+import { targetLabel } from "./build/cargoModel";
 
 const TerminalView = lazy(() => import("../../terminal-core/Terminal"));
 

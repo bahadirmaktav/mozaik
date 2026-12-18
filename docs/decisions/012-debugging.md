@@ -9,7 +9,7 @@ targets after VS Code's Run and Debug, inside the existing IDE panels.
 | ----------------------- | --------------------------------------- | ----------------------------------------------------------- |
 | Adapters, launch, state | `src-tauri/src/ide/debug.rs`            | Detection, allowlisted DAP bridge, `debug.json`, app data   |
 | Processes               | `ide/lsp.rs` (`LanguageServers`) reused | Same framing, window ownership and shutdown as clangd       |
-| Session, DAP client     | `src/plugins/ide/debug.ts`              | One session; breakpoints and watches per project root       |
+| Session, DAP client     | `src/plugins/ide/debug/debug.ts`        | One session; breakpoints and watches per project root       |
 | Pure rules              | `debugModel.ts`                         | Breakpoint kinds, hit counts, edits, hover expression       |
 | Run and Debug view      | `RunAndDebug.tsx`, `DebugValues.tsx`    | Sidebar view with Variables, Watch, Call Stack, Breakpoints |
 | Editor                  | `debugEditor.ts`                        | Breakpoint gutter, paused line, Debug Hover                 |

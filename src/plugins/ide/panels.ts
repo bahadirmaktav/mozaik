@@ -5,7 +5,7 @@ import {
   getSession,
   hasSession,
 } from "../../terminal-core/sessions";
-import { getProject } from "./projects";
+import { getProject } from "./project/projects";
 import type { ChannelName } from "./channels";
 
 export type PanelView = "problems" | "output" | "debug" | "terminal" | "run";

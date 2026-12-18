@@ -18,7 +18,7 @@ import {
   type AgentSession,
 } from "./agents";
 import type { AgentName } from "../../terminal-core/sessions";
-import { host } from "./editors";
+import { host } from "./editor/editors";
 import { DockToggle } from "./Panel";
 
 const TerminalView = lazy(() => import("../../terminal-core/Terminal"));

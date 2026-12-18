@@ -1,4 +1,4 @@
-import type { CommitSide } from "./diffs";
+import type { CommitSide } from "./git/diffs";
 import type { Text } from "@codemirror/state";
 import type { GitState } from "../../services/ide";
 import { parent, pathKey, within } from "../../lib/paths";

@@ -36,8 +36,8 @@ import {
   loadSettings,
   saveCMakeSettings,
   useCMakeStore,
-} from "../plugins/ide/cmake";
-import { message } from "../plugins/ide/editors";
+} from "../plugins/ide/build/cmake";
+import { message } from "../plugins/ide/editor/editors";
 import { FEATURES } from "../plugins/ide/features";
 import {
   analysisBackend,
@@ -48,11 +48,11 @@ import {
   loadInfo as loadAnalysis,
   setInfo as setAnalysisInfo,
   useAnalysisInfo,
-} from "../plugins/ide/analysis";
-import { restart as restartClangd } from "../plugins/ide/lsp";
-import { loadRustSettings, saveRustSettings } from "../plugins/ide/cargo";
+} from "../plugins/ide/analysis/analysis";
+import { restart as restartClangd } from "../plugins/ide/editor/lsp";
+import { loadRustSettings, saveRustSettings } from "../plugins/ide/build/cargo";
 import { defaultRustSettings, type RustSettings } from "../services/rust";
-import { allProjects } from "../plugins/ide/projects";
+import { allProjects } from "../plugins/ide/project/projects";
 import {
   CODE_FONT,
   installed,
@@ -69,12 +69,12 @@ import {
   DEFAULT_ICON_THEME,
   ICON_THEMES,
   setIconTheme,
-} from "../plugins/ide/fileIcons";
+} from "../plugins/ide/project/fileIcons";
 import {
   CPP_THEMES,
   DEFAULT_CPP_THEME,
   setCppTheme,
-} from "../plugins/ide/cppThemes";
+} from "../plugins/ide/editor/cppThemes";
 import { ShortcutRow } from "./ShortcutSettings";
 import {
   DEFAULT_MODIFIER,

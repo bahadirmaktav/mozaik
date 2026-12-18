@@ -14,18 +14,18 @@ import {
   getProject,
   subscribe as subscribeProjects,
   title as projectTitle,
-} from "./projects";
-import { closeProject as closeDebugging } from "./debug";
-import { disposeTodos } from "./todos";
-import { disposeAnalysis } from "./analysis";
-import { disposeSonar } from "./sonar";
+} from "./project/projects";
+import { closeProject as closeDebugging } from "./debug/debug";
+import { disposeTodos } from "./todos/todos";
+import { disposeAnalysis } from "./analysis/analysis";
+import { disposeSonar } from "./analysis/sonar";
 import {
   coverageTitle,
   createCoverageTab,
   disposeCoverage,
   disposeCoverageTab,
   subscribe as subscribeCoverage,
-} from "./coverage";
+} from "./testing/coverage";
 import {
   createPanel,
   createStatus,
@@ -40,9 +40,13 @@ import {
   disposeDiff,
   subscribe as subscribeDiffs,
   usedByDiff,
-} from "./diffs";
-import { forgetEmptyArea, host } from "./editors";
-import { disposeCodeView, viewDocument, viewsOfDocument } from "./codeViews";
+} from "./git/diffs";
+import { forgetEmptyArea, host } from "./editor/editors";
+import {
+  disposeCodeView,
+  viewDocument,
+  viewsOfDocument,
+} from "./editor/codeViews";
 import {
   disposeFileTab,
   fileTabTitle,
@@ -64,7 +68,7 @@ export const ideProject: PluginDefinition = {
   name: "IDE",
   minimum: { width: 260, height: 200 },
   create: createProject,
-  loadView: () => import("./Project"),
+  loadView: () => import("./project/Project"),
   title: projectTitle,
   modified: () => false,
   subscribe: subscribeProjects,
@@ -83,7 +87,7 @@ export const ideProject: PluginDefinition = {
     disposeAgentsOf(id);
     // A language server lives as long as some panel shows its project.
     if (root && !allProjects().some((p) => p.root === root))
-      void import("./lsp").then((lsp) => lsp.restart(root));
+      void import("./editor/lsp").then((lsp) => lsp.restart(root));
   },
 };
 export const codeEditor: PluginDefinition = {
@@ -91,7 +95,7 @@ export const codeEditor: PluginDefinition = {
   name: "Code Editor",
   minimum: { width: 260, height: 160 },
   create: () => createDocument(),
-  loadView: () => import("./CodeEditor"),
+  loadView: () => import("./editor/CodeEditor"),
   title: (id) => getDocument(id).name,
   modified: (id) => dirty(getDocument(id)),
   subscribe,
@@ -101,7 +105,8 @@ export const codeEditor: PluginDefinition = {
     forgetEmptyArea(id);
     viewsOfDocument(id).forEach(disposeCodeView);
     disposeDocument(id);
-    if (path) void import("./lsp").then((lsp) => lsp.forgetDocument(path));
+    if (path)
+      void import("./editor/lsp").then((lsp) => lsp.forgetDocument(path));
   },
   listed: false,
 };
@@ -116,7 +121,7 @@ export const codeView: PluginDefinition = {
   create() {
     throw new Error("A code view is created from its document");
   },
-  loadView: () => import("./CodeEditor"),
+  loadView: () => import("./editor/CodeEditor"),
   title(id) {
     const doc = viewDocument(id);
     return doc && hasDocument(doc) ? getDocument(doc).name : "Code Editor";
@@ -204,7 +209,7 @@ export const diff: PluginDefinition = {
   name: "Changes",
   minimum: { width: 320, height: 160 },
   create: () => createDiff(),
-  loadView: () => import("./Diff"),
+  loadView: () => import("./git/Diff"),
   title: diffTitle,
   modified(id) {
     const doc = diffEdits(id);
@@ -237,7 +242,7 @@ export const coverage: PluginDefinition = {
   name: "Coverage",
   minimum: { width: 320, height: 160 },
   create: () => createCoverageTab(),
-  loadView: () => import("./CoverageFile"),
+  loadView: () => import("./testing/CoverageFile"),
   title: coverageTitle,
   modified: () => false,
   subscribe: subscribeCoverage,

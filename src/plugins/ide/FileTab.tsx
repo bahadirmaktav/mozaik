@@ -7,7 +7,7 @@ import { drawingsBackend } from "../../services/drawings";
 import { fileSystem } from "../../services/filesystem";
 import { native } from "../../services/native";
 import { imageType } from "../../lib/images";
-import { host, message } from "./editors";
+import { host, message } from "./editor/editors";
 import { fileTabPath } from "./fileTabs";
 
 type Picture = {

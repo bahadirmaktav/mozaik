@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { ChevronIcon } from "../../components/Icons";
-import { setSections, type Project } from "./projects";
+import { setSections, type Project } from "./project/projects";
 
 export interface Section {
   id: string;
