@@ -6,20 +6,15 @@ import { listen } from "@tauri-apps/api/event";
 import {
   allPanels,
   apply,
-  contains,
   isFloating,
   emptyWorkspace,
-  geometry,
   groupRoot,
   neighbor,
-  panels,
   parentOf,
   type Action,
-  type Node,
   type Panel as PanelNode,
   type Workspace,
 } from "./workspace/model";
-type OpenAction = Extract<Action, { type: "open" }>;
 import { WorkspaceView } from "./workspace/WorkspaceView";
 import {
   keysOf,
@@ -40,7 +35,6 @@ import {
   reloadsPage,
   type Modifier,
 } from "./workspace/shortcuts";
-import { moduleCommands } from "./workspace/commands";
 import {
   codeEditor,
   codeView,
@@ -50,17 +44,13 @@ import {
   fileManager,
   fileModules,
   fileTab,
-  ideAgent,
   ideProject,
-  idePanel,
-  ideStatus,
   pluginLimits,
   registry,
   terminal,
   textEditor,
   type FileModule,
 } from "./plugins/registry";
-import { createSession } from "./terminal-core/sessions";
 import {
   setFolderBrowser,
   setConfirm,
@@ -70,7 +60,6 @@ import {
   setTerminalOpener,
   setTextOpener,
 } from "./plugins/contract/workspace";
-import { loadShells } from "./terminal-core/ShellSetting";
 import { windowBackend, type TextRequest } from "./services/windows";
 import { imageType } from "./lib/images";
 import {
@@ -103,22 +92,16 @@ import {
 } from "./services/native";
 import { Dialog } from "./components/Dialog";
 import { AboutDialog } from "./components/About";
-import type { MenuItem } from "./components/Menu";
 import { FolderSidebar } from "./plugins/text-editor/FolderSidebar";
-import { notText, textLike } from "./documents/textLike";
 import { setMarkdownLinkOpener } from "./editor-core/MarkdownPreview";
-import { fileSystem } from "./services/filesystem";
-import { layoutsBackend } from "./services/layouts";
-import { templateOf, workspaceOf } from "./workspace/templates";
 import { NamePrompt } from "./components/NamePrompt";
 import {
   folderOf,
   keepFolders,
-  openFolder as openPanelFolder,
   useFolders,
 } from "./plugins/text-editor/folders";
 import { Launcher, type AddMode } from "./components/Launcher";
-import { CommandPalette, type Command } from "./components/CommandPalette";
+import { CommandPalette } from "./components/CommandPalette";
 import { FolderBrowser } from "./components/FolderBrowser";
 import { Settings } from "./workspace/Settings";
 import type { SettingsTab } from "./workspace/settingsParts";
@@ -140,48 +123,22 @@ import { CPP_THEMES, setCppTheme } from "./plugins/ide/editor/cppThemes";
 import {
   current as currentCode,
   isEmptyArea,
-  markEmptyArea,
   message,
-  preferView,
   reveal,
   setHost,
   viewOf,
   type PickItem,
 } from "./plugins/ide/editor/editors";
-import {
-  createCodeView,
-  viewDocument,
-  viewsOfDocument,
-} from "./plugins/ide/editor/codeViews";
+import { createCodeView, viewDocument } from "./plugins/ide/editor/codeViews";
 import { createFileTab, fileTabFor } from "./plugins/ide/fileTabs";
-import {
-  addAgentSession,
-  agentPanelOf,
-  agentProject,
-  AGENTS,
-  ensureAgentPanel,
-  rememberCodeShare,
-  sessionsOf,
-  showAgent,
-} from "./plugins/ide/agents";
+import { AGENTS } from "./plugins/ide/agents";
 import { AgentButton } from "./plugins/ide/AgentPanel";
-import type { AgentName } from "./terminal-core/sessions";
-import {
-  commands as debugCommands,
-  debugShortcut,
-  isDebugging,
-} from "./plugins/ide/debug/debug";
-import { commands as testCommands } from "./plugins/ide/testing/testing";
+import { debugShortcut, isDebugging } from "./plugins/ide/debug/debug";
 import { DebugToolbar } from "./plugins/ide/debug/DebugConsole";
 import { setIdeZoom } from "./workspace/ideZoom";
-import { logMessage, type ChannelName } from "./plugins/ide/channels";
-import {
-  commands as cmakeCommands,
-  noteProject,
-} from "./plugins/ide/build/cmake";
-import { cargoCommands } from "./plugins/ide/build/cargo";
+import { logMessage } from "./plugins/ide/channels";
+import { noteProject } from "./plugins/ide/build/cmake";
 import { useQuickModes } from "./plugins/ide/quick";
-import type { PanelView } from "./plugins/ide/panels";
 import {
   commitDiffFor,
   createDiff,
@@ -189,58 +146,46 @@ import {
   diffFor,
 } from "./plugins/ide/git/diffs";
 import {
-  commands as coverageCommands,
   coverageTabFor,
   createCoverageTab,
 } from "./plugins/ide/testing/coverage";
 import { formatBeforeSave } from "./plugins/ide/editor/save";
 import {
   analyzeAfterSave,
-  commands as analysisCommands,
   loadInfo as loadAnalysis,
 } from "./plugins/ide/analysis/analysis";
-import { commands as sonarCommands } from "./plugins/ide/analysis/sonar";
 import { FixPreview } from "./plugins/ide/analysis/FixPreview";
 import { setTodoTags } from "./plugins/ide/todos/todos";
 import { enabled, setDisabledFeatures } from "./plugins/ide/features";
 import { setWordWrap } from "./plugins/text-editor/wrap";
 import { applyFonts } from "./workspace/fonts";
 import { applyFontSizes } from "./workspace/moduleZoom";
-import {
-  createPanel,
-  createStatus,
-  getPanel,
-  hasStatus,
-  newTerminal,
-  showView,
-  statusProject,
-} from "./plugins/ide/panels";
+import { hasStatus } from "./plugins/ide/panels";
 import { createInstance as createFileManager } from "./plugins/file-manager/instances";
 import {
   allProjects,
-  getProject,
-  openFolder,
   projectFor,
-  setView,
   useProjectTitle,
 } from "./plugins/ide/project/projects";
 import { SearchIcon } from "./components/Icons";
 import { readingTime, Toast } from "./components/Toast";
-import { ideBackend } from "./services/ide";
-import { textRecentsBackend } from "./services/textRecents";
-import { baseName, parent, plainPath, within } from "./lib/paths";
+import { within } from "./lib/paths";
 import {
   DEFAULT_ICON_THEME,
   ICON_THEMES,
   setIconTheme,
 } from "./plugins/ide/project/fileIcons";
 import "./styles/index.css";
+import { type PickOptions } from "./workspace/app/parts";
+import { createTemplates } from "./workspace/app/templates";
+import { createTexts } from "./workspace/app/texts";
+import { createIdes } from "./workspace/app/ides";
+import { createEditorGroups } from "./workspace/app/editorGroups";
+import { createIdePanels } from "./workspace/app/idePanels";
+import { createClosing } from "./workspace/app/closing";
+import { appCommands } from "./workspace/app/commands";
 
 /** A pick list's entry selected first, and what follows the entry under the cursor. */
-type PickOptions = {
-  selected?: string;
-  preview?: (id: string | null) => void;
-};
 /** A module's question over the corner (`confirmAction`). */
 type CornerQuestion = {
   title: string;
@@ -259,8 +204,6 @@ const clockFormat = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",
   timeStyle: "short",
 });
-/** IDEs side by side in one window: each keeps room for its sidebar, code and panel. */
-const MAX_IDES = 2;
 /** The notice of an open document whose file is gone; it goes if the file comes back. */
 const DELETED_ON_DISK =
   "The file was deleted or moved on disk (or cannot be read). Save As to keep its text, or close the tab.";
@@ -635,221 +578,190 @@ export default function App() {
       resolve?.(folder);
     });
   }
+  const { saveTemplate, openTemplate, deleteTemplate } = createTemplates({
+    askTemplateName,
+    choose,
+    close: (...args) => close(...args),
+    confirmPick,
+    dispatch,
+    latest,
+    openIde: (...args) => openIde(...args),
+    report,
+    setLayoutName,
+    state,
+  });
+  const {
+    openFolderIn,
+    browseTextFile,
+    rememberText,
+    openText,
+    openTextFolder,
+    openTerminal,
+    addItems,
+    terminalPanel,
+  } = createTexts({
+    addTab,
+    attach,
+    browseFolder,
+    choose,
+    dropEmptyArea,
+    guests,
+    hasIde: (...args) => hasIde(...args),
+    hidden: (...args) => hidden(...args),
+    keyLabel: (...args) => keyLabel(...args),
+    lastTerminal,
+    lastText,
+    openAt: (...args) => openAt(...args),
+    openIn,
+    panelWith: (...args) => panelWith(...args),
+    pluginOf: (...args) => pluginOf(...args),
+    report,
+    state,
+    textPanel: (...args) => textPanel(...args),
+  });
+  const {
+    ideOf,
+    addable,
+    addIde,
+    newFile,
+    refusal,
+    openIde,
+    ideRegion,
+    blank,
+    ideTabs,
+  } = createIdes({
+    addTab,
+    browseFolder,
+    choose,
+    codePanel: (...args) => codePanel(...args),
+    create,
+    dispatch,
+    hasIde: (...args) => hasIde(...args),
+    ideCount: (...args) => ideCount(...args),
+    ideOpen: (...args) => ideOpen(...args),
+    openAt: (...args) => openAt(...args),
+    openIdePanel: (...args) => openIdePanel(...args),
+    panelWith: (...args) => panelWith(...args),
+    pluginOf: (...args) => pluginOf(...args),
+    report,
+    sidebarRatio: (...args) => sidebarRatio(...args),
+    state,
+  });
+  const {
+    textPanel,
+    codeTarget,
+    groupCommands,
+    codePanel,
+    isCode,
+    currentProject,
+    codeGroups,
+    isCodeTab,
+    focusGroup,
+    moveTab,
+  } = createEditorGroups({
+    close: (...args) => close(...args),
+    dispatch,
+    emptyArea: (...args) => emptyArea(...args),
+    ideRegion,
+    keyLabel: (...args) => keyLabel(...args),
+    lastCode,
+    panelWith: (...args) => panelWith(...args),
+    pluginOf: (...args) => pluginOf(...args),
+    splitTab,
+    state,
+  });
+  const {
+    ideOpen,
+    toggleTerminal,
+    toggleAgent,
+    openAgent,
+    openAt,
+    sidebarRatio,
+    openIdePanel,
+    place,
+    showPanel,
+    hideAgents,
+    showSidebar,
+    agentsShown,
+    agentSessions,
+  } = createIdePanels({
+    attach,
+    blank,
+    codeGroups,
+    codePanel,
+    currentProject,
+    dispatch,
+    isCodeTab,
+    latest,
+    panelWith: (...args) => panelWith(...args),
+    report,
+    state,
+  });
+  const { pluginOf, confirmClose, close, closeModule } = createClosing({
+    ask,
+    closing,
+    codePanel,
+    dispatch,
+    grouped: (...args) => grouped(...args),
+    hasIde: (...args) => hasIde(...args),
+    hideAgents,
+    ideOf,
+    ideRegion,
+    ideTabs,
+    isCode,
+    panelWith: (...args) => panelWith(...args),
+    report,
+    save,
+    snapshotQueue,
+    state,
+  });
   const keyLabel = (id: string) => label(keysOf(id), modifierLabel(modifier));
   // The palette: workspace actions, a command per module to add it, then the commands of the
   // modules in the workspace (the focused one first). The IDE's command groups are listed
   // only while an IDE is in the workspace (Debug also while a session runs).
   const ide = palette !== null && ideOpen();
-  const commands: Command[] = [
-    {
-      id: "launcher",
-      label: "Add to Workspace…",
-      shortcut: keyLabel("launcher"),
-      run: openLauncher,
-    },
-    ...addable().map((plugin) => ({
-      id: `add:${plugin.id}`,
-      label: `Add to Workspace: ${plugin.name}`,
-      adds: true,
-      run: (mode: AddMode = "auto") =>
-        void (plugin === ideProject ? addIde(mode) : create(mode, plugin)),
-    })),
-    {
-      id: "new",
-      label: "New File",
-      shortcut: keyLabel("new"),
-      run: () => newFile("tab"),
-    },
-    {
-      id: "open",
-      label: "Open File…",
-      shortcut: keyLabel("open"),
-      run: () => void (bound ? openBound(bound.module) : open()),
-    },
-    ...(focused && textPanel(focused.id)
-      ? [
-          {
-            id: "open.folder",
-            label: "Open Folder…",
-            run: () => openFolderIn(focused.id),
-          },
-        ]
-      : []),
-    {
-      id: "save",
-      label: "Save",
-      shortcut: keyLabel("save"),
-      run: () => saveFocused(false),
-    },
-    {
-      id: "save-as",
-      label: "Save As…",
-      shortcut: keyLabel("save.as"),
-      run: () => saveFocused(true),
-    },
-    {
-      id: "close",
-      label: "Close Tab",
-      shortcut: keyLabel("close"),
-      run: () => void (focused?.active && close([focused.active])),
-    },
-    {
-      id: "module.close",
-      label: "Close Panel",
-      shortcut: keyLabel("module.close"),
-      run: () => void closeModule(),
-    },
-    ...(focused &&
-    !pluginLimits()[focused.tabs[0].plugin]?.dock &&
-    !isGuest(focused)
-      ? [
-          isFloating(workspace, focused.id)
-            ? {
-                id: "panel.dock",
-                label: "Dock Panel",
-                run: () =>
-                  void dispatch({
-                    type: "dock",
-                    panelId: focused.id,
-                    splitId: crypto.randomUUID(),
-                  }),
-              }
-            : {
-                id: "panel.float",
-                label: "Float Panel",
-                run: () =>
-                  void dispatch({ type: "float", panelId: focused.id }),
-              },
-        ]
-      : []),
-    {
-      id: "layout.save",
-      label: "Save Layout as Template…",
-      run: () => void saveTemplate().catch(report),
-    },
-    {
-      id: "layout.open",
-      label: "Open Layout Template…",
-      run: () => void openTemplate().catch(report),
-    },
-    {
-      id: "layout.delete",
-      label: "Delete Layout Template…",
-      run: () => void deleteTemplate().catch(report),
-    },
-    {
-      id: "window.close",
-      label: "Close Window",
-      shortcut: keyLabel("window.close"),
-      run: () => windowAction("close"),
-    },
-    {
-      id: "window.minimize",
-      label: "Minimize Window",
-      shortcut: keyLabel("window.minimize"),
-      run: () => windowAction("minimize"),
-    },
-    {
-      id: "window",
-      label: "New Window",
-      shortcut: keyLabel("window"),
-      run: () => void windowBackend.open().catch(report),
-    },
-    {
-      id: "settings",
-      label: "Workspace Settings…",
-      shortcut: keyLabel("settings"),
-      run: () => setSettings("general"),
-    },
-    {
-      id: "theme",
-      label: "Preferences: Color Theme…",
-      run: () => void chooseTheme(),
-    },
-    {
-      id: "icon-theme",
-      label: "Preferences: File Icon Theme…",
-      run: () => void chooseIconTheme(),
-    },
-    {
-      id: "cpp-theme",
-      label: "Preferences: C++ Highlight Theme…",
-      run: () => void chooseCppTheme(),
-    },
-    {
-      id: "view.top-bar",
-      label: "View: Toggle Top Bar",
-      run: () =>
-        savePreferences({
-          ...preferencesRef.current,
-          topBar: preferencesRef.current.topBar === false,
-        }),
-    },
-    {
-      id: "about",
-      label: "Help: About Mozaik",
-      run: () => setAbout(true),
-    },
-    {
-      id: "window.reload",
-      label: "Developer: Reload Window",
-      run: () => void reloadWindow(),
-    },
-    ...(ide
-      ? [
-          {
-            id: "view.terminal",
-            label: "View: Toggle Terminal",
-            shortcut: keyLabel("view.terminal"),
-            run: toggleTerminal,
-          },
-          ...groupCommands(),
-          ...(enabled("agents")
-            ? AGENTS.flatMap((agent) => [
-                {
-                  id: `agent.${agent.id}`,
-                  label: `IDE: Toggle ${agent.name}`,
-                  run: () => toggleAgent(agent.id),
-                },
-                {
-                  id: `agent.${agent.id}.new`,
-                  label: `IDE: New ${agent.name} Session`,
-                  run: () => openAgent(agent.id, true),
-                },
-              ])
-            : []),
-          {
-            id: "ide.zoom.in",
-            label: "IDE: Zoom In",
-            shortcut: keyLabel("ide.zoom.in"),
-            run: () => zoomIde(1),
-          },
-          {
-            id: "ide.zoom.out",
-            label: "IDE: Zoom Out",
-            shortcut: keyLabel("ide.zoom.out"),
-            run: () => zoomIde(-1),
-          },
-          {
-            id: "ide.zoom.reset",
-            label: "IDE: Reset Zoom",
-            detail: `${preferences.ideFontSize}px`,
-            run: () => zoomIde(null),
-          },
-        ]
-      : []),
-    ...(palette !== null ? moduleCommands() : []),
-    // A feature turned off in Settings → IDE → Features adds no commands.
-    ...(ide && enabled("cmake") ? cmakeCommands() : []),
-    ...(ide && enabled("cargo") ? cargoCommands() : []),
-    ...(ide && enabled("testing") ? testCommands() : []),
-    ...(ide && enabled("coverage") ? coverageCommands() : []),
-    ...(ide && enabled("analysis") ? analysisCommands() : []),
-    ...(ide && enabled("sonarqube") ? sonarCommands() : []),
-    ...((ide && enabled("debugging")) || (palette !== null && isDebugging())
-      ? debugCommands(editorLine())
-      : []),
-  ];
+  const commands = appCommands({
+    addable,
+    addIde,
+    bound,
+    chooseCppTheme,
+    chooseIconTheme,
+    chooseTheme,
+    close,
+    closeModule,
+    create,
+    deleteTemplate,
+    dispatch,
+    editorLine,
+    focused,
+    groupCommands,
+    ide,
+    isGuest,
+    keyLabel,
+    newFile,
+    open,
+    openAgent,
+    openBound,
+    openFolderIn,
+    openLauncher,
+    openTemplate,
+    palette,
+    preferences,
+    preferencesRef,
+    reloadWindow,
+    report,
+    saveFocused,
+    savePreferences,
+    saveTemplate,
+    setAbout,
+    setSettings,
+    textPanel,
+    toggleAgent,
+    toggleTerminal,
+    windowAction,
+    workspace,
+    zoomIde,
+  });
   const quickModes = useQuickModes(palette !== null);
   /** The focused code editor's file and cursor line, for Debug: Toggle Breakpoint. */
   function editorLine() {
@@ -1006,200 +918,6 @@ export default function App() {
         project?.root ?? null,
         project !== undefined && !project.root,
       );
-  }
-  /**
-   * Add to Workspace: IDE in the palette: Empty Project, then the folders opened last
-   * (newest first), so a project opens in one step.
-   */
-  async function addIde(mode: AddMode) {
-    // Ctrl+Shift+Enter in a window that is already in use, past the IDE limit too: the
-    // chosen project opens in a new window of its own.
-    if (mode === "window" && allPanels(state.current).length)
-      return void ideInNewWindow().catch(report);
-    const refused = refusal(ideProject);
-    if (refused) return report(refused);
-    const recents = await ideBackend.recents().catch(() => [] as string[]);
-    const EMPTY = "<empty>"; // never a folder: those are absolute paths
-    const BROWSE = "<browse>";
-    const choice = await choose("Open Project", [
-      { id: BROWSE, label: "Browse…", detail: "type or browse to a folder" },
-      { id: EMPTY, label: "Empty Project", detail: "an IDE without a folder" },
-      ...recents.map((root) => ({
-        id: root,
-        label: baseName(root),
-        detail: root,
-      })),
-    ]);
-    if (choice === null) return;
-    const root =
-      choice === BROWSE
-        ? await browseFolder("Open Project")
-        : choice === EMPTY
-          ? null
-          : choice;
-    if (choice === BROWSE && !root) return;
-    // The window may have filled while the folder was typed.
-    const late = refusal(ideProject);
-    if (late) return report(late);
-    await create(mode, ideProject, false, { root });
-  }
-  /** Add to Workspace: IDE in a new window: a folder, then the window with its IDE. */
-  async function ideInNewWindow() {
-    const recents = await ideBackend.recents().catch(() => [] as string[]);
-    const PICK = "<pick>"; // never a folder: those are absolute paths
-    const choice = await choose("Open Project in New Window", [
-      { id: PICK, label: "Browse…", detail: "type or browse to a folder" },
-      ...recents.map((root) => ({
-        id: root,
-        label: baseName(root),
-        detail: root,
-      })),
-    ]);
-    if (choice === null) return;
-    const root =
-      choice === PICK
-        ? await browseFolder("Open Project in New Window")
-        : choice;
-    if (root) await windowBackend.open(root);
-  }
-  /**
-   * An IDE keeps its window to itself, so its parts stay one whole: another module is added
-   * in a new window, and it does not join other modules.
-   */
-  function refusal(plugin: PluginDefinition) {
-    if (plugin === ideProject)
-      return !hasIde() && allPanels(state.current).length
-        ? "The IDE takes a window of its own. Close the other panels here, or open a new window (Ctrl+Alt+N)."
-        : ideCount() >= MAX_IDES
-          ? `A window holds at most ${MAX_IDES} IDEs. Open a new window (Ctrl+Alt+N) for another.`
-          : null;
-    return hasIde()
-      ? `The IDE takes this window to itself. Open ${plugin.name} in a new window with Ctrl+Shift+Enter.`
-      : null;
-  }
-  /** What the launcher and palette offer; beside an IDE the others open only in a new window. */
-  function addable() {
-    return [...registry.values()].filter((p) => p.listed !== false);
-  }
-  /** Ctrl+N: a new file where files go in this window. */
-  function newFile(mode: "tab" | "auto") {
-    const code = ideOpen() ? codePanel() : null;
-    if (!code) return void create(mode, textEditor, true);
-    if (mode === "tab") return addTab(code.id);
-    const id = codeEditor.create();
-    if (
-      !openAt(code.id, {
-        tab: { id, plugin: codeEditor.id },
-        panelId: crypto.randomUUID(),
-        splitId: crypto.randomUUID(),
-        mode: "auto",
-        group: true,
-      })
-    ) {
-      codeEditor.dispose(id);
-      report("There is no room to split this panel");
-    }
-  }
-  /**
-   * The IDE opens as a whole around its sidebar: a status bar under all of it, an empty
-   * code editor and the bottom panel under that. Parts without room are left out.
-   */
-  function openIde(project: string, root: string | null = null, empty = false) {
-    const sidebar = () => panelWith(project)!.id;
-    const ids = () => ({
-      panelId: crypto.randomUUID(),
-      splitId: crypto.randomUUID(),
-    });
-    const status = createStatus(project);
-    if (
-      !openAt(sidebar(), {
-        tab: { id: status, plugin: ideStatus.id },
-        ...ids(),
-        mode: "y",
-        ratio: 0.95,
-      })
-    )
-      ideStatus.dispose(status);
-    const code = codeEditor.create();
-    markEmptyArea(code);
-    if (
-      openAt(sidebar(), {
-        tab: { id: code, plugin: codeEditor.id },
-        ...ids(),
-        mode: "x",
-        ratio: sidebarRatio(sidebar()),
-      })
-    )
-      openIdePanel(project, panelWith(code) ?? null);
-    else {
-      codeEditor.dispose(code);
-      openIdePanel(project, null);
-    }
-    dispatch({ type: "activate", panelId: sidebar() });
-    // A window opened for a folder shows it; the first IDE of a window otherwise continues
-    // with the folder opened last, unless Empty Project was chosen.
-    if (root) void openFolder(project, root).catch(report);
-    else if (!empty && allProjects().length === 1)
-      void ideBackend
-        .recent()
-        .catch(() => null)
-        .then((root) => {
-          if (root && getProject(project)?.root === null)
-            return openFolder(project, root);
-        })
-        .catch(report);
-  }
-  /** The open tabs of one project's IDE: sidebar, bottom panel and status bar. */
-  function ideTabs(project: string) {
-    return allPanels(state.current)
-      .flatMap((p) => p.tabs)
-      .filter(
-        (t) =>
-          t.id === project ||
-          (t.plugin === idePanel.id && getPanel(t.id)?.project === project) ||
-          (t.plugin === ideStatus.id && statusProject(t.id) === project) ||
-          (t.plugin === ideAgent.id && agentProject(t.id) === project),
-      )
-      .map((t) => t.id);
-  }
-  /**
-   * The tiled panels of one IDE's part of the window: the largest part of the layout around
-   * its sidebar that holds no other IDE's sidebar.
-   */
-  function ideRegion(project: string) {
-    const root = state.current.root;
-    const sidebar = panelWith(project);
-    if (!root || !sidebar || isFloating(state.current, sidebar.id)) return [];
-    const others = allPanels(state.current)
-      .filter(
-        (p) =>
-          p.id !== sidebar.id && p.tabs.some((t) => t.plugin === ideProject.id),
-      )
-      .map((p) => p.id);
-    let node: Node = sidebar;
-    for (;;) {
-      const parent = parentOf(root, node.id);
-      if (!parent || others.some((id) => contains(parent, id))) break;
-      node = parent;
-    }
-    return panels(node).map((p) => p.id);
-  }
-  /** The project whose IDE part a tab is, if it is one. */
-  function ideOf(id: string) {
-    const plugin = pluginOf(id);
-    return plugin === ideProject
-      ? id
-      : plugin === idePanel
-        ? getPanel(id)?.project || null
-        : plugin === ideStatus
-          ? statusProject(id) || null
-          : null;
-  }
-  /** The empty code editor an IDE opens with, still untouched. */
-  function blank(id: string) {
-    if (!hasDocument(id)) return false;
-    const doc = getDocument(id);
-    return !doc.path && !doc.text && !dirty(doc);
   }
   function windowAction(action: "maximize" | "minimize" | "close") {
     if (!isTauri()) return;
@@ -1388,707 +1106,6 @@ export default function App() {
       report(e);
     }
   }
-  const terminalPanel = (panelId: string) => {
-    const panel = allPanels(state.current).find((p) => p.id === panelId);
-    return !!panel?.active && pluginOf(panel.active) === terminal;
-  };
-  /**
-   * A Terminal panel's + menu: a new terminal with one of the detected shells, the default
-   * one marked. Outside the desktop app it offers the default shell only.
-   */
-  async function shellItems(panelId: string): Promise<MenuItem[]> {
-    const choices = await loadShells().catch(() => null);
-    if (!choices?.shells.length)
-      return [{ label: "Default Shell", action: () => addTab(panelId) }];
-    const preferred = choices.selected ?? choices.system;
-    return choices.shells.map((shell) => ({
-      label: shell.id === preferred ? `${shell.name} (default)` : shell.name,
-      action: () => addTab(panelId, () => createSession(null, null, shell.id)),
-    }));
-  }
-  /** A text or code editor panel's + menu, as in Sublime Text's File menu. */
-  function addItems(panelId: string): MenuItem[] | Promise<MenuItem[]> {
-    if (terminalPanel(panelId)) return shellItems(panelId);
-    return [
-      {
-        label: "New File",
-        shortcut: keyLabel("new"),
-        action: () => addTab(panelId),
-      },
-      {
-        label: "Open File…",
-        shortcut: keyLabel("open"),
-        action: () => void openIn(panelId),
-      },
-      ...(textPanel(panelId)
-        ? [{ label: "Open Folder…", action: () => openFolderIn(panelId) }]
-        : []),
-    ];
-  }
-  /** Keeps a file the Text Editor opened for Open File's list; only a convenience. */
-  function rememberText(id: string) {
-    const path = getDocument(id).path;
-    if (path)
-      void textRecentsBackend.add("file", plainPath(path)).catch(() => {});
-  }
-  /** Shows a folder beside a Text Editor panel and keeps it for Open Folder's list. */
-  async function showFolder(panelId: string, folder: string) {
-    void textRecentsBackend.add("folder", plainPath(folder)).catch(() => {});
-    await openPanelFolder(panelId, folder);
-  }
-  /**
-   * One of the Text Editor's own recent files or folders, newest first, or `browse` for
-   * Browse…, which is the only choice, and not asked for, while there are none.
-   */
-  async function chooseRecent(
-    title: string,
-    kind: "files" | "folders",
-    browse: () => Promise<string | null>,
-  ) {
-    const BROWSE = "<browse>"; // never a path: those are absolute
-    const recents = await textRecentsBackend
-      .list()
-      .then((all) => all[kind])
-      .catch(() => [] as string[]);
-    const choice = recents.length
-      ? await choose(title, [
-          {
-            id: BROWSE,
-            label: "Browse…",
-            detail: `type or browse to a ${kind === "files" ? "file" : "folder"}`,
-          },
-          ...recents.map((path) => ({
-            id: path,
-            label: baseName(path),
-            detail: path,
-          })),
-        ])
-      : BROWSE;
-    return choice === BROWSE ? browse() : choice;
-  }
-  /**
-   * A text file picked in the palette: a recent one, or typed or browsed to, starting in the
-   * panel's folder, else the folder of its file (the focused panel's without `panelId`).
-   */
-  function browseTextFile(panelId = state.current.focused) {
-    const panel = allPanels(state.current).find((p) => p.id === panelId);
-    const active = panel?.active;
-    const file =
-      active && hasDocument(active) ? getDocument(active).path : null;
-    const start =
-      (panel && folderOf(panel.id)?.root) ?? (file ? parent(file) : null);
-    return chooseRecent("Open File", "files", () =>
-      browseFolder("Open File", { files: true, start }),
-    );
-  }
-  /** A folder shown at the left of a Text Editor panel, picked in the palette. */
-  function openFolderIn(panelId: string) {
-    void chooseRecent("Open Folder", "folders", () =>
-      browseFolder("Open Folder"),
-    )
-      .then((folder) => (folder ? showFolder(panelId, folder) : undefined))
-      .catch(report);
-  }
-  /**
-   * Files from the File Manager open as Text Editor tabs: in the panel they were dropped on,
-   * else in the last focused Text Editor panel (or any), else in the Notes panel, else in a
-   * new panel beside the File Manager `from` (never as a tab among its folders). A file that is not text opens in its default
-   * application, as before, unless `outside` is false (a Markdown link, whose text may hide
-   * what it points at): then it opens nowhere and a notice says so.
-   */
-  async function openText(
-    paths: string[],
-    panelId?: string,
-    from?: string,
-    {
-      outside = true,
-      into,
-    }: {
-      outside?: boolean;
-      /** The panel the files join as tabs, whatever it shows (`mozaik -t` in a terminal). */
-      into?: string;
-    } = {},
-  ) {
-    const elsewhere = async (path: string) => {
-      if (outside) return fileSystem.open(path).catch(report);
-      report(
-        `${path} is not a text file. A Markdown link opens only text files here; open it from the File Manager.`,
-      );
-    };
-    for (const path of paths) {
-      if (!textLike(path)) {
-        await elsewhere(path);
-        continue;
-      }
-      let id: string | null;
-      try {
-        id = await openFile(path);
-      } catch (e) {
-        if (notText(e)) await elsewhere(path);
-        else report(e);
-        continue;
-      }
-      if (!id) continue;
-      rememberText(id);
-      if (panelWith(id)) {
-        attach(id, "tab", textEditor);
-        continue;
-      }
-      const panels = allPanels(state.current);
-      const target =
-        (into && allPanels(state.current).some((p) => p.id === into) && into) ||
-        (panelId && textPanel(panelId) && panelId) ||
-        (lastText.current && textPanel(lastText.current) && lastText.current) ||
-        panels.find((p) => textPanel(p.id))?.id ||
-        // Without a Text Editor, beside the notes; else a new panel beside the File Manager
-        // rather than a tab among its folders.
-        panels.find((p) => p.tabs.some((t) => t.plugin === "notes"))?.id;
-      if (
-        target &&
-        openAt(target, {
-          tab: { id, plugin: textEditor.id },
-          panelId: crypto.randomUUID(),
-          splitId: crypto.randomUUID(),
-          mode: "tab",
-        })
-      ) {
-        dropEmptyArea(panelWith(id));
-        continue;
-      }
-      const beside = from ? panelWith(from)?.id : undefined;
-      if (
-        beside &&
-        openAt(beside, {
-          tab: { id, plugin: textEditor.id },
-          panelId: crypto.randomUUID(),
-          splitId: crypto.randomUUID(),
-          mode: "auto",
-        })
-      )
-        continue;
-      if (!attach(id, "auto", textEditor) && hidden(id)) textEditor.dispose(id);
-    }
-  }
-  /**
-   * The File Manager's Open in Text Editor on a folder: a new Text Editor panel beside it (a
-   * floating one beside an IDE), a page to write on with the folder at its left, as Sublime
-   * Text opens a folder in a window of its own.
-   */
-  function openTextFolder(directory: string) {
-    const mode = hasIde() ? "float" : "auto";
-    const id = textEditor.create();
-    if (hasIde()) guests.current.add(id);
-    if (!attach(id, mode, textEditor)) {
-      textEditor.dispose(id);
-      return report("There is no room for a Text Editor here");
-    }
-    const panel = panelWith(id);
-    if (!panel) return;
-    if (panel.tabs.length === 1) markBlank(id);
-    void showFolder(panel.id, directory).catch(report);
-  }
-  /**
-   * A terminal in `directory` (the File Manager's Open in Terminal): a tab of the last
-   * focused Terminal panel (or any), else a new panel beside.
-   */
-  function openTerminal(directory: string) {
-    const id = createSession(directory);
-    const target =
-      (lastTerminal.current &&
-        terminalPanel(lastTerminal.current) &&
-        lastTerminal.current) ||
-      allPanels(state.current).find((p) => terminalPanel(p.id))?.id;
-    if (
-      target &&
-      openAt(target, {
-        tab: { id, plugin: terminal.id },
-        panelId: crypto.randomUUID(),
-        splitId: crypto.randomUUID(),
-        mode: "tab",
-      })
-    )
-      return;
-    if (!attach(id, "auto", terminal)) {
-      terminal.dispose(id);
-      report("There is no room for a terminal here");
-    }
-  }
-  /**
-   * A template keeps the layout only: the IDE is kept as its project sidebar (it opens its
-   * other parts around it again) and a panel's text tabs as one page to write on.
-   */
-  const templateTab = (tab: { plugin: string }) =>
-    [
-      idePanel,
-      ideStatus,
-      ideAgent,
-      codeEditor,
-      codeView,
-      fileTab,
-      diffPlugin,
-      coveragePlugin,
-    ].some((p) => p.id === tab.plugin)
-      ? null
-      : tab.plugin;
-  async function saveTemplate() {
-    if (!state.current.root && !state.current.floating.length)
-      return report("The workspace is empty: there is no layout to save");
-    const name = await askTemplateName(
-      (await layoutsBackend.list()).map((t) => t.name),
-    );
-    if (!name) return;
-    const same = (await layoutsBackend.list()).some(
-      (t) => t.name.toLowerCase() === name.toLowerCase(),
-    );
-    if (
-      same &&
-      !(await confirmPick(
-        `Replace the template “${name}” with this layout?`,
-        "Replace",
-        "The saved layout is overwritten",
-      ))
-    )
-      return;
-    await layoutsBackend.save(
-      templateOf(
-        name,
-        state.current,
-        latest.current.bounds,
-        templateTab,
-        (plugin) => plugin === textEditor.id,
-      ),
-      same,
-    );
-  }
-  async function pickTemplate(title: string) {
-    const templates = await layoutsBackend.list();
-    if (!templates.length) {
-      report(
-        "There are no layout templates yet. Save one with Save Layout as Template…",
-      );
-      return null;
-    }
-    const name = await choose(
-      title,
-      templates.map((t) => ({ id: t.name, label: t.name })),
-    );
-    return templates.find((t) => t.name === name) ?? null;
-  }
-  /**
-   * Opens a template in this window. Its panels replace the workspace's, after asking and
-   * after the usual questions about unsaved files; every module starts fresh.
-   */
-  async function openTemplate() {
-    const template = await pickTemplate("Open Layout Template");
-    if (!template) return;
-    const all = allPanels(state.current);
-    if (all.length) {
-      if (
-        !(await confirmPick(
-          `Close every panel of this window and open “${template.name}”?`,
-          "Close and Open",
-          "Unsaved files are asked about first",
-        ))
-      )
-        return;
-      await close(
-        all.flatMap((p) => p.tabs.map((t) => t.id)),
-        false,
-      );
-      // Cancelled at a question about unsaved changes.
-      if (allPanels(state.current).length) return;
-    }
-    // A single-panel module (Tasks, Notes) open in another window is left out here.
-    const plugins = new Set<string>();
-    const walk = (node: typeof template.root): void => {
-      if (!node) return;
-      if (node.kind === "panel") node.tabs.forEach((p) => plugins.add(p));
-      else [node.first, node.second].forEach(walk);
-    };
-    walk(template.root);
-    template.floating.forEach((f) => f.tabs.forEach((p) => plugins.add(p)));
-    // An older template may hold an IDE beside other modules; the IDE keeps its window.
-    const onlyIde = plugins.has(ideProject.id);
-    const claimed = new Set<string>();
-    for (const id of plugins) {
-      const plugin = registry.get(id);
-      if (plugin?.claim && (await plugin.claim().catch(() => false)))
-        claimed.add(id);
-    }
-    const created: { id: string; plugin: PluginDefinition }[] = [];
-    const next = workspaceOf(
-      template,
-      latest.current.bounds,
-      (id) => {
-        const plugin = registry.get(id);
-        if (
-          !plugin ||
-          templateTab({ plugin: plugin.id }) === null ||
-          (onlyIde && plugin !== ideProject) ||
-          (plugin.claim && !claimed.delete(id))
-        )
-          return null;
-        const tab = plugin.create();
-        if (plugin === textEditor) markBlank(tab);
-        created.push({ id: tab, plugin });
-        return { id: tab, plugin: plugin.id };
-      },
-      () => crypto.randomUUID(),
-    );
-    if (!created.length || !dispatch({ type: "load", workspace: next })) {
-      created.forEach(({ id, plugin }) => plugin.dispose(id));
-      if (!created.length)
-        report("None of this template's tools can open here");
-      return;
-    }
-    setLayoutName(template.name);
-    for (const { id, plugin } of created)
-      if (plugin === ideProject) openIde(id);
-  }
-  async function deleteTemplate() {
-    const template = await pickTemplate("Delete Layout Template");
-    if (
-      template &&
-      (await confirmPick(
-        `Delete the template “${template.name}”?`,
-        "Delete",
-        "Open panels are not affected",
-      ))
-    )
-      await layoutsBackend.delete(template.name);
-  }
-  /** Whether a panel shows a Text Editor, which can show a folder at its left. */
-  function textPanel(panelId: string) {
-    const panel = allPanels(state.current).find((p) => p.id === panelId);
-    return !!panel?.active && pluginOf(panel.active) === textEditor;
-  }
-  function isCodeTab(plugin: string) {
-    return (
-      plugin === codeEditor.id ||
-      plugin === codeView.id ||
-      plugin === fileTab.id ||
-      plugin === diffPlugin.id ||
-      plugin === coveragePlugin.id
-    );
-  }
-  function isCode(p: PanelNode) {
-    return p.tabs.some((t) => isCodeTab(t.plugin));
-  }
-  /**
-   * The last focused code panel, else any. With two IDEs in the window and a `project`,
-   * only the code panels in that project's part of the window count.
-   */
-  function codePanel(project?: string | null) {
-    let all = allPanels(state.current);
-    if (project && allProjects().filter((p) => panelWith(p.id)).length > 1) {
-      const region = new Set(ideRegion(project));
-      if (region.size) all = all.filter((p) => region.has(p.id));
-    }
-    return (
-      all.find((p) => p.id === lastCode.current && isCode(p)) ??
-      all.find(isCode)
-    );
-  }
-  /** Whether a tab dropped on this panel's edge makes an editor group of the code area. */
-  function codeTarget(panelId: string) {
-    const panel = allPanels(state.current).find((p) => p.id === panelId);
-    return !!panel && isCode(panel);
-  }
-  /** The code panels from the left and top down: the editor groups. */
-  function codeGroups() {
-    return panels(state.current.root).filter(isCode);
-  }
-  function focusGroup(index: number) {
-    const panel = codeGroups()[index];
-    if (panel) dispatch({ type: "activate", panelId: panel.id });
-  }
-  /** Moves the active tab one group on; past the last group it opens a new one, as in VS Code. */
-  function moveTab(step: 1 | -1) {
-    const panel = codePanel();
-    if (!panel) return;
-    const groups = codeGroups();
-    const target = groups[groups.findIndex((p) => p.id === panel.id) + step];
-    if (!target && panel.tabs.length < 2) return;
-    dispatch({
-      type: "drop",
-      sourcePanel: panel.id,
-      tabId: panel.active,
-      targetPanel: target?.id ?? panel.id,
-      edge: target ? undefined : step > 0 ? "right" : "left",
-      panelId: crypto.randomUUID(),
-      splitId: crypto.randomUUID(),
-      group: true,
-    });
-  }
-  /** VS Code's commands for editor groups. */
-  function groupCommands(): Command[] {
-    const split =
-      (axis: "x" | "y", before = false) =>
-      () => {
-        const panel = codePanel();
-        if (panel && !emptyArea(panel.active))
-          splitTab(panel.active, axis, before);
-      };
-    const multiple = codeGroups().length > 1;
-    return [
-      {
-        id: "code.split.right",
-        label: "View: Split Editor Right",
-        shortcut: keyLabel("code.split.right"),
-        run: split("x"),
-      },
-      {
-        id: "code.split.left",
-        label: "View: Split Editor Left",
-        run: split("x", true),
-      },
-      {
-        id: "code.split.down",
-        label: "View: Split Editor Down",
-        run: split("y"),
-      },
-      {
-        id: "code.split.up",
-        label: "View: Split Editor Up",
-        run: split("y", true),
-      },
-      {
-        id: "code.move.next",
-        label: "View: Move Editor into Next Group",
-        shortcut: keyLabel("code.move.next"),
-        run: () => moveTab(1),
-      },
-      {
-        id: "code.move.previous",
-        label: "View: Move Editor into Previous Group",
-        shortcut: keyLabel("code.move.previous"),
-        run: () => moveTab(-1),
-      },
-      ...(multiple
-        ? [1, 2, 3].map((n) => ({
-            id: `code.group.${n}`,
-            label: `View: Focus ${["First", "Second", "Third"][n - 1]} Editor Group`,
-            shortcut: keyLabel(`code.group.${n}`),
-            run: () => focusGroup(n - 1),
-          }))
-        : []),
-      ...(multiple
-        ? [
-            {
-              id: "code.group.close",
-              label: "View: Close Editor Group",
-              run: () => {
-                const panel = codePanel();
-                if (panel) void close(panel.tabs.map((t) => t.id));
-              },
-            },
-          ]
-        : []),
-    ];
-  }
-  /** The project of the code file in use, else the window's first IDE. */
-  function currentProject() {
-    const code = currentCode();
-    const path = code ? getDocument(code).path : null;
-    return (
-      (path && projectFor(path)?.id) ||
-      allPanels(state.current)
-        .flatMap((p) => p.tabs)
-        .find((t) => t.plugin === ideProject.id)?.id ||
-      null
-    );
-  }
-  /**
-   * The Claude Code and Codex buttons and commands, as VS Code's extensions: a project has one
-   * agents panel, in the layout only while it is shown. Opening it shows the agent's last
-   * session, or starts one in the project's folder; `fresh` always starts one.
-   */
-  function openAgent(agent: AgentName, fresh = false) {
-    const project = currentProject();
-    const root = project && getProject(project)?.root;
-    if (!project || !root)
-      return report("Open a folder in the IDE to run a coding agent there");
-    const id = ensureAgentPanel(project, root);
-    const shown = panelWith(id);
-    if (shown) dispatch({ type: "activate", panelId: shown.id });
-    else {
-      const beside = codeGroups().pop() ?? idePanelOf(project)?.panel;
-      const remembered = agentPanelOf(project)?.codeShare;
-      const opens = (ratio: number) =>
-        openAt(beside!.id, {
-          tab: { id, plugin: ideAgent.id },
-          panelId: crypto.randomUUID(),
-          splitId: crypto.randomUUID(),
-          mode: "x",
-          ratio,
-        });
-      if (!beside || !((remembered && opens(remembered)) || opens(0.6)))
-        return report("There is no room beside the code for a coding agent");
-    }
-    if (fresh) addAgentSession(id, agent);
-    else showAgent(id, agent);
-  }
-  function currentAgents() {
-    const project = currentProject();
-    return project ? agentPanelOf(project) : null;
-  }
-  /** While the panel is shown, the icons are on it instead of on the code panels. */
-  function agentsShown() {
-    const known = currentAgents();
-    return !!known && !!panelWith(known.id);
-  }
-  function agentSessions(agent: AgentName) {
-    const known = currentAgents();
-    return known ? sessionsOf(known, agent).length : 0;
-  }
-  /** A command's toggle: the agent shown minimizes the panel, any other opens. */
-  function toggleAgent(agent: AgentName) {
-    const known = currentAgents();
-    if (
-      known &&
-      panelWith(known.id) &&
-      known.agent === agent &&
-      sessionsOf(known, agent).length
-    )
-      hideAgents(known.id);
-    else openAgent(agent);
-  }
-  /** Takes the panel out of the layout, without ending its sessions, and keeps its width. */
-  function hideAgents(id: string) {
-    const panel = panelWith(id);
-    if (!panel) return;
-    const split = parentOf(state.current.root, panel.id);
-    if (split)
-      rememberCodeShare(
-        id,
-        split.second.id === panel.id ? split.ratio : 1 - split.ratio,
-      );
-    dispatch({ type: "close", tabId: id });
-    const editor = codePanel();
-    if (editor) dispatch({ type: "activate", panelId: editor.id });
-  }
-  /** A visible IDE bottom panel: the project's, else (without one) any. */
-  function idePanelOf(project: string | null) {
-    for (const panel of allPanels(state.current))
-      for (const tab of panel.tabs)
-        if (
-          tab.plugin === idePanel.id &&
-          (!project || getPanel(tab.id)?.project === project)
-        )
-          return { panel, tab: tab.id };
-    return null;
-  }
-  /** Keeps a project sidebar narrow, as in most code editors. */
-  function sidebarRatio(panelId: string) {
-    const width = geometry(
-      state.current.root,
-      latest.current.bounds,
-      pluginLimits(),
-    ).get(panelId)?.width;
-    return width ? Math.min(0.5, Math.max(0.12, 320 / width)) : 0.5;
-  }
-  function openAt(target: string, action: Omit<OpenAction, "type">) {
-    dispatch({ type: "activate", panelId: target });
-    return dispatch({ type: "open", ...action }, true);
-  }
-  /**
-   * Opens a project's bottom panel under the code editors, or beside the sidebar while no
-   * code is open. It never spans the sidebar.
-   */
-  function openIdePanel(
-    project: string,
-    code: PanelNode | null = codePanel() ?? null,
-  ) {
-    const id = createPanel(project);
-    const tab = { id, plugin: idePanel.id };
-    const ids = { panelId: crypto.randomUUID(), splitId: crypto.randomUUID() };
-    const sidebar = panelWith(project);
-    // A sidebar sharing its panel with other tools may need more than the narrow share.
-    const opened = code
-      ? openAt(code.id, { tab, ...ids, mode: "y", ratio: 0.7 })
-      : sidebar
-        ? openAt(sidebar.id, {
-            tab,
-            ...ids,
-            mode: "x",
-            ratio: sidebarRatio(sidebar.id),
-          }) || openAt(sidebar.id, { tab, ...ids, mode: "auto" })
-        : dispatch({ type: "open", tab, ...ids, mode: "auto" }, true);
-    if (!opened) {
-      idePanel.dispose(id);
-      return null;
-    }
-    return id;
-  }
-  /**
-   * Where the IDE puts a tab: the panel of the last focused code editor, beside it with
-   * `side`, else above the project's bottom panel, else right of the project sidebar.
-   */
-  function place(
-    id: string,
-    plugin: PluginDefinition,
-    side = false,
-    file: string | null = null,
-  ) {
-    const path =
-      file ??
-      (plugin === codeEditor && hasDocument(id) ? getDocument(id).path : null);
-    // With two IDEs a file goes to the code editors of the IDE whose project holds it.
-    const project = (path && projectFor(path)?.id) || null;
-    const code = codePanel(project);
-    // A file split into views shows in the group in use if one of them is there.
-    const here = code?.tabs.find((t) => viewDocument(t.id) === id);
-    if (code && here) {
-      dispatch({ type: "activate", panelId: code.id, tabId: here.id });
-      preferView(here.id);
-      return true;
-    }
-    if (panelWith(id)) return attach(id, "tab", plugin);
-    const tab = { id, plugin: plugin.id };
-    const ids = { panelId: crypto.randomUUID(), splitId: crypto.randomUUID() };
-    if (code) {
-      // The first file takes the place of the IDE's empty editor; a drawing joins it, so
-      // the code area stays.
-      const blanks =
-        side || !isCodeTab(plugin.id)
-          ? []
-          : code.tabs
-              .filter((t) => t.plugin === codeEditor.id && blank(t.id))
-              .map((t) => t.id);
-      dispatch({ type: "activate", panelId: code.id });
-      const opened = dispatch({
-        type: "open",
-        tab,
-        ...ids,
-        mode: side ? "x" : "tab",
-        group: side,
-      });
-      if (opened)
-        for (const id of blanks) {
-          dispatch({ type: "close", tabId: id });
-          codeEditor.dispose(id);
-        }
-      return opened;
-    }
-    const bottom = idePanelOf(project) ?? idePanelOf(null);
-    if (
-      bottom &&
-      openAt(bottom.panel.id, {
-        tab,
-        ...ids,
-        mode: "y",
-        before: true,
-        ratio: 0.7,
-      })
-    )
-      return true;
-    const target = allPanels(state.current).find(
-      (p) => p.id === state.current.focused,
-    );
-    const sidebar = target?.tabs.some((t) => t.plugin === ideProject.id);
-    const ratio = sidebar && target ? sidebarRatio(target.id) : 0.5;
-    return dispatch({ type: "open", tab, ...ids, mode: "x", ratio });
-  }
   // A panel's folder goes with the panel.
   useEffect(
     () => keepFolders(new Set(allPanels(workspace).map((p) => p.id))),
@@ -2246,94 +1263,6 @@ export default function App() {
       noteProject((path && projectFor(path)?.id) || null);
     } else if (focused.active) noteProject(ideOf(focused.active));
   }, [focused?.id, focused?.active]);
-  /**
-   * Shows a view of the bottom panel of the project containing `path` (opened under the
-   * code when missing) and restores it when minimized. `focus` also activates it.
-   */
-  function showPanel(
-    path: string | null,
-    view: PanelView,
-    focus: boolean,
-    channel?: ChannelName,
-    /** For the Terminal view: a new terminal started in this folder. */
-    directory?: string,
-  ) {
-    const project = path ? (projectFor(path)?.id ?? null) : null;
-    const found = idePanelOf(project) ?? (project ? null : idePanelOf(null));
-    const id = found?.tab ?? openIdePanel(project ?? "");
-    if (!id) return null;
-    if (directory) newTerminal(id, null, directory);
-    else showView(id, view, channel);
-    const panel = panelWith(id);
-    if (panel) {
-      if (focus || !found)
-        dispatch({ type: "activate", panelId: panel.id, tabId: id });
-      if (panel.collapsed)
-        dispatch({ type: "collapse", panelId: panel.id, collapsed: false });
-    }
-    return id;
-  }
-  function ideOpen() {
-    return allPanels(state.current).some((p) =>
-      p.tabs.some((t) => t.plugin === ideProject.id),
-    );
-  }
-  /**
-   * As in VS Code: shows and focuses the IDE terminal of the current code file's project;
-   * when that terminal already has focus, minimizes the bottom panel and returns to the code.
-   */
-  function toggleTerminal() {
-    if (!ideOpen()) return;
-    const code = currentCode();
-    const path = code ? getDocument(code).path : null;
-    const project = path ? (projectFor(path)?.id ?? null) : null;
-    const found = idePanelOf(project) ?? idePanelOf(null);
-    if (
-      found &&
-      !found.panel.collapsed &&
-      found.panel.active === found.tab &&
-      getPanel(found.tab)?.view === "terminal" &&
-      state.current.focused === found.panel.id
-    ) {
-      dispatch({ type: "collapse", panelId: found.panel.id, collapsed: true });
-      const editor = codePanel();
-      if (editor) dispatch({ type: "activate", panelId: editor.id });
-      return;
-    }
-    const at = found ? getPanel(found.tab)?.project : project;
-    const root = (at && getProject(at)?.root) || path;
-    if (!showPanel(root ?? null, "terminal", true))
-      report("There is no room for the IDE panel here");
-  }
-  /**
-   * Ctrl+Shift+E/F/G/D, as in VS Code: shows that view of the project's sidebar, restoring a
-   * minimized one, and focuses it; pressed while it is shown and focused, the sidebar
-   * minimizes and the code editors take the focus, as its activity icon does.
-   */
-  function showSidebar(view: "explorer" | "search" | "scm" | "debug") {
-    if (!ideOpen()) return;
-    if (view === "scm" && !enabled("sourceControl")) return;
-    if (view === "debug" && !enabled("debugging")) return;
-    const project = currentProject();
-    const panel = allPanels(state.current).find((p) =>
-      p.tabs.some((t) => t.plugin === ideProject.id && t.id === project),
-    );
-    if (!project || !panel) return;
-    if (
-      !panel.collapsed &&
-      getProject(project)?.view === view &&
-      state.current.focused === panel.id
-    ) {
-      dispatch({ type: "collapse", panelId: panel.id, collapsed: true });
-      const editor = codePanel();
-      if (editor) dispatch({ type: "activate", panelId: editor.id });
-      return;
-    }
-    setView(project, view);
-    if (panel.collapsed)
-      dispatch({ type: "collapse", panelId: panel.id, collapsed: false });
-    dispatch({ type: "activate", panelId: panel.id });
-  }
   /** Opens a drawing or diagram file; `null` shows the module's open dialog. */
   async function openBound(module: FileModule, path: string | null = null) {
     try {
@@ -2356,243 +1285,6 @@ export default function App() {
       report(e);
       return false;
     }
-  }
-  function pluginOf(id: string) {
-    const tab = allPanels(state.current)
-      .flatMap((p) => p.tabs)
-      .find((t) => t.id === id);
-    return registry.get(tab?.plugin ?? textEditor.id)!;
-  }
-  async function confirmClose(ids: string[]) {
-    for (const id of ids) {
-      const plugin = pluginOf(id);
-      await plugin.settle?.(id);
-      while (!plugin.beforeClose(id)) {
-        const result = await ask(
-          "Unsaved changes",
-          `Save changes to ${plugin.title(id)}?`,
-          ["Save", "Discard", "Cancel"],
-        );
-        if (
-          result === "Cancel" ||
-          (result === "Save" &&
-            !(await (plugin.save ? plugin.save(id) : save(id))))
-        )
-          return false;
-        if (result === "Discard") break;
-        // If typing continued while a native save dialog was open, ask again for those edits.
-      }
-    }
-    return true;
-  }
-  /** `keepPages`: a Text Editor panel losing its last tab keeps a page (not for Close Panel). */
-  async function close(ids: string[], keepPages = true) {
-    if (closing.current) return;
-    closing.current = true;
-    // The IDE's own parts have no close buttons and close together.
-    ids = [
-      ...new Set(
-        ids.flatMap((id) => {
-          const project = ideOf(id);
-          return project ? [id, ...ideTabs(project)] : [id];
-        }),
-      ),
-    ];
-    const all = allPanels(state.current);
-    const ideStays = all.some((p) =>
-      p.tabs.some((t) => t.plugin === ideProject.id && !ids.includes(t.id)),
-    );
-    // The last IDE takes its code editors and comparisons with it; one of two IDEs takes
-    // those in its own part of the window.
-    const closingIdes = ids.filter((id) => pluginOf(id) === ideProject);
-    const region = new Set(
-      ideStays ? closingIdes.flatMap((id) => ideRegion(id)) : [],
-    );
-    if (closingIdes.length)
-      ids = [
-        ...new Set([
-          ...ids,
-          ...all.flatMap((p) =>
-            isCode(p) && (!ideStays || region.has(p.id))
-              ? p.tabs.map((t) => t.id)
-              : [],
-          ),
-        ]),
-      ];
-    // A file split into views stays open with what is left: a view that stays takes the
-    // place of the document's own tab, and closes in its stead.
-    for (const id of [...ids]) {
-      if (pluginOf(id) !== codeEditor) continue;
-      const stays = viewsOfDocument(id).find(
-        (view) => panelWith(view) && !ids.includes(view),
-      );
-      if (!stays) continue;
-      dispatch({
-        type: "swapTabs",
-        first: { id, plugin: codeEditor.id },
-        second: { id: stays, plugin: codeView.id },
-      });
-      ids = ids.map((other) => (other === id ? stays : other));
-    }
-    // Views go before their document.
-    ids = [
-      ...ids.filter((id) => viewDocument(id)),
-      ...ids.filter((id) => !viewDocument(id)),
-    ];
-    const wasCode = allPanels(state.current).some(
-      (p) => p.id === state.current.focused && isCode(p),
-    );
-    try {
-      if (!(await confirmClose(ids))) return;
-      // Otherwise a code area closing its last tab keeps an empty area, as in VS Code; one of
-      // several editor groups goes.
-      const groupStays = () =>
-        allPanels(state.current).some(
-          (p) => isCode(p) && p.tabs.some((t) => !ids.includes(t.id)),
-        );
-      if (ideStays)
-        for (const panel of allPanels(state.current)) {
-          if (
-            !isCode(panel) ||
-            region.has(panel.id) ||
-            panel.tabs.some((t) => !ids.includes(t.id))
-          )
-            continue;
-          if (groupStays()) continue;
-          const empty = panel.tabs.find((t) => isEmptyArea(t.id));
-          if (empty) {
-            ids = ids.filter((id) => id !== empty.id);
-            continue;
-          }
-          const code = codeEditor.create();
-          markEmptyArea(code);
-          dispatch({ type: "activate", panelId: panel.id });
-          if (
-            !dispatch({
-              type: "open",
-              tab: { id: code, plugin: codeEditor.id },
-              panelId: crypto.randomUUID(),
-              splitId: crypto.randomUUID(),
-              mode: "tab",
-            })
-          )
-            codeEditor.dispose(code);
-        }
-      // A Text Editor panel closing its last tab stays a page to write on, as in Sublime Text.
-      if (keepPages)
-        for (const panel of allPanels(state.current)) {
-          if (
-            isCode(panel) ||
-            panel.tabs.some((t) => !ids.includes(t.id)) ||
-            !panel.tabs.some((t) => t.plugin === textEditor.id)
-          )
-            continue;
-          // An editor group with nothing left goes; its line goes with it.
-          const group = grouped(panel);
-          if (
-            group &&
-            panels(group).some(
-              (p) =>
-                p.id !== panel.id && p.tabs.some((t) => !ids.includes(t.id)),
-            )
-          )
-            continue;
-          const page = panel.tabs.find((t) => isBlank(t.id));
-          if (page) {
-            ids = ids.filter((id) => id !== page.id);
-            continue;
-          }
-          const fresh = textEditor.create();
-          markBlank(fresh);
-          dispatch({ type: "activate", panelId: panel.id });
-          if (
-            !dispatch({
-              type: "open",
-              tab: { id: fresh, plugin: textEditor.id },
-              panelId: crypto.randomUUID(),
-              splitId: crypto.randomUUID(),
-              mode: "tab",
-            })
-          )
-            textEditor.dispose(fresh);
-        }
-      await snapshotQueue.current;
-      for (const id of ids) {
-        const plugin = pluginOf(id);
-        if (
-          isTauri() &&
-          (plugin === textEditor ||
-            plugin === codeEditor ||
-            fileModules.some((m) => m.plugin === plugin))
-        ) {
-          await native("remove_snapshot", { id });
-          await native("watch_document", { id, path: null });
-        }
-        const read = plugin === diffPlugin ? diffDocument(id) : null;
-        dispatch({ type: "close", tabId: id });
-        plugin.dispose(id);
-        // The document a comparison read for itself went with it.
-        if (read && !hasDocument(read) && isTauri())
-          await native("watch_document", { id: read, path: null });
-      }
-      // The focus stays among the code editors when a group goes.
-      const editor = wasCode && codePanel();
-      if (
-        editor &&
-        !allPanels(state.current).some(
-          (p) => p.id === state.current.focused && isCode(p),
-        )
-      )
-        dispatch({ type: "activate", panelId: editor.id });
-    } catch (e) {
-      report(e);
-    } finally {
-      closing.current = false;
-    }
-  }
-  /**
-   * Closes the focused module: every tab of its panel. A part of an IDE (its code editors
-   * included) closes the whole IDE, after asking.
-   */
-  async function closeModule() {
-    const panel = allPanels(state.current).find(
-      (p) => p.id === state.current.focused,
-    );
-    if (!panel) return;
-    // The agents panel only minimizes: closing it would end every session in it.
-    if (pluginOf(panel.active) === ideAgent) return hideAgents(panel.active);
-    const part = panel.tabs.map((t) => ideOf(t.id)).find(Boolean);
-    const path =
-      pluginOf(panel.active) === codeEditor
-        ? getDocument(panel.active).path
-        : null;
-    const project =
-      part ??
-      (isCode(panel) && hasIde()
-        ? ((path && projectFor(path)?.id) ??
-          allPanels(state.current)
-            .flatMap((p) => p.tabs)
-            .find((t) => t.plugin === ideProject.id)?.id ??
-          null)
-        : null);
-    // A Text Editor closes with all its editor groups.
-    const group = grouped(panel);
-    if (!project)
-      return close(
-        (group ? panels(group) : [panel]).flatMap((p) =>
-          p.tabs.map((t) => t.id),
-        ),
-        false,
-      );
-    const others = allPanels(state.current).some((p) =>
-      p.tabs.some((t) => t.plugin === ideProject.id && t.id !== project),
-    );
-    const answer = await ask(
-      "Close IDE",
-      `Close the IDE of ${ideProject.title(project)}${others ? "" : " and its code editors"}?`,
-      ["Close IDE", "Cancel"],
-    );
-    if (answer === "Close IDE") await close(ideTabs(project));
   }
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) =>
