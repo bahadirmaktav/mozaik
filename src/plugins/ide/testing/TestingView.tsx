@@ -340,9 +340,10 @@ export function Testing({ project }: { project: Project }) {
             event.preventDefault();
             setMarks(select(selection, order, next, { shift: event.shiftKey }));
             // The rows' buttons are in the order's order.
-            event.currentTarget
-              .querySelectorAll<HTMLElement>(".todo-group, .testing-test")
-              [index]?.focus();
+            const rows = event.currentTarget.querySelectorAll<HTMLElement>(
+              ".todo-group, .testing-test",
+            );
+            rows[index]?.focus();
           } else if (
             (event.key === "ArrowRight" || event.key === "ArrowLeft") &&
             selected?.startsWith(SUITE)

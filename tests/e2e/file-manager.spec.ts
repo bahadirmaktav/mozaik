@@ -115,7 +115,8 @@ async function installFakeBackend(page: Page) {
       const path = join(p, name);
       if (nodes.has(path))
         throw new Error(`An item named “${name}” already exists`);
-      d ? dir(path) : add(path, { size: 0 });
+      if (d) dir(path);
+      else add(path, { size: 0 });
       return entry(path);
     };
     fs.fileSystem.rename = async (path: string, name: string) => {

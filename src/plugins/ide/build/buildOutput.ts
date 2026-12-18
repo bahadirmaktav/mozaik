@@ -36,6 +36,7 @@ function resolve(base: string, relative: string) {
 
 /** A problem a line names, with relative paths resolved against `base`. */
 export function problemIn(line: string, base: string): BuildProblem | null {
+  // eslint-disable-next-line no-control-regex -- terminal colors start with ESC
   const text = line.replace(/\x1b\[[0-9;]*m/g, "");
   const gnu = GNU.exec(text);
   const msvc = gnu ? null : MSVC.exec(text);
@@ -60,7 +61,7 @@ export function problems(output: string, source: string, build: string) {
   const lines = output.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     const cmake = CMAKE.exec(lines[i]);
-    let problem: BuildProblem | null = null;
+    let problem: BuildProblem | null;
     if (cmake) {
       const body: string[] = [];
       while (i + 1 < lines.length && /^\s+\S/.test(lines[i + 1]))

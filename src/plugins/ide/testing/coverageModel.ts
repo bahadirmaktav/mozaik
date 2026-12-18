@@ -42,8 +42,9 @@ function resolve(base: string, path: string) {
   const windows = /^[A-Za-z]:/.test(full);
   const parts: string[] = [];
   for (const part of full.split(/[\\/]/))
-    if (part === "..") parts.length > 1 && parts.pop();
-    else if (part !== "." && (part || !parts.length)) parts.push(part);
+    if (part === "..") {
+      if (parts.length > 1) parts.pop();
+    } else if (part !== "." && (part || !parts.length)) parts.push(part);
   return parts.join(windows ? "\\" : "/");
 }
 
