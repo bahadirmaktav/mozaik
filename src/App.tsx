@@ -120,7 +120,8 @@ import {
 import { Launcher, type AddMode } from "./components/Launcher";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { FolderBrowser } from "./components/FolderBrowser";
-import { Settings, type SettingsTab } from "./workspace/Settings";
+import { Settings } from "./workspace/Settings";
+import type { SettingsTab } from "./workspace/settingsParts";
 import {
   defaultFontSizes,
   defaultPreferences,

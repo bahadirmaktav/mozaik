@@ -7,16 +7,14 @@ import {
   type PointerEvent,
 } from "react";
 import { isTauri } from "@tauri-apps/api/core";
-import type { ViewProps } from "../contract";
+import { type ViewProps } from "../contract";
 import { keysOf, matches } from "../../workspace/keybindings";
 import { useCommands } from "../../workspace/commands";
-import { Dialog } from "../../components/Dialog";
 import { InlineName } from "../../components/InlineName";
 import { WidthResizer } from "../../components/WidthResizer";
 import {
   BackIcon,
   ComputerIcon,
-  DriveIcon,
   FileIcon,
   FolderIcon,
   ForwardIcon,
@@ -29,28 +27,14 @@ import {
   fileSystem,
   isDirectory,
   isShortcut,
-  type Conflict,
-  type Drive,
   type FileEntry,
-  type Failure,
   type TransferMode,
 } from "../../services/filesystem";
-import { pins, usePins, type Pin } from "../../services/pins";
+import { pins, usePins } from "../../services/pins";
 import { record, redo, undo, useFileHistory } from "../../files/history";
-import { moduleFiles, terminals, textFiles } from "../contract/workspace";
+import { terminals, textFiles } from "../contract/workspace";
 import { windowBackend } from "../../services/windows";
 import { pathKey, plainPath } from "../../lib/paths";
-
-/**
- * Other files open in a Text Editor of the workspace (`panelId`: the one dropped on), else
- * as tabs beside the File Manager `from`; the workspace sends those that are not text to
- * their default application.
- */
-async function openFiles(paths: string[], panelId?: string, from?: string) {
-  const rest = paths.filter((path) => !moduleFiles.open(path));
-  if (rest.length && !textFiles.open(rest, panelId, from))
-    for (const path of rest) await fileSystem.open(path);
-}
 import {
   back,
   forward,
@@ -86,64 +70,25 @@ import {
 } from "./model";
 import { select } from "../../lib/selection";
 import { setClipboard } from "../../files/clipboard";
-import {
-  Menu,
-  Popup,
-  useDismiss,
-  usePlacement,
-  type MenuItem,
-} from "../../components/Menu";
+import { Menu, type MenuItem } from "../../components/Menu";
 import { useModuleZoom } from "../../workspace/moduleZoom";
-
-const BASE_ROW = 26,
-  // Rows drawn past the visible ones, so fast scrolling does not show gaps.
-  OVERSCAN = 24,
-  // Empty space under the last row, to right-click on in a full list.
-  TRAILING_ROWS = 3,
-  PINS_ASIDE_MIN = 380,
-  PINS_LIST_MIN = 220;
-const message = (error: unknown) => String(error).replace(/^Error: /, "");
-const editable = (target: EventTarget | null) =>
-  target instanceof HTMLElement &&
-  (target.isContentEditable ||
-    ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
-/** The pointer is on the list's empty space, not on a row. */
-const emptySpace = (event: { target: EventTarget }) =>
-  !(event.target as Element).closest?.(".fm-row");
-const failures = (verb: string, failed: Failure[]) =>
-  `${verb} ${failed.length === 1 ? "1 item" : `${failed.length} items`} failed: ${failed
-    .slice(0, 3)
-    .map((f) => `${f.name}: ${f.error}`)
-    .join("; ")}${failed.length > 3 ? "; …" : ""}`;
-
-/** A name typed in the list: a new file or folder at its top, or a row renamed in place. */
-type Naming = { kind: "file" | "folder" } | { kind: "rename"; path: string };
-type Prompt =
-  | {
-      kind: "conflict";
-      conflict: Conflict;
-      remaining: number;
-      mode: TransferMode;
-      resolve: (decision: Decision) => void;
-    }
-  | {
-      kind: "confirm";
-      title: string;
-      message: string;
-      action: string;
-      resolve: (ok: boolean) => void;
-    };
-type Drag = {
-  pointer: number;
-  x: number;
-  y: number;
-  paths: string[];
-  started: boolean;
-  target: string | null;
-  /** A Text Editor panel under the pointer, which opens the dragged files. */
-  panel: string | null;
-  valid: boolean;
-};
+import {
+  BASE_ROW,
+  PINS_ASIDE_MIN,
+  PINS_LIST_MIN,
+  type Prompt,
+  type Naming,
+  type Drag,
+  message,
+  openFiles,
+  failures,
+  editable,
+  OVERSCAN,
+  emptySpace,
+  TRAILING_ROWS,
+} from "./parts";
+import { cancelPrompt, PromptDialog } from "./PromptDialog";
+import { PinSidebar, Drives, PinMenu } from "./Sidebar";
 
 export default function FileManagerView({
   instanceId: id,
@@ -1483,361 +1428,5 @@ export default function FileManagerView({
       )}
       {prompt && <PromptDialog prompt={prompt} />}
     </div>
-  );
-}
-
-function cancelPrompt(prompt: Prompt | null) {
-  if (prompt?.kind === "conflict") prompt.resolve("cancel");
-  if (prompt?.kind === "confirm") prompt.resolve(false);
-}
-function PromptDialog({ prompt }: { prompt: Prompt }) {
-  const [all, setAll] = useState(false);
-  if (prompt.kind === "confirm")
-    return (
-      <Dialog title={prompt.title} onCancel={() => prompt.resolve(false)}>
-        <p>{prompt.message}</p>
-        <div className="dialog-actions">
-          <button data-autofocus onClick={() => prompt.resolve(false)}>
-            Cancel
-          </button>
-          <button className="danger" onClick={() => prompt.resolve(true)}>
-            {prompt.action}
-          </button>
-        </div>
-      </Dialog>
-    );
-  const { conflict, remaining } = prompt;
-  const kind = (directory: boolean) => (directory ? "folder" : "file");
-  const decide = (resolution: "replace" | "keepBoth" | "skip") =>
-    prompt.resolve({ resolution, all });
-  return (
-    <Dialog
-      title="Item already exists"
-      onCancel={() => prompt.resolve("cancel")}
-    >
-      <p>
-        A {kind(conflict.targetDirectory)} named “{conflict.name}” already
-        exists in the destination. Replace moves the existing{" "}
-        {kind(conflict.targetDirectory)} to the Trash.
-      </p>
-      {remaining > 0 && (
-        <label className="fm-apply-all">
-          <input
-            type="checkbox"
-            checked={all}
-            onChange={(e) => setAll(e.target.checked)}
-          />{" "}
-          Do this for the remaining {remaining}{" "}
-          {remaining === 1 ? "conflict" : "conflicts"}
-        </label>
-      )}
-      <div className="dialog-actions">
-        <button onClick={() => prompt.resolve("cancel")}>Cancel</button>
-        <button data-autofocus onClick={() => decide("skip")}>
-          Skip
-        </button>
-        <button onClick={() => decide("keepBoth")}>Keep both</button>
-        <button className="danger" onClick={() => decide("replace")}>
-          Replace
-        </button>
-      </div>
-    </Dialog>
-  );
-}
-
-function PinMenu({
-  x,
-  y,
-  current,
-  isPinned,
-  onActivate,
-  onToggle,
-  onError,
-  onClose,
-}: {
-  x: number;
-  y: number;
-  current: string | null;
-  isPinned: (path: string) => boolean;
-  onActivate: (path: string, kind: string) => void;
-  onToggle: (path: string) => void;
-  onError: (error: unknown) => void;
-  onClose: () => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const { pins: list, error } = usePins();
-  const [naming, setNaming] = useState<string | null>(null);
-  useDismiss(ref, onClose);
-  const position = usePlacement(ref, x, y);
-  useEffect(() => {
-    ref.current?.querySelector<HTMLButtonElement>("button")?.focus();
-  }, []);
-  const guard = (work: Promise<unknown>) => void work.catch(onError);
-  return (
-    <Popup
-      ref={ref}
-      label="Pinned items"
-      role="dialog"
-      style={position}
-      onClose={onClose}
-    >
-      <div className="pin-list">
-        {list.map((pin, index) => (
-          <div
-            key={pin.id}
-            className={`pin-row ${pin.missing ? "missing" : ""}`}
-          >
-            {naming === pin.id ? (
-              <PinNaming pin={pin} onDone={() => setNaming(null)} />
-            ) : (
-              <button
-                className="pin-open"
-                title={pin.missing ? `${pin.path} (missing)` : pin.path}
-                disabled={pin.missing}
-                onClick={() => onActivate(pin.path, pin.kind)}
-              >
-                <span className="fm-icon">
-                  {pin.kind === "directory" ? <FolderIcon /> : <FileIcon />}
-                </span>
-                <span className="fm-label">{pin.name}</span>
-                {pin.missing && <span className="pin-missing">Missing</span>}
-              </button>
-            )}
-            <button
-              aria-label={`Rename ${pin.name}`}
-              title="Rename"
-              onClick={() => setNaming(pin.id)}
-            >
-              ✎
-            </button>
-            <button
-              aria-label={`Move ${pin.name} up`}
-              disabled={index === 0}
-              onClick={() => guard(pins.move(pin.id, -1))}
-            >
-              ▲
-            </button>
-            <button
-              aria-label={`Move ${pin.name} down`}
-              disabled={index === list.length - 1}
-              onClick={() => guard(pins.move(pin.id, 1))}
-            >
-              ▼
-            </button>
-            <button
-              aria-label={`Unpin ${pin.name}`}
-              onClick={() => guard(pins.remove(pin.id))}
-            >
-              ×
-            </button>
-          </div>
-        ))}
-        {!list.length && (
-          <p className="muted pin-empty">
-            Nothing pinned. Right-click a file or folder and choose Pin.
-          </p>
-        )}
-        {error && <p className="pin-error">{error}</p>}
-      </div>
-      {current && (
-        <button className="pin-current" onClick={() => onToggle(current)}>
-          {isPinned(current) ? "Unpin this folder" : "Pin this folder"}
-        </button>
-      )}
-    </Popup>
-  );
-}
-
-/** A pin's name typed in its row; the file keeps its own. Cleared, the file's name shows. */
-function PinNaming({ pin, onDone }: { pin: Pin; onDone: () => void }) {
-  return (
-    <span className="pin-naming">
-      <InlineName
-        label={`Name for ${pin.name}`}
-        initial={pin.name}
-        submit={(name) =>
-          pins.rename(pin.id, name).then(
-            () => null,
-            (e) => message(e),
-          )
-        }
-        onDone={onDone}
-      />
-    </span>
-  );
-}
-
-/** Pinned items at the left of the panel, as a file explorer's quick access. */
-function PinSidebar({
-  width,
-  current,
-  dropTarget,
-  isPinned,
-  onActivate,
-  onToggle,
-  onError,
-}: {
-  width: number;
-  current: string | null;
-  dropTarget: string | null;
-  isPinned: (path: string) => boolean;
-  onActivate: (path: string, kind: string) => void;
-  onToggle: (path: string) => void;
-  onError: (error: unknown) => void;
-}) {
-  const { pins: list, error } = usePins();
-  const [naming, setNaming] = useState<string | null>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number; pin: Pin } | null>(
-    null,
-  );
-  const guard = (work: Promise<unknown>) => void work.catch(onError);
-  const items = (pin: Pin): MenuItem[] => {
-    const index = list.findIndex((p) => p.id === pin.id);
-    return [
-      {
-        label: "Open",
-        disabled: pin.missing,
-        action: () => onActivate(pin.path, pin.kind),
-      },
-      {
-        label: "Rename",
-        shortcut: keysOf("files.rename"),
-        action: () => setNaming(pin.id),
-      },
-      "separator",
-      {
-        label: "Move Up",
-        disabled: index === 0,
-        action: () => guard(pins.move(pin.id, -1)),
-      },
-      {
-        label: "Move Down",
-        disabled: index === list.length - 1,
-        action: () => guard(pins.move(pin.id, 1)),
-      },
-      "separator",
-      { label: "Unpin", action: () => guard(pins.remove(pin.id)) },
-    ];
-  };
-  return (
-    <aside className="fm-pins" aria-label="Pinned items" style={{ width }}>
-      <ul>
-        {list.map((pin) => (
-          <li
-            key={pin.id}
-            className={`pin-row ${pin.missing ? "missing" : ""}${
-              dropTarget === pin.path ? " drop-ok" : ""
-            }`}
-            data-drop-directory={
-              pin.kind === "directory" && !pin.missing ? pin.path : undefined
-            }
-            onContextMenu={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setMenu({ x: e.clientX, y: e.clientY, pin });
-            }}
-          >
-            {naming === pin.id ? (
-              <PinNaming pin={pin} onDone={() => setNaming(null)} />
-            ) : (
-              <button
-                className="pin-open"
-                title={pin.missing ? `${pin.path} (missing)` : pin.path}
-                disabled={pin.missing}
-                onClick={() => onActivate(pin.path, pin.kind)}
-                onKeyDown={(e) => {
-                  if (matches(e.nativeEvent, "files.rename")) {
-                    e.preventDefault();
-                    setNaming(pin.id);
-                  }
-                }}
-              >
-                <span className="fm-icon">
-                  {pin.kind === "directory" ? <FolderIcon /> : <FileIcon />}
-                </span>
-                <span className="fm-label">{pin.name}</span>
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-      {!list.length && (
-        <p className="muted pin-empty">
-          Nothing pinned. Right-click a file or folder and choose Pin.
-        </p>
-      )}
-      {error && <p className="pin-error">{error}</p>}
-      {current && (
-        <button className="pin-current" onClick={() => onToggle(current)}>
-          {isPinned(current) ? "Unpin this folder" : "Pin this folder"}
-        </button>
-      )}
-      {menu && (
-        <Menu
-          label={`Pinned item ${menu.pin.name}`}
-          items={items(menu.pin)}
-          x={menu.x}
-          y={menu.y}
-          onClose={() => setMenu(null)}
-        />
-      )}
-    </aside>
-  );
-}
-
-/** The This PC page: the drives with their used space; a click opens one. */
-function Drives({
-  drives,
-  onOpen,
-}: {
-  drives: Drive[] | null;
-  onOpen: (path: string) => void;
-}) {
-  if (!drives) return <p className="fm-state muted">Loading…</p>;
-  return (
-    <ul className="fm-drives" aria-label="Drives">
-      {drives.map((drive) => {
-        const used =
-          drive.total && drive.free !== null
-            ? (drive.total - drive.free) / drive.total
-            : null;
-        return (
-          <li key={drive.path}>
-            <button
-              className="fm-drive"
-              title={drive.path}
-              onClick={() => onOpen(drive.path)}
-            >
-              <span className="fm-drive-icon">
-                <DriveIcon />
-              </span>
-              <span className="fm-drive-text">
-                <span className="fm-label">{drive.name}</span>
-                {used !== null && (
-                  <span
-                    className={`fm-drive-bar${used > 0.9 ? " full" : ""}`}
-                    role="meter"
-                    aria-label={`${drive.name} used`}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={Math.round(used * 100)}
-                  >
-                    <span style={{ width: `${used * 100}%` }} />
-                  </span>
-                )}
-                <span className="fm-drive-space muted">
-                  {drive.total !== null && drive.free !== null
-                    ? `${formatSize(drive.free)} free of ${formatSize(drive.total)}`
-                    : drive.kind === "network"
-                      ? "Network drive"
-                      : "Not available"}
-                </span>
-              </span>
-            </button>
-          </li>
-        );
-      })}
-      {!drives.length && <p className="fm-state muted">No drives found.</p>}
-    </ul>
   );
 }
