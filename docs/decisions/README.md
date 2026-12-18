@@ -30,6 +30,7 @@ topic. Add each new record here.
 - [003](003-terminal.md): Terminal module (V0.2)
 - [020](020-powershell-prompt.md): PowerShell prompt
 - [023](023-conpty.md): Ship Microsoft's current ConPTY on Windows
+- [054](054-terminal-tab-names.md): Terminal tabs are named by their folder
 
 ## File Manager
 

@@ -64,7 +64,8 @@ These invariants must remain true; their exact terms and exceptions are in
   board (GitLab, JIRA, Git remotes), and only on the user's action. Nothing polls.
 - Only the processes listed under "Processes" may run, started as described there. Rust builds
   every command line from validated choices; the renderer never supplies a program. Add no
-  background command runner, shell integration or tool download.
+  background command runner, tool download or shell integration beyond the folder report that
+  names a terminal's tab (`054`).
 - Git writes are only staging, unstaging and discarding in Source Control, and the fixed
   commands in Mozaik-owned task folders. Never remove a dirty or unpushed task folder.
 - The File Manager never deletes permanently without an explicit confirmed action and never

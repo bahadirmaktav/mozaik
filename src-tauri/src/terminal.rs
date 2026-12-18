@@ -736,40 +736,6 @@ pub struct Started {
     warning: Option<String>,
 }
 
-/// Windows PowerShell or PowerShell 7, the shells the prompt setting applies to.
-fn powershell(program: &str) -> bool {
-    Path::new(program).file_stem().is_some_and(|s| {
-        matches!(
-            s.to_string_lossy().to_lowercase().as_str(),
-            "pwsh" | "powershell"
-        )
-    })
-}
-/// Runs the prompt script after the user's profile and stays interactive. The text goes
-/// encoded, never joined into a command line, and as a command it is not subject to the
-/// script execution policy (Windows PowerShell's default refuses every `-File`).
-fn prompt_args(script: &str) -> [String; 3] {
-    let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    ["-NoExit".into(), "-EncodedCommand".into(), base64(&utf16)]
-}
-fn base64(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let n = chunk
-            .iter()
-            .enumerate()
-            .fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
-        for i in 0..4 {
-            text.push(if i <= chunk.len() {
-                DIGITS[(n >> (18 - 6 * i) & 63) as usize] as char
-            } else {
-                '='
-            });
-        }
-    }
-    text
-}
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn create_terminal(
@@ -819,17 +785,16 @@ pub async fn create_terminal(
                     None
                 }
             };
-            let script = match (prompt, agent) {
-                (Some(prompt), Some(agent)) => Some(format!("{prompt}\n{}", agent.command())),
-                (prompt, None) => prompt,
-                (None, Some(agent)) => Some(agent.command().to_owned()),
-            };
-            if let Some(script) = script {
-                shell.args.extend(prompt_args(&script));
+            let mut script = prompt.map_or_else(String::new, |prompt| prompt + "\n");
+            script.push_str(REPORT_FOLDER);
+            script.push_str(agent.map_or("", Agent::command));
+            shell.args.extend(prompt_args(&script));
+        } else if interactive {
+            shell.env.extend(folder_env(&shell.id));
+            if let Some(agent) = agent {
+                shell.args.extend(agent_args(&shell.id, agent));
+                shell.env.extend(agent_env(&shell.id));
             }
-        } else if let Some(agent) = agent {
-            shell.args.extend(agent_args(&shell.id, agent));
-            shell.env.extend(agent_env(&shell.id));
         }
         if let Some(agent) = agent {
             shell.name = agent.name().to_owned();
@@ -882,6 +847,9 @@ pub fn ack_terminal(
 pub fn close_terminal(window: WebviewWindow, sessions: State<TerminalSessions>, id: String) {
     sessions.close(window.label(), &id);
 }
+
+mod prompt;
+use prompt::*;
 
 #[cfg(test)]
 mod tests;

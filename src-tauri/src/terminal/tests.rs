@@ -260,3 +260,51 @@ fn closing_terminates_a_running_shell_and_window_cleanup_closes_all() {
     assert!(events.recv_timeout(Duration::from_secs(10)).is_ok());
     assert!(lock(&sessions.sessions).is_empty());
 }
+
+/// Every real shell of this computer that can report its folder does, at the start and after
+/// `cd`, through the same pseudoterminal the app uses.
+#[test]
+fn shells_report_their_folder_with_each_prompt() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("first-folder");
+    std::fs::create_dir_all(first.join("second-folder")).unwrap();
+    let (shells, _) = available_shells();
+    let mut checked = 0;
+    for mut shell in shells {
+        if powershell(&shell.id) {
+            shell.args.extend(prompt_args(REPORT_FOLDER));
+        } else if let Some(variable) = folder_env(&shell.id) {
+            shell.env.push(variable);
+        } else {
+            continue;
+        }
+        checked += 1;
+        let sessions = TerminalSessions::default();
+        let id = uuid::Uuid::new_v4().to_string();
+        let (sender, events) = mpsc::channel();
+        let sender = Mutex::new(sender);
+        sessions
+            .start("main", &id, &shell, &first, 200, 24, move |event| {
+                let _ = lock(&sender).send(event);
+            })
+            .unwrap();
+        if cfg!(windows) {
+            collect(&events, |text, _| text.contains("\x1b[6n"));
+            sessions.write("main", &id, "\x1b[1;1R").unwrap();
+        }
+        // The report's own text: the folder's name right before its closing quote or escape.
+        let reported = |text: &str, name: &str| {
+            text.split("\x1b]9;9;").skip(1).any(|rest| {
+                let end = rest.find(['\x1b', '\x07']).unwrap_or(rest.len());
+                rest[..end].trim_matches('"').ends_with(name)
+            })
+        };
+        let (text, _) = collect(&events, |text, _| reported(text, "first-folder"));
+        assert!(reported(&text, "first-folder"), "{}: {text:?}", shell.name);
+        sessions.write("main", &id, "cd second-folder\r").unwrap();
+        let (text, _) = collect(&events, |text, _| reported(text, "second-folder"));
+        assert!(reported(&text, "second-folder"), "{}: {text:?}", shell.name);
+        sessions.close("main", &id).join().unwrap();
+    }
+    assert!(checked > 0);
+}

@@ -9,8 +9,10 @@ export interface TerminalSession {
   id: string;
   status: TerminalStatus;
   shell: string;
-  /** The name the user gave its tab, shown instead of the shell's. */
+  /** The name the user gave its tab, shown instead of the folder's. */
   name: string | null;
+  /** The folder the shell is in, as it reports with each prompt; it names the tab. */
+  folder: string | null;
   error: string | null;
   exitCode: number | null;
   /** Working directory to start in; null is the home directory. */
@@ -82,6 +84,7 @@ export function createSession(
     status: output === null ? "starting" : "running",
     shell: output ?? "Terminal",
     name: null,
+    folder: null,
     error: null,
     exitCode: null,
     directory,
@@ -102,6 +105,7 @@ export function adoptSession(id: string, shell: string) {
     status: "starting",
     shell,
     name: null,
+    folder: null,
     error: null,
     exitCode: null,
     directory: null,
@@ -137,16 +141,49 @@ export function updateSession(id: string, change: Partial<TerminalSession>) {
 export function onDispose(id: string, dispose: () => void) {
   store.disposers.set(id, dispose);
 }
+const folderName = (path: string) =>
+  path
+    .replace(/[\\/]+$/, "")
+    .split(/[\\/]/)
+    .pop() || path;
+/** The folder in a shell's OSC 9;9 (a path) or OSC 7 (a file address) report. */
+export function reportedFolder(text: string): string | null {
+  let path = text.trim().replace(/^"(.*)"$/, "$1");
+  if (/^file:/i.test(path)) {
+    try {
+      path = decodeURIComponent(path.replace(/^file:(\/\/[^/]*)?/i, ""));
+    } catch {
+      return null;
+    }
+    if (/^\/[A-Za-z]:/.test(path)) path = path.slice(1);
+  }
+  // Anything a terminal prints can look like a report: only a plain path names the tab.
+  return /^([\\/]|[A-Za-z]:)/.test(path) &&
+    path.length <= 4096 &&
+    !/\p{Cc}/u.test(path)
+    ? path
+    : null;
+}
+export function setSessionFolder(id: string, text: string) {
+  const folder = reportedFolder(text);
+  if (folder && sessions.get(id) && getSession(id).folder !== folder)
+    updateSession(id, { folder });
+}
 export function sessionTitle(id: string) {
   const session = getSession(id);
-  const name = session.name ?? session.shell;
+  // A coding agent, a program and an output are named by what runs, not by where.
+  const shell =
+    !session.agent && !session.run && !session.output && !session.adopted;
+  const name =
+    session.name ??
+    (shell && session.folder ? folderName(session.folder) : session.shell);
   return session.status === "exited"
     ? `${name} (exited)`
     : session.status === "failed"
       ? `${name} (failed)`
       : name;
 }
-/** Names a terminal's tab; an empty name gives back the shell's. */
+/** Names a terminal's tab; an empty name gives back the folder's. */
 export function renameSession(id: string, name: string) {
   updateSession(id, { name: name.trim() || null });
 }

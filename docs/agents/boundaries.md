@@ -121,7 +121,8 @@ These invariants must remain true:
   046 and the Notes tools of decision 009, and sends authenticated requests to a running Mozaik process; it opens no port and starts
   work only on an explicit MCP tool call. Settings → General → MCP may run `codex`/`claude`
   `--version` and their fixed `mcp get/add/remove mozaik` commands, or edit OpenCode's global
-  config, only to register that server on the user's press (`tasks/mcp_clients.rs`). Do not add background command runners, shell integration,
+  config, only to register that server on the user's press (`tasks/mcp_clients.rs`). Do not add background command runners, shell integration
+  (except the folder report that names a terminal's tab, `docs/decisions/054-terminal-tab-names.md`),
   terminal path/Git indicators, session persistence, SSH management, custom drawing tools,
   PlantUML or other external renderers, MSVC debugging, attach-to-process, remote or container
   debugging, several debug sessions, debugger downloads, test frameworks other than CTest's tests,

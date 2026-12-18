@@ -40,6 +40,7 @@ are left for a later decision.
 
 ## Boundaries kept
 
-No shell integration (OSC 7, cwd tracking, command marks), no prompt or profile written by
+No shell integration (command marks; the folder report came with
+[054](054-terminal-tab-names.md)), no prompt or profile written by
 Mozaik, nothing downloaded. AGENTS.md's ban on terminal path/Git indicators stays: they are
 the user's script output, not Mozaik UI.

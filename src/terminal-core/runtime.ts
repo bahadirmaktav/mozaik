@@ -12,6 +12,7 @@ import {
   onDispose,
   takeOutput,
   updateSession,
+  setSessionFolder,
 } from "./sessions";
 import { currentTerminalFont, onTerminalFont } from "../workspace/fonts";
 import { currentTheme, onTheme, type Theme } from "../workspace/themes";
@@ -123,6 +124,16 @@ function create(id: string): Runtime {
   };
   term.loadAddon(new WebLinksAddon(openLink));
   term.options.linkHandler = { activate: openLink };
+  // The shell's current folder, reported with each prompt, names the tab.
+  term.parser.registerOscHandler(9, (data) => {
+    if (!data.startsWith("9;")) return false;
+    setSessionFolder(id, data.slice(2));
+    return true;
+  });
+  term.parser.registerOscHandler(7, (data) => {
+    setSessionFolder(id, data);
+    return true;
+  });
   const element = document.createElement("div");
   element.className = "terminal-surface";
   const runtime: Runtime = {
@@ -270,6 +281,7 @@ export async function start(id: string, shell: string | null = null) {
       runtime.term.write(`\x1b[33m[${started.warning}]\x1b[0m\r\n`);
     updateSession(id, {
       shell: started.shell,
+      folder: getSession(id).folder ?? started.cwd,
       ...(getStatus(id) === "starting" && { status: "running" }),
     });
     void flush(id, runtime);
