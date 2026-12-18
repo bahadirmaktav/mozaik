@@ -234,6 +234,11 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   JIRA. Description and prompt previews scroll in their own box; the details never scroll
   sideways.
 - A remote JIRA task's merge request description links the issue.
+- **The merge request's description has a fixed form** (2026-12-18): `## Summary`, `## Changes`
+  and `## Tests` (only checks the agent really ran), in the task's language. A remote task's
+  first prompt asks for it in a fenced `merge-request` block beside the `commit` block; without
+  one the agent's answer becomes the summary. It is kept with the session, so a publish tried
+  again says the same, and an open merge request's description is never rewritten.
 
 ## Network and processes
 

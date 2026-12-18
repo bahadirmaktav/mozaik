@@ -12,7 +12,7 @@ use crate::{
     },
     tasks::agents::{
         AgentState, COMMIT_REQUEST, MessageRole, Provider, Session, Sessions, TERMINAL_AUTONOMY,
-        stated_commit,
+        first_prompt, stated_commit,
     },
     terminal::{AGENT_WINDOW, Shell, TerminalEvent, TerminalSessions},
 };
@@ -440,9 +440,9 @@ pub fn open(app: &tauri::AppHandle, session: &Session, prompt: Option<&str>) -> 
         choices.and_then(|start| start.effort.clone()),
     )?;
     let saved = session.provider_session_id.clone();
-    let first = || session.messages.first().map(|message| message.text.trim());
+    let first = first_prompt(session);
+    let first = first.as_deref();
     let no_home = "The agent's data folder was not found";
-
     let terminal = Arc::new(AgentTerminal {
         id: uuid::Uuid::new_v4().to_string(),
         output: Mutex::default(),
@@ -476,7 +476,7 @@ pub fn open(app: &tauri::AppHandle, session: &Session, prompt: Option<&str>) -> 
             // Claude writes a conversation's file with its first prompt, so one without a
             // file (the terminal closed before) starts with the task.
             let file = claude_file(&home, &conversation);
-            let prompt = if file.is_some() { prompt } else { first() };
+            let prompt = if file.is_some() { prompt } else { first };
             let argument = prompt
                 .map(|prompt| prompt_argument(app, task_id, prompt))
                 .transpose()?;
@@ -504,7 +504,7 @@ pub fn open(app: &tauri::AppHandle, session: &Session, prompt: Option<&str>) -> 
         }
         Provider::Codex => {
             let home = agent_home("CODEX_HOME", ".codex").ok_or(no_home)?;
-            let prompt = if saved.is_some() { prompt } else { first() };
+            let prompt = if saved.is_some() { prompt } else { first };
             let argument = prompt
                 .map(|prompt| prompt_argument(app, task_id, prompt))
                 .transpose()?
@@ -524,7 +524,7 @@ pub fn open(app: &tauri::AppHandle, session: &Session, prompt: Option<&str>) -> 
             ("codex", args, argument.is_some())
         }
         Provider::Opencode => {
-            let prompt = if saved.is_some() { prompt } else { first() };
+            let prompt = if saved.is_some() { prompt } else { first };
             // Its events are read from here on; the terminal below only shows the session.
             let server = serve_opencode(app, session, &options, prompt)?;
             served = true;

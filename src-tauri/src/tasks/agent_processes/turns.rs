@@ -245,18 +245,23 @@ pub(crate) fn complete_turn(
     });
     let summary = crate::tasks::agents::without_commit_block(&summary);
     if let Workspace::Remote(mut workspace) = current.workspace.clone() {
-        let description = if let Some(jira) = jira {
-            format!("JIRA: [{}]({})\n\n{}", jira.key, jira.url, summary)
-        } else {
-            summary.clone()
-        };
+        let (summary, written) = crate::tasks::agents::split_merge_request(&summary);
+        // The description is only used until the merge request exists; a later turn without
+        // one keeps what an earlier turn wrote.
+        if written.is_some() || workspace.merge_request_description.is_none() {
+            workspace.merge_request_description =
+                Some(crate::tasks::agents::merge_request_description(
+                    written.as_deref(),
+                    &summary,
+                    jira.map(|jira| (jira.key.as_str(), jira.url.as_str())),
+                ));
+        }
         let pushed_before = workspace.pushed_sha.clone();
         let published = tauri::async_runtime::block_on(crate::tasks::gitlab::publish(
             &app.state::<GitLab>(),
             &mut workspace,
             &title,
             &message,
-            &description,
         ));
         let _ = update(app, task_id, |session| {
             session.end_turn_approvals()?;

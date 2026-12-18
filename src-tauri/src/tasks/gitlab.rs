@@ -566,6 +566,7 @@ impl GitLab {
             merge_request_url: None,
             merge_request_state: None,
             base_sha,
+            merge_request_description: None,
         })
     }
 
@@ -672,7 +673,6 @@ pub async fn publish(
     workspace: &mut RemoteWorkspace,
     title: &str,
     message: &str,
-    description: &str,
 ) -> Result<Published, String> {
     let folder = workspace.cache_path.clone();
     let path = Path::new(&folder);
@@ -736,7 +736,7 @@ pub async fn publish(
                 "source_branch":workspace.source_branch,
                 "target_branch":workspace.target_branch,
                 "title":title,
-                "description":description,
+                "description":workspace.merge_request_description.as_deref().unwrap_or_default(),
                 "remove_source_branch":false,
                 "squash":false
             }),

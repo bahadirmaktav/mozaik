@@ -118,6 +118,9 @@ pub struct RemoteWorkspace {
     /// The commit the clone's source branch started from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_sha: Option<String>,
+    /// What the merge request says, kept for a publish that is tried again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_request_description: Option<String>,
 }
 
 impl RemoteWorkspace {
@@ -828,12 +831,6 @@ pub const TERMINAL_AUTONOMY: &str = concat!(
      you at any time, but is often away: do not stop to ask questions or wait for a confirmation; ",
     work_rules!()
 );
-
-/// Sent to the agent when its turn left changes and no commit message.
-pub const COMMIT_REQUEST: &str = "Your answer has no commit message for the changes you made. Do \
-     not change any files and do not run git commit. Answer only with the commit message for them, \
-     in English and following Conventional Commits 1.0.0, in a fenced code block whose info string \
-     is `commit`.";
 
 #[cfg(test)]
 mod tests;

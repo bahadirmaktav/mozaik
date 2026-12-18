@@ -668,3 +668,24 @@ fn a_local_turn_is_committed_to_the_task_branch_the_main_checkout_sees() {
         .prepare_local_workspace(&task, &repository_text, "main", "task/x", true)
         .unwrap();
 }
+
+#[test]
+fn the_merge_request_gets_the_agents_description_and_the_issue_link() {
+    let answer = "Done.\n\n```merge-request\n## Summary\nA fix.\n\n## Tests\n- none\n```\n\n```commit\nfix: keep it\n```\n";
+    let (message, ours) = commit_message(answer, "Title", None);
+    assert!(ours);
+    assert_eq!(message, "fix: keep it");
+    let (summary, written) = split_merge_request(&without_commit_block(answer));
+    assert_eq!(summary, "Done.");
+    assert_eq!(
+        merge_request_description(written.as_deref(), &summary, Some(("A-1", "https://j/A-1"))),
+        "JIRA: [A-1](https://j/A-1)\n\n## Summary\nA fix.\n\n## Tests\n- none"
+    );
+    // Without the block the answer is the summary; another block is left alone.
+    let (summary, written) = split_merge_request("See\n```rust\nlet a = 1;\n```");
+    assert_eq!(written, None);
+    assert_eq!(
+        merge_request_description(None, &summary, None),
+        "## Summary\n\nSee\n```rust\nlet a = 1;\n```"
+    );
+}

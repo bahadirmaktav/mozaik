@@ -920,7 +920,6 @@ pub async fn task_agent_retry_publish(
         &mut workspace,
         &task.title,
         &message,
-        summary,
     )
     .await?;
     update(&app, &task_id, |session| {
