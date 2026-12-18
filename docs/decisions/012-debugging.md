@@ -122,4 +122,4 @@ The Rust test drives this machine's GDB 16.3 (MinGW) over DAP: line, conditional
 breakpoints, a logpoint, a pretty-printed `std::vector`, evaluation, the program's output and
 exit. lldb-dap, Linux, and the desktop app's UI (gutter, toolbar, hover, console against a
 real adapter) were not exercised in Tauri; see
-[VALIDATION](../VALIDATION.md#v08-debugging-qualification).
+[VALIDATION](../validation/ide-debugging.md#v08-debugging-qualification).

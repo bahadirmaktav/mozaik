@@ -73,4 +73,4 @@ project is not at the top).
 The Rust tests configure and build a real project with this machine's MinGW Clang and MSVC
 (Visual Studio 2022, through `vcvarsall`) and cancel a running build. The desktop app's
 status bar, Output, Run view and clangd with the compilation database were not exercised in
-Tauri; see [VALIDATION](../VALIDATION.md#v07-ide-qualification).
+Tauri; see [VALIDATION](../validation/ide.md#v07-ide-qualification).

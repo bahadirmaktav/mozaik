@@ -59,4 +59,4 @@ line by line, with the sources opened read only. Coverage left the excluded feat
 The parsers are unit tested with LCOV (lcov 1 and 2 function records) and gcovr-style
 Cobertura samples; the view and tab are browser-tested with a scripted backend. A real
 gcovr report of debug-playground in the desktop app is
-[VALIDATION](../VALIDATION.md#v08-debugging-qualification) item 77.
+[VALIDATION](../validation/ide-debugging.md#v08-debugging-qualification) item 77.

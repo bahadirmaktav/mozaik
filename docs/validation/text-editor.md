@@ -1,0 +1,7 @@
+# Native checks: Text Editor
+
+## Text Editor: recent files and folders
+
+1. Open File and Open Folder in a Text Editor list Browse… and what the Text Editor opened last,
+   newest first, also after a restart and from another window; the IDE's projects are not among them.
+2. A deleted file or folder is no longer listed. Files opened as code in an IDE are not added.

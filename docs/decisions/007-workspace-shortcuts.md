@@ -185,6 +185,6 @@ opaque. At 100 % nothing changes.
 
 Physical left/right reporting is browser-tested only (Playwright's `ControlRight`). WebView2
 and WebKitGTK reporting of `ControlRight`, laptop keyboards without a Right Ctrl, AltGr layouts,
-IME candidates and compositor bindings must be checked natively ([VALIDATION](../VALIDATION.md#v06-qualification)).
+IME candidates and compositor bindings must be checked natively ([VALIDATION](../validation/notes-and-mermaid.md#v06-qualification)).
 Rebinding, the opacity of transparent windows and settings shared between windows are
 browser-tested only.

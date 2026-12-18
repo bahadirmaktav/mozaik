@@ -66,4 +66,4 @@ Passed|***Failed|Not Run (Disabled)|Skipped|***Exception…  0.01 sec`), not fro
 The Rust tests list and run a real CTest project with this machine's MinGW GCC and CMake 4.1
 (an exact filter with parentheses, a disabled test, a failure). The view, the build-first
 run, debugging a test with GDB and going to a test are browser-tested with a scripted CTest
-and debugger only ([VALIDATION](../VALIDATION.md#v08-debugging-qualification) item 76).
+and debugger only ([VALIDATION](../validation/ide-debugging.md#v08-debugging-qualification) item 76).

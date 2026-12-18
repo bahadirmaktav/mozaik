@@ -18,10 +18,11 @@ the whole repository. Keep it tool-agnostic so it works with Codex, Claude, and 
    SonarLint) specification. V0.1
    `[KESİN]` decisions are requirements; `[ÖNERİ]` items may change with a documented reason;
    resolve `[TBD]` items with the smallest testable decision that protects user data and scope.
-3. Read the relevant files in `docs/decisions/` before changing architecture, interaction,
-   editor, persistence, or recovery behavior.
-4. Use `docs/STATUS.md` and `docs/VALIDATION.md` to distinguish implemented behavior from
-   behavior that has actually been verified on a native platform.
+3. Before changing architecture, interaction, editor, persistence, or recovery behavior, find
+   the records of that topic in `docs/decisions/README.md` and read only those.
+4. Use `docs/STATUS.md` (short, current) and the area's file in `docs/validation/` to distinguish
+   implemented behavior from behavior that has actually been verified on a native platform. Do not
+   read `docs/history/` unless you need what an old release did.
 
 The plan predates the implementation. It remains the specification, while the code and
 decision records describe the current implementation. If they conflict, preserve explicit
@@ -135,8 +136,9 @@ User data correctness has priority over convenience.
 
 Use the repository's existing libraries and patterns before adding dependencies. Avoid broad
 refactors unless the requested behavior needs them. When a product or architectural choice is
-not obvious, record the reason briefly in `docs/decisions/` and update `docs/STATUS.md` or
-`docs/VALIDATION.md` when verification status changes.
+not obvious, record the reason briefly in `docs/decisions/` (and its `README.md`). When
+verification status changes, edit the module's line in `docs/STATUS.md` or its checks in
+`docs/validation/`; do not append a section per change.
 
 On Windows PowerShell, use `npm.cmd`/`npx.cmd` if script execution policy blocks the `.ps1`
 wrappers. Useful commands:

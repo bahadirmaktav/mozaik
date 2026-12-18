@@ -91,7 +91,7 @@ Mermaid and its diagram chunks are lazy-loaded; the main bundle does not grow. T
 
 Native dialogs, autosave on disk, the watcher, `diagrams.json` across a restart, crash
 recovery, cross-window focusing, PNG export under WebView2/WebKitGTK and the app CSP
-([VALIDATION](../VALIDATION.md#v06-qualification)).
+([VALIDATION](../validation/notes-and-mermaid.md#v06-qualification)).
 
 ## Zoom, moving and colors (twenty-seventh review)
 
