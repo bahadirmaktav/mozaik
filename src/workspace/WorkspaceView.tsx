@@ -372,7 +372,7 @@ export function WorkspaceView({
           className={`panel ${state.focused === node.id ? "focused" : ""}${docked ? " docked" : ""}${node.collapsed ? " collapsed" : ""}${floating ? " floating" : ""}`}
           style={
             floating && {
-              zIndex: z + 1,
+              zIndex: z + 11, // over a tiled panel's own layers (up to 10), under menus (20)
               left: shown(floating.rect).x,
               top: shown(floating.rect).y,
               width: floating.rect.width,
