@@ -31,17 +31,18 @@ decision. Do not silently reinterpret the plan.
 
 ## Detailed rules: read the part you change
 
-This file holds what every change needs. The complete rules are in `docs/agents/`, as binding as
-this file. Before you edit, read the sections that match the change, not the whole files:
+This file holds what every change needs. The complete rules are in `docs/agents/` and, for one
+module, in its folder's `AGENTS.md` (with a `CLAUDE.md` that includes it), as binding as this file. Before you edit, read the sections that match the change, not the whole files:
 
-| Before changing                                                   | Read                          |
-| ----------------------------------------------------------------- | ----------------------------- |
-| What a module does or may do, network requests, started processes | `docs/agents/boundaries.md`   |
-| Code in a module you have not read yet, or where new code belongs | `docs/agents/architecture.md` |
-| Layout, tabs, shortcuts, the top strip, the palette, styling      | `docs/agents/interaction.md`  |
+| Before changing                                                                   | Read                             |
+| --------------------------------------------------------------------------------- | -------------------------------- |
+| Tasks, File Manager, Excalidraw, Mermaid, Notes or the IDE, with their Rust files | `src/plugins/<module>/AGENTS.md` |
+| Windows, network requests, started processes                                      | `docs/agents/boundaries.md`      |
+| The workspace, shared layers and the other modules, or where new code belongs     | `docs/agents/architecture.md`    |
+| Layout, tabs, shortcuts, the top strip, the palette, styling                      | `docs/agents/interaction.md`     |
 
-`grep -n '^## ' docs/agents/*.md` lists their sections. Put new module detail there, and keep
-only rules that apply to every change here.
+`grep -n '^## ' docs/agents/*.md` lists their sections. Put new module detail in the
+module's file, and keep only rules that apply to every change here.
 
 ## Product boundaries
 
@@ -50,7 +51,7 @@ TypeScript, Vite, CodeMirror 6, xterm.js, portable-pty, Excalidraw, Mermaid, an 
 CMake and a DAP client. It targets Windows and Linux Wayland.
 
 These invariants must remain true; their exact terms and exceptions are in
-`docs/agents/boundaries.md`:
+`docs/agents/boundaries.md` and the modules' `AGENTS.md`:
 
 - One OS window is one independent workspace and starts empty. Never restore a previous panel
   layout at startup; crash recovery restores document content only.
@@ -86,7 +87,8 @@ These invariants must remain true; their exact terms and exceptions are in
 - Shared layers: `src/lib/` (pure helpers), `src/documents/` (text documents),
   `src/editor-core/` (CodeMirror parts), `src/terminal-core/` (terminal sessions), `src/files/`
   (file undo and clipboard).
-- `src/services/`: typed adapters for the Rust commands. `src-tauri/src/`: the commands.
+- `src/services/`: typed adapters for the Rust commands. `src-tauri/src/`: the commands,
+  with those of Tasks and the IDE in `tasks/` and `ide/`.
 - `tests/e2e/`: browser interaction coverage, not a replacement for native testing.
 
 Keep state ownership clear: transient workspace interaction lives in React, editor documents
@@ -144,6 +146,8 @@ On Windows PowerShell, use `npm.cmd`/`npx.cmd` if script execution policy blocks
 wrappers. Useful commands:
 
 ```text
+npm.cmd run check
+npm.cmd run check -- --rust
 npm.cmd test
 npm.cmd run build
 npm.cmd run test:e2e
@@ -157,13 +161,21 @@ npm.cmd run tauri dev
 npm.cmd run package:windows
 ```
 
+`npm run check` runs the format, lint, file size, type and unit test checks (`--rust` adds cargo
+fmt, Clippy and the Rust tests) and prints one line unless something fails. Prefer it to the
+single commands: it keeps their output out of your context.
+
+A source or test file has at most 800 lines; the larger ones in `scripts/file-sizes.json` may only
+shrink. When one of them reaches a new size, run `node scripts/file-sizes.mjs --update`. Split by
+responsibility, not by line count. Do not add to `eslint-suppressions.json`.
+
 Choose checks in proportion to the change:
 
-- Pure workspace/service logic: targeted tests, then `npm.cmd test` and `npm.cmd run build`.
-- UI or keyboard/pointer behavior: build plus the relevant Playwright scenario; run the full
-  E2E suite for shared interaction changes.
-- Rust/native behavior or permissions: `cargo fmt`, tests, Clippy, and a Tauri build when config
-  or capabilities change.
+- Pure workspace/service logic: targeted tests, then `npm.cmd run check` and `npm.cmd run build`.
+- UI or keyboard/pointer behavior: build plus the browser tests of that feature (one file per
+  feature in `tests/e2e/`); run the full E2E suite for shared interaction changes.
+- Rust/native behavior or permissions: `npm.cmd run check -- --rust`, and a Tauri build when
+  config or capabilities change.
 - Offline/bundling changes: production offline test.
 - Packaging is required for release/package work, not for every CSS or documentation change.
 

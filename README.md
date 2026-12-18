@@ -197,12 +197,9 @@ Found a bug or have an idea? Please open an issue.
 ## Contributing
 
 ```sh
-npm test                 # unit tests
+npm run check            # format, lint, file sizes, types and unit tests (-- --rust adds Rust)
 npm run test:e2e         # browser interaction tests
 npm run test:production  # checks the production build loads only bundled assets
-npm run format:check
-cargo test --manifest-path src-tauri/Cargo.toml
-cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 ```
 
 On Linux, run `npx playwright install --with-deps chromium` before the browser tests.
