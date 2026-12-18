@@ -1919,9 +1919,8 @@ export default function App() {
   }
   return (
     <main
-      className={
-        preferences.topBar === false ? "shell without-top-bar" : "shell"
-      }
+      className={`shell${preferences.topBar === false ? " without-top-bar" : ""}`}
+      data-tauri-drag-region
     >
       {/* The status line doubles as the window's drag strip (double-click maximizes). Its
           centered command control opens the existing palette over the same place. Settings

@@ -44,7 +44,8 @@ matching section before changing layout, tabs, shortcuts, the top strip, the pal
   and opens the command palette when pressed. The OS window title uses the project name, the
   opened layout name while something is open, or Mozaik. Settings → General → Window → Show
   the top bar (or View: Toggle Top Bar) hides that whole strip for tiling window managers; the
-  panels then reach the top and the palette stays on its shortcuts. A tool's own state stays in
+  panels then reach the top, the canvas around them still moves the window and the palette
+  stays on its shortcuts. A tool's own state stays in
   its own bar. Add no window or toolbar buttons. Workspace actions are commands of the command
   palette (`src/components/CommandPalette.tsx`), opened by that control or its shortcuts:
   Ctrl+Shift+P (`>` commands), Ctrl+P (files of the IDE project) and Ctrl+Shift+O (`@` symbols
