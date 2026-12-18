@@ -303,17 +303,6 @@ export default function App() {
   // Drawings and diagrams; the hooks re-render on their changes.
   const boundItems = fileModules.map((m) => m.files.useAll());
   const focused = allPanels(workspace).find((p) => p.id === workspace.focused);
-  // With two IDEs the focused one names the window.
-  const ideProjectId =
-    focused?.tabs.map((tab) => ideOf(tab.id)).find(Boolean) ??
-    allPanels(workspace)
-      .flatMap((panel) => panel.tabs)
-      .find((tab) => tab.plugin === ideProject.id)?.id ??
-    null;
-  const projectName = useProjectTitle(ideProjectId);
-  const windowName = projectName ?? layoutName ?? "Mozaik";
-  const windowTitle =
-    windowName === "Mozaik" ? windowName : `${windowName} — Mozaik`;
   // A layout's name lasts only while something of it is open.
   const empty = allPanels(workspace).length === 0;
   useEffect(() => {
@@ -343,10 +332,6 @@ export default function App() {
   latest.current = { bounds, modifier, active, bound, tab: focused?.active };
   const report = (error: unknown) =>
     setNotice({ text: String(error).replace(/^Error: /, ""), at: Date.now() });
-  useEffect(() => {
-    document.title = windowTitle;
-    if (isTauri()) void getCurrentWindow().setTitle(windowTitle).catch(report);
-  }, [windowTitle]);
   /** `quiet` leaves a rejected layout change unreported, for optional IDE panels. */
   function dispatch(action: Action, quiet = false) {
     // A Text Editor tab dropped at an edge of a Text Editor divides it into editor groups.
@@ -715,6 +700,21 @@ export default function App() {
     snapshotQueue,
     state,
   });
+  // With two IDEs the focused one names the window.
+  const ideProjectId =
+    focused?.tabs.map((tab) => ideOf(tab.id)).find(Boolean) ??
+    allPanels(workspace)
+      .flatMap((panel) => panel.tabs)
+      .find((tab) => tab.plugin === ideProject.id)?.id ??
+    null;
+  const projectName = useProjectTitle(ideProjectId);
+  const windowName = projectName ?? layoutName ?? "Mozaik";
+  const windowTitle =
+    windowName === "Mozaik" ? windowName : `${windowName} — Mozaik`;
+  useEffect(() => {
+    document.title = windowTitle;
+    if (isTauri()) void getCurrentWindow().setTitle(windowTitle).catch(report);
+  }, [windowTitle]);
   const keyLabel = (id: string) => label(keysOf(id), modifierLabel(modifier));
   // The palette: workspace actions, a command per module to add it, then the commands of the
   // modules in the workspace (the focused one first). The IDE's command groups are listed
