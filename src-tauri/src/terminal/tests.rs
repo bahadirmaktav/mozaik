@@ -1,0 +1,262 @@
+use super::*;
+
+#[test]
+fn agents_are_known_names_run_by_the_shell_which_stays_open() {
+    assert!(serde_json::from_str::<Agent>("\"claude\"").is_ok());
+    assert!(serde_json::from_str::<Agent>("\"codex\"").is_ok());
+    assert_eq!(
+        serde_json::from_str::<Agent>("\"opencode\"").unwrap(),
+        Agent::Opencode
+    );
+    assert_eq!(agent_args("cmd.exe", Agent::Opencode), ["/k", "opencode"]);
+    assert!(serde_json::from_str::<Agent>("\"/bin/sh\"").is_err());
+    assert_eq!(agent_args("cmd.exe", Agent::Claude), ["/k", "claude"]);
+    assert_eq!(agent_args("/usr/bin/fish", Agent::Codex), ["-C", "codex"]);
+    assert_eq!(
+        agent_args("/bin/bash", Agent::Codex),
+        ["-i", "-c", "codex; exec \"$0\" -i"]
+    );
+    // Command Prompt must not find a `claude.bat` in the project before `PATH`. Shell ids are
+    // the system's own paths, so a Windows path is only one on Windows.
+    let guard = Some(("NoDefaultCurrentDirectoryInExePath".into(), "1".into()));
+    assert_eq!(agent_env("cmd.exe"), guard);
+    #[cfg(windows)]
+    assert_eq!(agent_env(r"C:\Windows\System32\cmd.exe"), guard);
+    assert_eq!(agent_env("/bin/bash"), None);
+}
+
+/// Shows the variable does what `agent_env` relies on: with it, Command Prompt no longer
+/// runs a script of the current folder by its bare name.
+#[cfg(windows)]
+#[test]
+fn command_prompt_skips_the_current_folder_with_the_agent_variable() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("probe-agent.bat"), "@echo FROM-FOLDER\r\n").unwrap();
+    let run = |guard: bool| {
+        let mut command = std::process::Command::new("cmd.exe");
+        command
+            .args(["/d", "/c", "probe-agent"])
+            .current_dir(dir.path())
+            .env_remove("NoDefaultCurrentDirectoryInExePath");
+        if let Some((name, value)) = agent_env("cmd.exe").filter(|_| guard) {
+            command.env(name, value);
+        }
+        String::from_utf8_lossy(&command.output().unwrap().stdout).into_owned()
+    };
+    assert!(run(false).contains("FROM-FOLDER"));
+    assert!(!run(true).contains("FROM-FOLDER"));
+}
+use std::time::Instant;
+
+#[test]
+fn project_terminals_start_only_in_existing_absolute_folders() {
+    let folder = std::env::temp_dir();
+    assert_eq!(project_directory(folder.to_str().unwrap()).unwrap(), folder);
+    assert!(project_directory("relative/folder").is_err());
+    assert!(project_directory(folder.join("mozaik-missing-folder").to_str().unwrap()).is_err());
+    let file = folder.join("mozaik-terminal-file.txt");
+    std::fs::write(&file, "x").unwrap();
+    assert!(project_directory(file.to_str().unwrap()).is_err());
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn the_prompt_script_goes_to_powershell_encoded() {
+    // Shell ids are the system's own paths: Windows paths are tried on Windows only.
+    #[cfg(windows)]
+    {
+        assert!(powershell(r"C:\Program Files\PowerShell\7\pwsh.exe"));
+        assert!(powershell(
+            r"C:\Windows\System32\WindowsPowerShell\v1.0\PowerShell.exe"
+        ));
+        assert!(!powershell(r"C:\Windows\System32\cmd.exe"));
+    }
+    assert!(powershell("pwsh.exe"));
+    assert!(powershell("PowerShell.exe"));
+    assert!(!powershell("cmd.exe"));
+    assert!(powershell("/usr/bin/pwsh"));
+    assert!(!powershell("/bin/bash"));
+    assert_eq!(base64(b""), "");
+    assert_eq!(base64(b"f"), "Zg==");
+    assert_eq!(base64(b"fo"), "Zm8=");
+    assert_eq!(base64(b"foo"), "Zm9v");
+    assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    // UTF-16LE as PowerShell expects: "a❯" is 61 00 6F 27.
+    assert_eq!(prompt_args("a\u{276f}")[2], "YQBvJw==");
+    assert_eq!(prompt_args("x")[..2], ["-NoExit", "-EncodedCommand"]);
+}
+
+#[test]
+fn utf8_stream_joins_split_characters_and_replaces_invalid_bytes() {
+    let mut stream = Utf8Stream::default();
+    let bytes = "aé€😀".as_bytes();
+    let mut text = String::new();
+    for byte in bytes {
+        text.push_str(&stream.push(&[*byte]));
+    }
+    assert_eq!(text, "aé€😀");
+    assert_eq!(stream.push(b"x\xffy"), "x\u{fffd}y");
+    assert_eq!(stream.push(&"€".as_bytes()[..2]), "");
+    assert_eq!(stream.finish(), "\u{fffd}");
+    assert_eq!(stream.finish(), "");
+}
+
+#[test]
+fn flow_blocks_until_acknowledged_and_releases_on_close() {
+    let flow = Arc::new(Flow::default());
+    assert!(flow.reserve(HIGH_WATER));
+    let waiting = flow.clone();
+    let blocked = thread::spawn(move || waiting.reserve(10));
+    thread::sleep(Duration::from_millis(50));
+    assert!(!blocked.is_finished());
+    flow.ack(HIGH_WATER);
+    assert!(blocked.join().unwrap());
+
+    assert!(flow.reserve(HIGH_WATER));
+    let waiting = flow.clone();
+    let blocked = thread::spawn(move || waiting.reserve(10));
+    thread::sleep(Duration::from_millis(50));
+    flow.close();
+    assert!(!blocked.join().unwrap());
+}
+
+#[test]
+fn invalid_ids_sizes_and_foreign_windows_are_rejected() {
+    let sessions = TerminalSessions::default();
+    let (shells, _) = available_shells();
+    let shell = &shells[0];
+    let home = std::env::temp_dir();
+    assert!(
+        sessions
+            .start("main", "../x", shell, &home, 80, 24, |_| {})
+            .is_err()
+    );
+    let id = uuid::Uuid::new_v4().to_string();
+    assert!(
+        sessions
+            .start("main", &id, shell, &home, 0, 24, |_| {})
+            .is_err()
+    );
+    assert!(sessions.write("main", &id, "x").is_err());
+    assert!(sessions.resize("main", &id, 80, 24).is_err());
+    sessions.close("main", &id).join().unwrap();
+}
+
+#[test]
+fn shells_are_detected_with_a_system_default() {
+    let (shells, system) = available_shells();
+    assert!(!shells.is_empty());
+    let system = system.expect("a default shell");
+    assert!(shells.iter().any(|s| s.id == system));
+    assert_eq!(shell(Path::new("/usr/bin/zsh")).name, "Zsh");
+    assert_eq!(
+        shell(Path::new("/opt/microsoft/powershell/7/pwsh")).args,
+        vec!["-NoLogo"]
+    );
+}
+
+fn quick_shell() -> Shell {
+    let (shells, _) = available_shells();
+    let name = if cfg!(windows) { "cmd" } else { "sh" };
+    shells
+        .into_iter()
+        .find(|s| {
+            Path::new(&s.id)
+                .file_stem()
+                .is_some_and(|stem| stem.eq_ignore_ascii_case(name))
+        })
+        .expect("a basic shell")
+}
+fn collect(
+    events: &mpsc::Receiver<TerminalEvent>,
+    until: impl Fn(&str, bool) -> bool,
+) -> (String, bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let (mut text, mut exited) = (String::new(), false);
+    while !until(&text, exited) && Instant::now() < deadline {
+        match events.recv_timeout(Duration::from_millis(200)) {
+            Ok(TerminalEvent::Data { data }) => text.push_str(&data),
+            Ok(TerminalEvent::Exit { .. }) => exited = true,
+            Err(_) => (),
+        }
+    }
+    (text, exited)
+}
+
+#[test]
+fn interactive_shell_runs_commands_and_reports_exit() {
+    let sessions = TerminalSessions::default();
+    let id = uuid::Uuid::new_v4().to_string();
+    let (sender, events) = mpsc::channel();
+    let sender = Mutex::new(sender);
+    sessions
+        .start(
+            "main",
+            &id,
+            &quick_shell(),
+            &std::env::temp_dir(),
+            80,
+            24,
+            move |event| {
+                let _ = lock(&sender).send(event);
+            },
+        )
+        .unwrap();
+    assert!(sessions.write("other", &id, "x").is_err());
+    sessions.resize("main", &id, 100, 30).unwrap();
+    if cfg!(windows) {
+        // ConPTY asks for the cursor position at startup; xterm.js answers it in the app.
+        collect(&events, |text, _| text.contains("\x1b[6n"));
+        sessions.write("main", &id, "\x1b[1;1R").unwrap();
+    }
+    // The expected text differs from the echoed input, so it proves the shell ran it.
+    let (command, expected) = if cfg!(windows) {
+        ("set /a 6*7+1000\r", "1042")
+    } else {
+        ("echo mozaik-$((6*7))\r", "mozaik-42")
+    };
+    sessions.write("main", &id, command).unwrap();
+    let (text, _) = collect(&events, |text, _| text.contains(expected));
+    assert!(text.contains(expected), "missing command output: {text:?}");
+    sessions.write("main", &id, "exit 3\r").unwrap();
+    let (_, exited) = collect(&events, |_, exited| exited);
+    assert!(exited, "shell exit was not reported");
+    sessions.close("main", &id).join().unwrap();
+    sessions.close("main", &id).join().unwrap();
+    assert!(sessions.write("main", &id, "x").is_err());
+}
+
+#[test]
+fn closing_terminates_a_running_shell_and_window_cleanup_closes_all() {
+    let sessions = TerminalSessions::default();
+    let (sender, events) = mpsc::channel();
+    let sender = Arc::new(Mutex::new(sender));
+    let ids: Vec<_> = (0..3).map(|_| uuid::Uuid::new_v4().to_string()).collect();
+    for (index, id) in ids.iter().enumerate() {
+        let sender = sender.clone();
+        let window = if index == 2 { "other" } else { "main" };
+        sessions
+            .start(
+                window,
+                id,
+                &quick_shell(),
+                &std::env::temp_dir(),
+                80,
+                24,
+                move |event| {
+                    if matches!(event, TerminalEvent::Exit { .. }) {
+                        let _ = lock(&sender).send(event);
+                    }
+                },
+            )
+            .unwrap();
+    }
+    sessions.close("main", &ids[0]).join().unwrap();
+    assert!(events.recv_timeout(Duration::from_secs(10)).is_ok());
+    sessions.close_window("main");
+    assert!(events.recv_timeout(Duration::from_secs(10)).is_ok());
+    assert!(sessions.write("other", &ids[2], "x").is_ok());
+    sessions.close_all();
+    assert!(events.recv_timeout(Duration::from_secs(10)).is_ok());
+    assert!(lock(&sessions.sessions).is_empty());
+}
