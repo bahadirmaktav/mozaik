@@ -2,7 +2,6 @@ import { test, expect } from "@playwright/test";
 import { closeSettings } from "./settings";
 import {
   start,
-  fake,
   openProject,
   tree,
   code,

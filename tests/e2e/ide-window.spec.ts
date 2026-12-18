@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { closeSettings } from "./settings";
-import { start, fake, openProject, tree, code, openFile } from "./ide-support";
+import { start, openProject, tree, code, openFile } from "./ide-support";
 
 test("the launcher offers the IDE as one module with Problems and Terminal views", async ({
   page,

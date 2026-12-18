@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 // Browser runs have no native backend. This replaces the typed IDE, CMake and filesystem
 // adapters with an in-memory C++ project, a fake Git status, a scripted CMake and a small

@@ -3,8 +3,6 @@ import {
   start,
   fake,
   openProject,
-  tree,
-  code,
   openFile,
   gutterClick,
   configureWithGcc,

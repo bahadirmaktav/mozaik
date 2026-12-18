@@ -2,7 +2,6 @@ import { test, expect } from "@playwright/test";
 import {
   installFakeBackend,
   openTasks,
-  start,
   section,
   titles,
   fake,

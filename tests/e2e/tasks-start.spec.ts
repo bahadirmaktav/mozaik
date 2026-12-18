@@ -3,7 +3,6 @@ import {
   installFakeBackend,
   openTasks,
   start,
-  section,
   fake,
   installIntegrationFakes,
 } from "./tasks-support";
