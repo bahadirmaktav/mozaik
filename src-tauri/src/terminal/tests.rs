@@ -46,6 +46,7 @@ fn command_prompt_skips_the_current_folder_with_the_agent_variable() {
     assert!(run(false).contains("FROM-FOLDER"));
     assert!(!run(true).contains("FROM-FOLDER"));
 }
+use std::cell::{Cell, RefCell};
 use std::time::Instant;
 
 #[test]
@@ -288,10 +289,6 @@ fn shells_report_their_folder_with_each_prompt() {
                 let _ = lock(&sender).send(event);
             })
             .unwrap();
-        if cfg!(windows) {
-            collect(&events, |text, _| text.contains("\x1b[6n"));
-            sessions.write("main", &id, "\x1b[1;1R").unwrap();
-        }
         // The report's own text: the folder's name right before its closing quote or escape.
         let reported = |text: &str, name: &str| {
             text.split("\x1b]9;9;").skip(1).any(|rest| {
@@ -299,11 +296,33 @@ fn shells_report_their_folder_with_each_prompt() {
                 rest[..end].trim_matches('"').ends_with(name)
             })
         };
-        let (text, _) = collect(&events, |text, _| reported(text, "first-folder"));
-        assert!(reported(&text, "first-folder"), "{}: {text:?}", shell.name);
+        // The shell's line editor asks where the cursor is (`ESC[6n`) and waits for the answer,
+        // on Windows at the start and on Linux before each prompt and typed line; the
+        // terminal view gives it, so the test answers every question it has not answered yet.
+        let (seen, answered) = (RefCell::new(String::new()), Cell::new(0));
+        let wait_for = |name: &str| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            loop {
+                let asked = seen.borrow().matches("\x1b[6n").count();
+                for _ in answered.get()..asked {
+                    sessions.write("main", &id, "\x1b[1;1R").unwrap();
+                }
+                answered.set(asked);
+                if reported(&seen.borrow(), name) || Instant::now() >= deadline {
+                    break;
+                }
+                if let Ok(TerminalEvent::Data { data }) =
+                    events.recv_timeout(Duration::from_millis(200))
+                {
+                    seen.borrow_mut().push_str(&data);
+                }
+            }
+            let text = seen.borrow().clone();
+            assert!(reported(&text, name), "{}: {text:?}", shell.name);
+        };
+        wait_for("first-folder");
         sessions.write("main", &id, "cd second-folder\r").unwrap();
-        let (text, _) = collect(&events, |text, _| reported(text, "second-folder"));
-        assert!(reported(&text, "second-folder"), "{}: {text:?}", shell.name);
+        wait_for("second-folder");
         sessions.close("main", &id).join().unwrap();
     }
     assert!(checked > 0);
