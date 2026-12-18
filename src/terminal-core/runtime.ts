@@ -296,7 +296,7 @@ const refit = () => {
 };
 onIdeZoom(refit);
 onModuleZoom(refit);
-/** 13px, scaled by the zoom of the panel it is in (`--ide-zoom` in App.css). */
+/** 13px, scaled by the zoom of the panel it is in (`--ide-zoom` in workspace/workspace.css). */
 function fontSize(element: HTMLElement) {
   const zoom = parseFloat(
     getComputedStyle(element).getPropertyValue("--ide-zoom"),

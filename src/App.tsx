@@ -230,7 +230,7 @@ import {
   ICON_THEMES,
   setIconTheme,
 } from "./plugins/ide/fileIcons";
-import "./App.css";
+import "./styles/index.css";
 
 /** A pick list's entry selected first, and what follows the entry under the cursor. */
 type PickOptions = {

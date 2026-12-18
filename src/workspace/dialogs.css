@@ -1,0 +1,221 @@
+dialog {
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 22px;
+  width: min(440px, 90vw);
+  box-shadow: 0 16px 60px #0008;
+}
+dialog::backdrop {
+  background: #0008;
+}
+dialog h2 {
+  margin-top: 0;
+  font-size: 17px;
+  font-weight: 500;
+}
+dialog:has(> .launcher-search) {
+  zoom: var(--palette-zoom, 1);
+}
+dialog.palette {
+  zoom: var(--palette-zoom, 1);
+  margin: 34px auto auto;
+  width: min(560px, 90vw);
+  padding: 6px;
+  border-radius: 8px;
+}
+dialog.palette::backdrop {
+  background: transparent;
+}
+.palette-search {
+  width: 100%;
+  padding: 6px 8px;
+}
+.palette-search:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.palette-results {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  max-height: min(360px, 60vh);
+  overflow-y: auto;
+}
+.palette-results li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.palette-results li[aria-selected="true"] {
+  background: var(--hover);
+}
+.palette-results li.muted {
+  cursor: default;
+}
+/* A name prompt: the row saying what Enter does, or why it did not. */
+.palette-results li.active {
+  background: var(--hover);
+}
+.palette-results li.name-prompt-error {
+  color: var(--warning);
+  cursor: default;
+}
+/* The line between the recently used commands and the others, as in VS Code. */
+.palette-results li.palette-group {
+  position: relative;
+  margin-top: 7px;
+}
+.palette-results li.palette-group::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--border);
+}
+.palette-caption {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.palette-detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.launcher-search {
+  width: 100%;
+  padding: 8px 10px;
+}
+.launcher-search:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.launcher-results {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.launcher-results li {
+  padding: 8px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.launcher-results li[aria-selected="true"] {
+  background: var(--hover);
+}
+.launcher-results li.muted {
+  cursor: default;
+}
+.launcher-hint {
+  margin: 12px 0 0;
+  font-size: 11px;
+}
+.launcher-hint kbd {
+  padding: 0 4px 0 0;
+}
+.launcher-hint kbd:not(:first-child) {
+  padding-left: 12px;
+}
+kbd:where(:not(.excalidraw *)) {
+  color: var(--muted);
+  font: 10px system-ui;
+  padding-left: 8px;
+}
+.muted {
+  color: var(--muted);
+}
+.about {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.about-logo {
+  width: 48px;
+  height: 48px;
+}
+.about-name {
+  font-size: 20px;
+  font-weight: 500;
+}
+.about-version {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.about-text {
+  color: var(--muted);
+}
+.about-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 14px;
+  margin: 0 0 18px;
+}
+.about-facts dt {
+  color: var(--muted);
+}
+.about-facts dd {
+  margin: 0;
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+select:where(:not(.excalidraw *)),
+input:where(:not(.excalidraw *)) {
+  background: var(--canvas);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 6px;
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+.drawing-wrapper {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.drawing-host {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.excalidraw-surface {
+  position: absolute;
+  inset: 0;
+}
+.drawing-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  color: var(--warning);
+  background: var(--surface);
+}
+.drawing-alert span {
+  flex: 1;
+  min-width: 0;
+}
+.settings-warning {
+  color: var(--warning);
+  font-size: 12px;
+  margin: 0 0 12px;
+}

@@ -1,0 +1,1402 @@
+.tasks {
+  position: relative;
+  /* The detail panel slides in from outside the right edge. Clip, not hidden: a hidden box
+     can still be scrolled by focus, which would shift the board while the panel moves. */
+  overflow: clip;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+  background: var(--editor);
+  font-size: calc(12px * var(--ide-zoom));
+  outline: none;
+}
+.tasks-list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* A card's details slide in from the right over the board, as in JIRA; the board stays as
+   it was, so another card can be opened beside it. A narrow panel gives them its width. */
+.task-detail {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  background: var(--editor);
+  box-shadow: -10px 0 28px #0006;
+  /* Only the panel moves (transform), so nothing around it is laid out again. The animation
+     gives it its own layer while it plays; a lasting will-change would keep that GPU layer for
+     as long as the panel stays open. */
+  animation: task-detail-in 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.task-detail.closing {
+  animation: task-detail-out 0.18s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+@container (min-width: 620px) {
+  .task-detail {
+    width: clamp(
+      380px,
+      var(--task-detail-width, min(45%, 640px)),
+      calc(100% - 120px)
+    );
+  }
+}
+/* The details' left edge, dragged to resize them; a narrow panel is all details. */
+.task-detail-resize {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 5px;
+  cursor: col-resize;
+  touch-action: none;
+}
+@container (min-width: 620px) {
+  .task-detail-resize {
+    display: block;
+  }
+}
+.task-detail-resize:hover,
+.task-detail-resize:active,
+.task-detail-resize:focus-visible {
+  background: var(--accent);
+  outline: none;
+}
+.task-detail.expanded {
+  width: 100%;
+}
+.task-detail.expanded > .task-detail-resize {
+  display: none;
+}
+@keyframes task-detail-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes task-detail-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .task-detail,
+  .task-detail.closing {
+    animation: none;
+  }
+}
+/* The details' header framed on all four sides, with the key, in its source's color: a JIRA
+   task's project, as on its card, or the accent for a local task. The negative margin covers the
+   panel's own left line beside the header. */
+.task-detail > .tasks-toolbar {
+  margin-left: -1px;
+  border: 2px solid var(--label-color);
+}
+.task-detail .task-detail-key {
+  color: var(--label-color);
+}
+.task-detail-key {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  margin-right: auto;
+  padding-left: 4px;
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* A JIRA task's status tag sits beside its key; the actions stay at the right. */
+.task-detail-key.jira {
+  margin-right: 0;
+}
+.task-detail-key.jira + .task-jira-status {
+  margin-right: auto;
+}
+.task-detail-key > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.task-close {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0 !important;
+  border-color: transparent;
+  background: transparent;
+}
+.task-row.selected .task-open {
+  background: var(--selected);
+}
+.tasks-list.dragging,
+.tasks-list.dragging * {
+  cursor: grabbing;
+}
+.tasks-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+}
+.tasks-toolbar > button,
+.tasks-connections > button {
+  padding: 3px 8px;
+}
+/* JIRA's Refresh: an icon button and the time of the last refresh beside it. */
+.tasks-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.tasks-refresh-button {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+}
+.tasks-refresh-button .icon {
+  width: 12px;
+  height: 12px;
+}
+.tasks-refresh-button.refreshing {
+  cursor: progress;
+}
+/* One turn is the store's REFRESH_TURN; a refresh lasts at least that. */
+.tasks-refresh-button.refreshing .icon {
+  animation: testing-spin 0.8s linear infinite;
+}
+.tasks-refresh-time {
+  color: var(--muted);
+  font-size: calc(11px * var(--ide-zoom));
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tasks-refresh-button.refreshing .icon {
+    animation: none;
+  }
+}
+/* The toolbar's right side: the saved GitLab and JIRA connections and the JIRA import. */
+.tasks-connections {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.task-connection {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: calc(11px * var(--ide-zoom));
+}
+.task-connection.connected {
+  color: var(--text);
+}
+.task-connection-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border: 1px solid var(--muted);
+  border-radius: 50%;
+}
+.task-connection.connected .task-connection-dot {
+  border-color: var(--success);
+  background: var(--success);
+}
+.tasks-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  border-color: transparent;
+  background: transparent;
+}
+.tasks-picker span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-save-state {
+  color: var(--muted);
+  font-size: calc(11px * var(--ide-zoom));
+  white-space: nowrap;
+}
+.tasks-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  color: var(--warning);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.tasks-notice span {
+  flex: 1;
+  min-width: 0;
+}
+.tasks-notice button {
+  padding: 2px 8px;
+}
+.tasks-state {
+  padding: 24px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.tasks-sections {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 0 12px;
+}
+.tasks-section {
+  border-bottom: 1px solid transparent;
+  padding-bottom: 4px;
+}
+
+.tasks-section.drop-end {
+  border-bottom-color: var(--accent);
+}
+.tasks-section-header {
+  display: flex;
+  align-items: center;
+  padding: 2px 6px;
+}
+.tasks-toggle {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  font-weight: 600;
+  text-align: left;
+}
+.tasks-toggle[aria-expanded="false"] .icon {
+  transform: rotate(-90deg);
+}
+.tasks-count {
+  color: var(--muted);
+  font-weight: 400;
+}
+.tasks-add-icon {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.tasks-clear {
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.9em;
+}
+.tasks-clear:hover {
+  color: var(--text);
+}
+/* Only a board's closed column needs it: the list's headings show their arrows. */
+.tasks-show {
+  display: none;
+}
+.tasks-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.task-row {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 6px;
+  border-top: 1px solid transparent;
+  /* The whole card is dragged; its text is never selected by it. */
+  user-select: none;
+}
+/* While a card is moved it leaves the list, which opens a slot where it would drop. */
+.task-row.dragged {
+  display: none;
+}
+.task-slot {
+  height: 28px;
+  margin: 0 6px;
+  border: 1px dashed var(--accent);
+  border-radius: 4px;
+  background: var(--hover);
+}
+/* The grabbed card is lifted off the board and carried under the pointer: tilted, a little
+   larger, with a deeper shadow. Two classes outrank the board's card rules (position). */
+.task-row.task-ghost {
+  position: fixed;
+  z-index: 100;
+  margin: 0;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--surface);
+  box-shadow:
+    0 14px 30px #0008,
+    0 2px 6px #0005;
+  pointer-events: none;
+  transform: rotate(2.5deg) scale(1.03);
+  transform-origin: var(--grab-x, 50%) var(--grab-y, 50%);
+  animation: task-lift 0.14s ease-out;
+  will-change: left, top;
+}
+@keyframes task-lift {
+  from {
+    transform: none;
+    box-shadow: 0 1px 2px #0004;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .task-row.task-ghost {
+    transform: none;
+    animation: none;
+  }
+}
+.task-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.task-open:hover {
+  background: var(--hover);
+}
+.task-open:focus-visible {
+  outline-offset: -2px;
+}
+.task-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* In the list the card's footer stays items of the row. */
+.task-card-foot {
+  display: contents;
+}
+/* A task's labels as colored chips before its title. */
+.task-labels {
+  order: -1;
+  flex: 0 1 auto;
+  display: flex;
+  gap: 4px;
+  max-width: 35%;
+  min-width: 0;
+  overflow: hidden;
+}
+.task-label-name {
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 6px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--label-color) 18%, transparent);
+  color: var(--label-color);
+  font-size: calc(10px * var(--ide-zoom));
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Priorities by icon and color: highest and high red, medium amber, low and lowest green. */
+.task-priority {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: calc(16px * var(--ide-zoom));
+  height: calc(16px * var(--ide-zoom));
+  color: var(--muted);
+}
+.task-priority svg {
+  width: calc(14px * var(--ide-zoom));
+  height: calc(14px * var(--ide-zoom));
+}
+.task-priority.priority-highest,
+.task-priority.priority-high {
+  color: var(--error);
+}
+.task-priority.priority-medium {
+  color: var(--warning);
+}
+.task-agent-state {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: calc(10px * var(--ide-zoom));
+  line-height: 15px;
+  white-space: nowrap;
+}
+.task-agent-state.state-scheduled,
+.task-agent-state.state-running,
+.task-agent-state.state-starting,
+.task-agent-state.presence-working {
+  color: var(--accent);
+}
+.task-agent-state.state-needs_input,
+.task-agent-state.state-needs_approval,
+.task-agent-state.state-publish_failed,
+.task-agent-state.presence-waiting {
+  color: var(--warning);
+}
+.task-agent-state.state-review {
+  color: var(--success);
+}
+.task-agent-state.state-failed,
+.task-agent-state.state-interrupted,
+.task-agent-state.presence-failed {
+  color: var(--error);
+}
+/* A session's small dot: blinking while the agent works, green while its terminal is open,
+   gray once only the conversation is kept. */
+.task-dot {
+  flex: none;
+  width: calc(8px * var(--ide-zoom));
+  height: calc(8px * var(--ide-zoom));
+  border-radius: 50%;
+  background: var(--success);
+}
+.task-dot.presence-working {
+  background: var(--accent);
+  animation: task-dot-working 0.9s ease-in-out infinite alternate;
+}
+.task-dot.presence-waiting {
+  background: var(--warning);
+}
+.task-dot.presence-failed {
+  background: var(--error);
+}
+.task-dot.presence-idle {
+  background: var(--muted);
+}
+@keyframes task-dot-working {
+  to {
+    opacity: 0.25;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .task-dot.presence-working {
+    animation: none;
+  }
+}
+/* The task's merge request as GitLab last said: open, merged or closed. */
+.task-mr-state {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: calc(10px * var(--ide-zoom));
+  line-height: 15px;
+  white-space: nowrap;
+}
+.task-mr-state.mr-opened {
+  color: var(--accent);
+}
+.task-mr-state.mr-merged {
+  color: var(--success);
+}
+.task-mr-state.mr-closed {
+  color: var(--warning);
+}
+/* The session's actions: icons of one size, named on hover. */
+.task-icon-action {
+  display: inline-grid;
+  place-items: center;
+  width: calc(26px * var(--ide-zoom));
+  height: calc(26px * var(--ide-zoom));
+  padding: 0;
+}
+.task-icon-action .icon {
+  width: calc(12px * var(--ide-zoom));
+  height: calc(12px * var(--ide-zoom));
+}
+.task-icon-action.primary {
+  color: var(--accent);
+}
+.task-icon-action.danger {
+  color: var(--danger);
+}
+.task-icon-action[aria-pressed="true"] {
+  background: var(--selected);
+}
+.task-icon-action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+/* Start work under the description's Agent name. */
+.task-start-form {
+  display: grid;
+  /* A long line in the prompt never widens the form past the details. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.task-start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.task-start-form > label,
+.task-start-row > label,
+.task-start-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+/* Agent, Model and Effort side by side. */
+.task-start-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.task-start-row .select-field {
+  min-width: 0;
+}
+/* Base branch and Branch side by side. */
+.task-start-row.pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+/* Tasks' selects: the Branch field's ▾ instead of the WebView's arrow (`Select.tsx`). */
+.select-field {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+.select-field select {
+  flex: 1;
+  min-width: 0;
+  appearance: none;
+  padding-right: calc(28px * var(--ide-zoom));
+}
+.select-field-arrow {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(26px * var(--ide-zoom));
+  color: var(--muted);
+  pointer-events: none;
+}
+.select-field:hover .select-field-arrow {
+  color: var(--text);
+}
+.select-field:has(select:disabled) .select-field-arrow {
+  opacity: 0.45;
+}
+/* When a Start work runs: now, or at the time chosen beside Start. */
+.task-start-when {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+}
+/* Run at: Mozaik's own date and time picker instead of the WebView's. */
+.task-date-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.task-date-field > button:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.task-date-field .icon {
+  width: calc(12px * var(--ide-zoom));
+  height: calc(12px * var(--ide-zoom));
+}
+.task-date-field > button.unset {
+  color: var(--muted);
+}
+.task-date-clear {
+  width: 22px;
+  padding: 0 !important;
+  border-color: transparent !important;
+  background: transparent !important;
+  color: var(--muted);
+}
+.task-date-clear:hover {
+  color: var(--text);
+}
+.task-date-popup {
+  display: grid;
+  gap: calc(8px * var(--ide-zoom));
+  min-width: 0;
+  max-width: none;
+  padding: calc(8px * var(--ide-zoom));
+  background: var(--popup);
+}
+.task-date-month {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.task-date-month strong {
+  font-weight: 600;
+  text-transform: capitalize;
+}
+.task-date-month button {
+  width: calc(26px * var(--ide-zoom));
+  padding: 0 !important;
+  border-color: transparent;
+  background: transparent;
+  font-size: 1.3em;
+  line-height: 1;
+}
+.task-date-month button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.task-date-grid {
+  display: grid;
+  grid-template-columns: repeat(7, calc(30px * var(--ide-zoom)));
+  gap: 2px;
+}
+.task-date-weekday {
+  padding-bottom: 2px;
+  color: var(--muted);
+  font-size: calc(10px * var(--ide-zoom));
+  text-align: center;
+  text-transform: capitalize;
+}
+.task-date-grid button {
+  height: calc(28px * var(--ide-zoom));
+  padding: 0 !important;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  text-align: center;
+}
+.task-date-grid button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.task-date-grid button.outside {
+  color: var(--muted);
+}
+.task-date-grid button.today {
+  border-color: var(--border);
+  font-weight: 600;
+}
+.task-date-grid button.chosen {
+  border-color: var(--accent);
+  background: var(--selected);
+  color: var(--text);
+}
+.task-date-grid button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.task-date-time {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+.task-date-time > span:first-child {
+  margin-right: auto;
+}
+.task-date-time .select-field {
+  width: calc(64px * var(--ide-zoom));
+}
+.task-date-popup .tasks-error {
+  margin: 0;
+}
+.task-date-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.task-schedule {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+.task-schedule > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.task-schedule > header button {
+  margin-left: auto;
+}
+.task-schedule dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+}
+.task-schedule dt {
+  color: var(--muted);
+}
+.task-schedule dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+/* The prompt, at the form's end, in the description's Edit/Preview box. */
+.task-start-form .task-description-box {
+  min-height: 160px;
+}
+/* The repository field opens the palette's pick list when pressed. */
+.task-path-picker {
+  cursor: pointer;
+}
+.task-start-hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+p.task-start-hint {
+  margin: 0;
+}
+.task-agent-work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+.task-agent-work > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.task-agent-work > header {
+  flex-wrap: wrap;
+}
+.task-agent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+/* The agent's latest output in the task's details, scrolled on its own when long. */
+.task-agent-output {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: min(420px, 55vh);
+  overflow: auto;
+}
+.task-agent-message {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.task-agent-message.role-agent {
+  padding: 0;
+  white-space: normal;
+}
+.task-agent-message.role-agent .task-preview {
+  min-height: 0;
+}
+/* The agent's actions between its messages: compact, as a log. */
+.task-agent-message.role-step {
+  padding: 0 4px;
+  overflow: hidden;
+  color: var(--muted);
+  font: calc(11px * var(--ide-zoom))
+    var(--font-tasks, ui-monospace, "Cascadia Mono", monospace);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-agent-message.role-step::before {
+  content: "› ";
+  color: var(--accent);
+}
+/* What the agent does now; it pulses gently unless motion is reduced. */
+.task-agent-message.role-working {
+  padding: 2px 4px;
+  color: var(--accent);
+  font-size: 0.92em;
+  animation: task-agent-working 1.6s ease-in-out infinite;
+}
+@keyframes task-agent-working {
+  50% {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .task-agent-message.role-working {
+    animation: none;
+  }
+}
+.task-agent-message.role-system {
+  padding: 2px 4px;
+  color: var(--muted);
+  font-size: 0.92em;
+}
+/* The next instruction: a box as the description's, its button under it. */
+.task-agent-approval {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--warning);
+  border-radius: 4px;
+}
+.task-agent-approval > span {
+  flex: 1;
+}
+.task-priority.priority-low,
+.task-priority.priority-lowest {
+  color: var(--success);
+}
+/* A JIRA issue's key after a square in its project's color. */
+.task-source {
+  flex: 0 0 auto;
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  color: var(--muted);
+  font-size: calc(11px * var(--ide-zoom));
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.task-project {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--label-color);
+}
+.task-off-board {
+  color: var(--warning);
+  font-weight: 400;
+}
+.task-owned {
+  margin: 0;
+  font-size: 0.85em;
+}
+.tasks-quick-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 6px 0 28px;
+}
+.tasks-quick-add input {
+  flex: 1 1 140px;
+  min-width: 0;
+  padding: 4px 6px;
+}
+/* Local or JIRA for a new task; JIRA lists the user's open issues found by the search. */
+.tasks-add-kind {
+  flex-basis: 100%;
+}
+.tasks-jira-results {
+  flex-basis: 100%;
+  max-height: 220px;
+  margin: 0;
+  padding: 2px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--canvas);
+  list-style: none;
+}
+.tasks-jira-results li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: baseline;
+  padding: 4px 6px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.tasks-jira-results li.active {
+  background: var(--selection, var(--surface));
+}
+.tasks-jira-results li[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: default;
+}
+.task-jira-result-key {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.task-jira-result-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-jira-result-status {
+  color: var(--muted);
+  font-size: calc(11px * var(--ide-zoom));
+  white-space: nowrap;
+}
+.tasks-jira-search-state {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: calc(11px * var(--ide-zoom));
+}
+.tasks-jira-search-state:empty {
+  display: none;
+}
+/* At board width the same status groups become Kanban columns of JIRA-like cards: the title
+   on top, the list, issue key, agent state and priority below it. Keeping the existing rows,
+   anchors and pointer model means resizing a panel never changes task data or drag semantics. */
+@container (min-width: 900px) {
+  .tasks-sections {
+    display: grid;
+    /* The four columns: To Do, In Progress, In Review and Done. */
+    grid-template-columns: repeat(var(--columns, 4), minmax(200px, 1fr));
+    gap: 12px;
+    overflow: hidden;
+    overflow-x: auto;
+    padding: 12px;
+  }
+  .tasks-section {
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: var(--canvas);
+  }
+  .tasks-section.drop-end {
+    border-color: var(--accent);
+  }
+  .tasks-section-header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 6px 6px 4px;
+    background: var(--canvas);
+  }
+  .tasks-toggle {
+    color: var(--muted);
+    font-size: calc(11px * var(--ide-zoom));
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .tasks-toggle .icon {
+    display: none;
+  }
+  .tasks-show {
+    display: block;
+    width: calc(100% - 12px);
+    margin: 0 6px 6px;
+    padding: 8px;
+    border-style: dashed;
+    background: transparent;
+    color: var(--muted);
+  }
+  .tasks-rows {
+    padding: 0 6px 2px;
+  }
+  .task-row {
+    position: relative;
+    height: auto;
+    margin-bottom: 6px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    box-shadow: 0 1px 2px #0004;
+    transition:
+      background-color 0.12s,
+      border-color 0.12s;
+  }
+  .task-row:hover {
+    border-color: color-mix(in srgb, var(--text) 18%, var(--border));
+    background: color-mix(in srgb, var(--text) 3%, var(--surface));
+  }
+  .task-row.selected {
+    border-color: var(--accent);
+    box-shadow:
+      0 0 0 1px var(--accent),
+      0 1px 2px #0004;
+  }
+  .task-row.selected .task-open {
+    background: transparent;
+  }
+  /* A card: the title, then its key, labels, agent state and, at the right, priority. */
+  .task-open {
+    height: auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px 12px 9px;
+    border-radius: 6px;
+  }
+  .task-open:hover {
+    background: transparent;
+  }
+  /* On the title's first line, centered above the priority icon (16px wide). */
+  .task-dot {
+    position: absolute;
+    top: calc(10px + 0.725em - 4px * var(--ide-zoom));
+    right: calc(12px + 4px * var(--ide-zoom));
+  }
+  .task-title {
+    display: -webkit-box;
+    flex: none;
+    padding-right: calc(20px * var(--ide-zoom));
+    line-height: 1.45;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+  .task-labels {
+    display: contents;
+  }
+  .task-card-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    min-width: 0;
+    min-height: 16px;
+  }
+  .task-card-foot .task-priority {
+    margin-left: auto;
+  }
+  .task-slot {
+    height: 64px;
+    margin: 0 0 6px;
+  }
+  .tasks-quick-add {
+    margin: 0 6px 6px;
+  }
+}
+.tasks-error {
+  flex-basis: 100%;
+  margin: 2px 0;
+  color: var(--warning);
+  font-size: calc(11px * var(--ide-zoom));
+}
+.task-body {
+  flex: 1;
+  min-height: 0;
+  /* Up and down only: what is wide wraps or scrolls in its own box. */
+  overflow: hidden auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+}
+/* The agent's terminal fills what the details leave it. */
+.task-session .task-agent-work {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.task-agent-terminal {
+  flex: 1;
+  min-height: 160px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  overflow: hidden;
+}
+.task-agent-output:empty {
+  display: none;
+}
+.task-agent-terminal ~ .task-agent-output {
+  flex: none;
+  max-height: 30%;
+}
+.task-body[hidden] {
+  display: none;
+}
+/* The details' tabs: Task, Agent and Session. */
+.task-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+}
+.task-tabs > button {
+  padding: 6px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.task-tabs > button:hover {
+  color: var(--text);
+}
+.task-tabs > button[aria-selected="true"] {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+/* Every field of the details has one height and text size, read only or not. */
+.task-title-input,
+.task-title-text,
+.task-fields select,
+.task-label-chips,
+.task-start-form input,
+.task-start-form select {
+  box-sizing: border-box;
+  min-height: calc(32px * var(--ide-zoom));
+  font-size: calc(12px * var(--ide-zoom));
+}
+.task-title-input {
+  width: 100%;
+  padding: 6px 8px;
+}
+.task-title-input[aria-invalid="true"] {
+  border-color: var(--warning);
+}
+/* A JIRA task's title is JIRA's: text in the field's box, which grows when it wraps. */
+.task-title-text {
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--canvas);
+  overflow-wrap: anywhere;
+}
+/* The priority's icon inside its select, at the left. */
+.task-priority-select {
+  position: relative;
+  display: flex;
+}
+.task-priority-select .task-priority {
+  position: absolute;
+  top: 50%;
+  left: 6px;
+  transform: translateY(-50%);
+  pointer-events: none;
+  /* Over the select, which is positioned too (`Select.tsx`). */
+  z-index: 1;
+}
+.task-priority-select .select-field {
+  flex: 1;
+}
+.task-fields .task-priority-select select {
+  flex: 1;
+  padding-left: calc(10px + 16px * var(--ide-zoom));
+}
+.task-jira-status {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--muted);
+  font-size: calc(11px * var(--ide-zoom));
+  white-space: nowrap;
+}
+/* Status, Priority and Labels in equal columns, as the Agent form's rows. */
+.task-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  align-items: start;
+  gap: 8px;
+}
+/* A field's name above it, as the Agent form's labels: Title and Description. */
+.task-field-name {
+  margin-bottom: -6px;
+}
+.task-description > .task-field-name,
+.task-labels-field > .task-field-name {
+  margin-bottom: 0;
+}
+.task-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.task-fields select {
+  color: var(--text);
+}
+.task-labels-field {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+/* Labels in one box as tall as the Status and Priority selects: the chips and the Add label
+   field inside it, the box growing when they wrap. */
+.task-label-chips {
+  /* What the field's height leaves inside the padding and border, at every zoom. */
+  --chip-height: calc(32px * var(--ide-zoom) - 10px);
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--canvas);
+}
+.task-label-chips:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.task-label-chips .task-label-name {
+  box-sizing: border-box;
+  height: var(--chip-height);
+  font-size: calc(12px * var(--ide-zoom));
+  line-height: var(--chip-height);
+}
+.task-label-remove {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  line-height: 1;
+}
+.task-label-input {
+  box-sizing: border-box;
+  flex: 1 1 60px;
+  min-width: 60px;
+  height: var(--chip-height);
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  font-size: calc(12px * var(--ide-zoom));
+}
+.task-label-input:focus-visible {
+  outline: none;
+}
+/* Beside a label the field is only room to type, so it does not wrap and make the box taller. */
+.task-label-name + .task-label-input {
+  flex-basis: 24px;
+  min-width: 24px;
+}
+.task-label-name + .task-label-input::placeholder {
+  color: transparent;
+}
+/* The description takes the details' height down to the bottom; a long one scrolls in its box. */
+.task-description {
+  flex: 1 0 0;
+  min-height: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.task-modes {
+  display: flex;
+  gap: 2px;
+}
+.task-modes button {
+  padding: 2px 10px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.task-modes button[aria-pressed="true"] {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+.task-markdown,
+.task-preview {
+  flex: 1;
+  min-height: 120px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--canvas);
+}
+.task-description-box {
+  position: relative;
+  flex: 1;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+}
+.task-description-box:has(> .task-markdown) {
+  flex: none;
+  min-height: 0;
+}
+/* The text's last lines scroll clear of Edit and Preview at the bottom right. */
+.task-description-box > .task-markdown,
+.task-description-box > .task-preview {
+  padding-bottom: 36px;
+}
+/* A long description or prompt scrolls inside its own box, so the fields stay put. */
+.task-description-box > .task-preview {
+  max-height: min(45vh, 420px);
+  overflow: auto;
+}
+.task-description > .task-description-box,
+.task-description .task-markdown,
+.task-description .task-preview {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+  overflow: auto;
+}
+.task-description .task-markdown {
+  height: auto;
+  resize: none;
+}
+.task-description-box > .task-modes {
+  position: absolute;
+  z-index: 1;
+  right: 6px;
+  bottom: 5px;
+  padding: 2px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--canvas) 85%, transparent);
+}
+.task-markdown {
+  box-sizing: border-box;
+  flex: none;
+  height: 160px;
+  resize: vertical;
+  color: inherit;
+  font: 12px var(--font-tasks, ui-monospace, "Cascadia Mono", monospace);
+}
+.task-markdown:focus-visible,
+.task-title-input:focus-visible,
+.task-fields select:focus-visible,
+.tasks-quick-add input:focus-visible,
+.tasks-name-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

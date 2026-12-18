@@ -1,0 +1,152 @@
+.diff-host {
+  overflow: auto;
+}
+/* A comparison scrolls under its overview, which is its scrollbar (diffOverview.ts). */
+.diff-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.diff-compare .diff-host {
+  min-width: 0;
+  scrollbar-width: none;
+}
+.diff-compare .diff-host::-webkit-scrollbar {
+  width: 0;
+}
+.diff-overview {
+  position: relative;
+  flex: none;
+  width: calc(14px * var(--ide-zoom));
+  border-left: 1px solid var(--border);
+  background: var(--editor);
+  cursor: default;
+  touch-action: none;
+}
+.diff-overview canvas {
+  display: block;
+  width: 100%;
+}
+.diff-overview-slider {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  pointer-events: none;
+}
+.diff-overview:hover .diff-overview-slider {
+  background: color-mix(in srgb, var(--text) 20%, transparent);
+}
+.diff-overview.dragging .diff-overview-slider {
+  background: color-mix(in srgb, var(--text) 26%, transparent);
+}
+/* The line between the sides moves (diffSides.ts); under them, each side's horizontal bar stays
+   at the bottom of the view instead of under its last line. */
+.diff-compare .cm-mergeViewEditor {
+  min-width: 0;
+  /* Clipped, not hidden: a hidden side would be a scroller of its own and the find widget
+     (sticky, see .cm-panels-top) would scroll away with the text instead of staying in view. */
+  overflow: clip;
+}
+.diff-compare .cm-mergeView {
+  overflow: visible;
+}
+.diff-splitter {
+  flex: none;
+  width: 5px;
+  margin: 0 -2px;
+  position: relative;
+  z-index: 2;
+  cursor: col-resize;
+  touch-action: none;
+}
+.diff-splitter::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 1px;
+  background: var(--border);
+}
+.diff-splitter:hover::after,
+.diff-splitter.dragging::after {
+  left: 1px;
+  width: 3px;
+  background: var(--accent);
+}
+.diff-compare .cm-mergeView .cm-scroller {
+  scrollbar-width: none;
+}
+.diff-compare .cm-mergeView .cm-scroller::-webkit-scrollbar {
+  height: 0;
+}
+.diff-hbars {
+  position: relative;
+  flex: none;
+  height: var(--scrollbar-size);
+  margin-right: calc(14px * var(--ide-zoom));
+  border-top: 1px solid var(--border);
+}
+.diff-hbars[hidden] {
+  display: none;
+}
+.diff-hbar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.diff-hbar > div {
+  height: 1px;
+}
+.code-bar .diff-changes-only[aria-pressed="true"] {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+.diff-note {
+  margin: calc(6px * var(--ide-zoom)) calc(12px * var(--ide-zoom));
+}
+/* Changes as in VS Code: removed lines red on the left, added lines green on the right
+   (the merge view's own tints are for light themes). */
+.diff .diff-host .cm-merge-a .cm-changedLine,
+.diff .diff-host .cm-deletedChunk {
+  background: #f2484824;
+}
+.diff .diff-host .cm-merge-b .cm-changedLine {
+  background: #3fb95024;
+}
+.diff .diff-host .cm-merge-a .cm-changedText {
+  background: #f2484866;
+}
+.diff .diff-host .cm-merge-b .cm-changedText {
+  background: #3fb95066;
+}
+.diff .diff-host .cm-merge-a .cm-changedLineGutter {
+  background: #f24848;
+}
+.diff .diff-host .cm-merge-b .cm-changedLineGutter {
+  background: #3fb950;
+}
+.diff .diff-host .cm-merge-revert {
+  background: var(--editor);
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+}
+.diff .diff-host .cm-merge-revert button {
+  padding: 0;
+  font-size: calc(15px * var(--ide-zoom));
+  line-height: 1.2;
+  color: var(--muted);
+  border-radius: 0;
+}
+.diff .diff-host .cm-merge-revert button:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.diff .diff-host .cm-collapsedLines {
+  background: var(--surface);
+  color: var(--muted);
+}

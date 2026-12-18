@@ -1,0 +1,307 @@
+.code-bar .md-modes + .code-status {
+  margin-left: 0;
+}
+/* The minimap and then the scrollbar lie at the editor's right edge, as in VS Code; the scroller
+   makes room for them and keeps only its horizontal bar. */
+.cm-editor.cm-with-minimap .cm-scroller {
+  margin-right: calc(var(--minimap-width) + var(--scrollbar-size));
+}
+.cm-editor.cm-with-minimap .cm-scroller::-webkit-scrollbar:vertical {
+  width: 0;
+}
+.cm-editor.cm-with-minimap {
+  --minimap-width: calc(var(--ide-minimap-width, 72px) * var(--ide-zoom, 1));
+}
+.cm-minimap {
+  position: absolute;
+  right: var(--scrollbar-size);
+  bottom: 0;
+  z-index: 3;
+  width: var(--minimap-width);
+  overflow: hidden;
+  border-left: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+  background: var(--editor);
+  cursor: default;
+  touch-action: none;
+}
+.cm-minimap canvas {
+  display: block;
+  width: 100%;
+}
+.cm-minimap-slider {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  pointer-events: none;
+}
+.cm-minimap:hover .cm-minimap-slider {
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+}
+.cm-code-scrollbar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  width: var(--scrollbar-size);
+  background: var(--editor);
+  touch-action: none;
+}
+.cm-code-scrollbar-thumb {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  border-radius: var(--scrollbar-size);
+  background: var(--scrollbar-thumb);
+}
+.cm-code-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+.cm-code-scrollbar.cm-dragging .cm-code-scrollbar-thumb {
+  background: var(--scrollbar-thumb-active);
+}
+/* Git's changed lines, right of the line numbers, as in VS Code. */
+.code-editor .cm-git-gutter {
+  width: 4px;
+  min-width: 4px;
+}
+.code-editor .cm-git-gutter .cm-gutterElement {
+  padding: 0;
+}
+.code-editor .cm-git-added,
+.code-editor .cm-git-modified {
+  cursor: pointer;
+  background-clip: content-box;
+  padding-right: 1px;
+}
+.code-editor .cm-git-added {
+  background-color: var(--success);
+}
+.code-editor .cm-git-modified {
+  background-color: var(--syntax-function);
+}
+.code-editor .cm-git-deleted {
+  position: relative;
+  cursor: pointer;
+}
+.code-editor .cm-git-deleted::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: 0;
+  border-top: 3px solid transparent;
+  border-bottom: 3px solid transparent;
+  border-left: 4px solid var(--error);
+}
+/* Code the preprocessor leaves out (clangd's inactive regions), faint as in VS Code. */
+.code-editor .cm-line.cm-inactive-code {
+  opacity: 0.55;
+}
+/* clangd's semantic tokens: the name's kind outranks what the grammar guessed. */
+.cm-sem-namespace,
+.cm-sem-namespace span {
+  color: var(--cpp-namespace, var(--syntax-type)) !important;
+}
+.cm-sem-type,
+.cm-sem-type span {
+  color: var(--cpp-type, var(--syntax-type)) !important;
+}
+.cm-sem-function,
+.cm-sem-function span {
+  color: var(--cpp-function, var(--syntax-function)) !important;
+}
+.cm-sem-macro,
+.cm-sem-macro span {
+  color: var(--cpp-macro, var(--syntax-meta)) !important;
+}
+.cm-sem-parameter,
+.cm-sem-parameter span {
+  color: var(--cpp-parameter, var(--syntax-property)) !important;
+}
+.cm-sem-variable,
+.cm-sem-variable span {
+  color: var(--cpp-variable, var(--text)) !important;
+}
+.cm-sem-property,
+.cm-sem-property span {
+  color: var(--cpp-property, var(--syntax-property)) !important;
+}
+.cm-sem-enum-member,
+.cm-sem-enum-member span {
+  color: var(--cpp-enum-member, var(--syntax-number)) !important;
+}
+/* rust-analyzer's inlay hints: types and parameter names that are not part of the text. */
+.code-editor .cm-inlay-hint {
+  color: var(--muted);
+  font-size: 0.9em;
+  font-style: normal;
+  padding: 0 0.2em;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--muted) 12%, transparent);
+  user-select: none;
+  pointer-events: none;
+}
+.code-bar button,
+.project-header button,
+.search-row button,
+.results-title button {
+  padding: 2px calc(8px * var(--ide-zoom));
+}
+.code-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-status {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-editor .cm-panels,
+.editor-wrapper .cm-panels {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+/* Hovers, completions and signatures float over the code in their own color with a
+   visible edge and shadow, as in VS Code. */
+.code-editor .cm-tooltip {
+  border: 1px solid color-mix(in srgb, var(--text) 20%, var(--popup));
+  border-radius: 4px;
+  background: var(--popup);
+  box-shadow: 0 4px 16px #0006;
+  color: var(--text);
+}
+.code-editor .cm-tooltip-hover {
+  max-width: min(calc(600px * var(--ide-zoom)), 70vw);
+  max-height: calc(360px * var(--ide-zoom));
+  overflow: auto;
+}
+/* While paused, a value takes the hover, as in VS Code: the language server's text (in the
+   same box, often long enough to push the value out of view) steps aside. */
+.code-editor .cm-tooltip-hover:has(.debug-hover) .cm-lsp-hover-tooltip {
+  display: none;
+}
+.code-editor .cm-lsp-documentation {
+  padding: calc(4px * var(--ide-zoom)) calc(10px * var(--ide-zoom));
+  font-size: calc(12px * var(--ide-zoom));
+  line-height: 1.5;
+}
+.code-editor .cm-lsp-documentation code,
+.code-editor .cm-lsp-documentation pre {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--editor) 55%, var(--popup));
+  font-family: var(--mono);
+}
+.code-editor .cm-lsp-documentation pre {
+  padding: calc(4px * var(--ide-zoom)) calc(8px * var(--ide-zoom));
+  overflow-x: auto;
+}
+.code-editor .cm-lsp-documentation hr {
+  margin: calc(6px * var(--ide-zoom)) calc(-10px * var(--ide-zoom));
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--text) 15%, var(--popup));
+}
+.code-editor .cm-tooltip-autocomplete ul li[aria-selected] {
+  background: var(--selected);
+  color: var(--text);
+}
+.code-editor .cm-panel:not(.cm-find) input,
+.code-editor .cm-panel:not(.cm-find) button,
+.editor-wrapper .cm-panel:not(.cm-find) input,
+.editor-wrapper .cm-panel:not(.cm-find) button {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--canvas);
+  color: inherit;
+  font: inherit;
+}
+/* Matches, brackets and folding: the Code Editor's, also in the Text Editor. */
+:is(.code-editor, .editor-wrapper) .cm-selectionMatch {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+:is(.code-editor, .editor-wrapper) .cm-matchingBracket {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--accent) 50%, transparent);
+}
+:is(.code-editor, .editor-wrapper) .cm-fold-marker {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: var(--muted);
+  cursor: pointer;
+}
+:is(.code-editor, .editor-wrapper) .cm-fold-marker svg {
+  width: calc(14px * var(--ide-zoom, 1));
+  height: calc(14px * var(--ide-zoom, 1));
+}
+:is(.code-editor, .editor-wrapper) .cm-fold-marker.open svg {
+  transform: rotate(90deg);
+}
+/* Open markers show only while the pointer is over the gutter; folded ones always. */
+:is(.code-editor, .editor-wrapper) .cm-fold-marker.open {
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+:is(.code-editor, .editor-wrapper) .cm-gutters:hover .cm-fold-marker.open {
+  opacity: 1;
+}
+:is(.code-editor, .editor-wrapper) .cm-fold-marker.folded {
+  color: var(--text);
+}
+:is(.code-editor, .editor-wrapper) .cm-fold-marker:hover {
+  color: var(--text);
+}
+:is(.code-editor, .editor-wrapper) .cm-foldPlaceholder {
+  margin: 0 2px;
+  padding: 0 calc(4px * var(--ide-zoom, 1));
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--muted);
+}
+.code-editor .cm-todo-tag {
+  font-weight: 600;
+}
+/* Where a jump landed (definition, reference, result), fading out as in VS Code. */
+.code-editor .cm-jump-line {
+  animation: jump-flash 1.2s ease-out forwards;
+}
+.code-editor .cm-jump-flash {
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--syntax-function) 63%, transparent);
+  animation: jump-flash 1.2s ease-out forwards;
+}
+@keyframes jump-flash {
+  from {
+    background-color: color-mix(
+      in srgb,
+      var(--syntax-function) 25%,
+      transparent
+    );
+  }
+  to {
+    background-color: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .code-editor .cm-jump-line,
+  .code-editor .cm-jump-flash {
+    animation: none;
+    background-color: color-mix(
+      in srgb,
+      var(--syntax-function) 19%,
+      transparent
+    );
+  }
+}
+.code-editor .cm-definition-link {
+  color: var(--syntax-function);
+  text-decoration: underline;
+  cursor: pointer;
+}

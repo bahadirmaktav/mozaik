@@ -1,0 +1,750 @@
+.shell {
+  background: var(--canvas);
+  opacity: var(--window-opacity, 1);
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: 0 8px 8px;
+  gap: 8px;
+}
+.shell.without-top-bar {
+  padding-top: 8px;
+}
+/* The compact custom top bar remains the window's drag surface. */
+.titlebar {
+  flex: 0 0 auto;
+  margin: 0 -8px -4px;
+  background: var(--canvas);
+  user-select: none;
+}
+.icon {
+  display: block;
+  width: calc(10px * var(--ide-zoom));
+  height: calc(10px * var(--ide-zoom));
+}
+.empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.empty h1 {
+  font-size: 22px;
+  font-weight: 450;
+  margin-bottom: 4px;
+}
+.empty p {
+  color: var(--muted);
+}
+.empty kbd {
+  padding: 2px 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+}
+.workspace-area {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+  /* A floating panel moved partly past the window's edge is cut there; it never makes the
+     page scrollable (clip, unlike hidden, allows no scrolling at all). */
+  overflow: clip;
+}
+.workspace-area > .empty {
+  height: 100%;
+}
+.workspace-mark {
+  width: 56px;
+  height: 56px;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.layout,
+.split,
+.branch,
+.panel {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+.split {
+  display: flex;
+}
+.split.y {
+  flex-direction: column;
+}
+.splitter {
+  flex: 0 0 var(--gap);
+  cursor: col-resize;
+  touch-action: none;
+}
+.y > .splitter {
+  cursor: row-resize;
+}
+.splitter.locked {
+  cursor: default;
+}
+.splitter:not(.locked):hover,
+.splitter:focus-visible {
+  background: var(--accent);
+  border-radius: 4px;
+}
+.panel {
+  background: var(--editor);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
+.panel.focused {
+  border-color: color-mix(in srgb, var(--accent) 65%, var(--border));
+}
+/* Editor groups: one Text Editor panel divided by a line, as in Sublime Text. */
+.split.group {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--border);
+  overflow: hidden;
+}
+.split.group:has(.panel.focused) {
+  border-color: color-mix(in srgb, var(--accent) 65%, var(--border));
+}
+.split.group .split.group,
+.split.group .panel {
+  border: 0;
+  border-radius: 0;
+}
+.split.group > .splitter {
+  flex-basis: 1px;
+  position: relative;
+  z-index: 1;
+}
+/* A wider grip than the line itself. */
+.split.group > .splitter::after {
+  content: "";
+  position: absolute;
+  inset: 0 -3px;
+}
+.split.group.y > .splitter::after {
+  inset: -3px 0;
+}
+.split.group > .splitter:not(.locked):hover,
+.split.group > .splitter:focus-visible {
+  border-radius: 0;
+}
+/* The focused group's tabs stand out; the other group's are dimmed. */
+.split.group .panel:not(.focused) .tab.selected {
+  opacity: 0.75;
+}
+.panel-header {
+  height: calc(34px * var(--ide-zoom));
+  flex: 0 0 calc(34px * var(--ide-zoom));
+  display: flex;
+  align-items: center;
+  background: var(--surface);
+  /* The line under the tabs; the selected tab covers it, so it joins its content. */
+  box-shadow: inset 0 -1px var(--border);
+  gap: 2px;
+}
+.tabs {
+  flex: 1;
+  align-self: stretch;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 0;
+  /* Room for the selected tab's outward curves at both ends of the strip. */
+  padding: 1px var(--radius) 0;
+  overflow: auto;
+}
+.tabs::-webkit-scrollbar {
+  height: 6px;
+}
+.tabs button {
+  border: 0;
+  border-radius: 0;
+  white-space: nowrap;
+  font-size: calc(12px * var(--ide-zoom));
+  color: var(--muted);
+  padding: calc(6px * var(--ide-zoom)) calc(12px * var(--ide-zoom));
+  touch-action: none;
+}
+/* Tabs with soft top corners: the selected one is the content's colour and curves outward
+   where it meets the content, and the line under the tabs runs around it, so tab and
+   content are one shape. */
+.tabs .tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  height: 100%;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+.tabs .tab.selected {
+  background: var(--editor);
+  border-color: var(--border);
+  z-index: 1;
+}
+.tabs .tab.selected::before,
+.tabs .tab.selected::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: var(--radius);
+  height: var(--radius);
+  pointer-events: none;
+}
+.tabs .tab.selected::before {
+  left: calc(-1 * var(--radius));
+  background: radial-gradient(
+    circle at 0 0,
+    transparent calc(var(--radius) - 1.5px),
+    var(--border) calc(var(--radius) - 1px),
+    var(--border) calc(var(--radius) - 0.5px),
+    var(--editor) var(--radius)
+  );
+}
+.tabs .tab.selected::after {
+  right: calc(-1 * var(--radius));
+  background: radial-gradient(
+    circle at 100% 0,
+    transparent calc(var(--radius) - 1.5px),
+    var(--border) calc(var(--radius) - 1px),
+    var(--border) calc(var(--radius) - 0.5px),
+    var(--editor) var(--radius)
+  );
+}
+.tabs button[aria-selected="true"] {
+  color: var(--text);
+}
+.tabs button[role="tab"] {
+  padding-right: calc(4px * var(--ide-zoom));
+  /* The tab is one surface: the label and the close button share its background. */
+  background: transparent;
+}
+/* A tab without a close button (a Text Editor's page) keeps its label centred. */
+.tabs button[role="tab"]:last-child {
+  padding-right: calc(12px * var(--ide-zoom));
+}
+/* A tab named in place (Rename). */
+.tabs .tab .inline-name {
+  width: calc(160px * var(--ide-zoom));
+  margin: 0 calc(4px * var(--ide-zoom)) 0 calc(8px * var(--ide-zoom));
+}
+.tabs .tab:not(.selected):hover {
+  background: var(--hover);
+}
+/* A short line between two plain tabs; none beside the selected or hovered one. */
+.tabs .tab:not(.selected) + .tab:not(.selected)::before {
+  content: "";
+  position: absolute;
+  left: -2px;
+  top: 50%;
+  width: 1px;
+  height: calc(16px * var(--ide-zoom));
+  transform: translateY(-50%);
+  background: var(--border);
+  pointer-events: none;
+}
+.tabs .tab:hover + .tab:not(.selected)::before,
+.tabs .tab:not(.selected):hover::before {
+  display: none;
+}
+/* Shown on the hovered and the selected tab, as in most code editors. */
+.tabs .tab .tab-close {
+  display: grid;
+  place-items: center;
+  width: calc(18px * var(--ide-zoom));
+  height: calc(18px * var(--ide-zoom));
+  margin-right: calc(6px * var(--ide-zoom));
+  padding: 0;
+  border-radius: 4px;
+  background: transparent;
+  opacity: 0;
+}
+.tabs .tab:hover .tab-close,
+.tabs .tab.selected .tab-close {
+  opacity: 0.7;
+}
+.tabs .tab .tab-close:hover {
+  opacity: 1;
+  background: var(--hover);
+}
+.tabs .tab .tab-close svg {
+  width: calc(10px * var(--ide-zoom));
+  height: calc(10px * var(--ide-zoom));
+}
+.panel-actions {
+  display: flex;
+}
+.panel-actions button {
+  border: 0;
+  padding: calc(4px * var(--ide-zoom)) calc(7px * var(--ide-zoom));
+  opacity: 0.5;
+  background: transparent;
+}
+/* Ctrl+Shift held: a tiled panel's header moves the whole panel. */
+.control .panel:not(.floating) > .panel-header,
+.control .panel:not(.floating) > .panel-header .tabs * {
+  cursor: grab;
+}
+.control .panel-header button,
+.panel-header:hover button {
+  opacity: 1;
+}
+.panel-content {
+  flex: 1;
+  min-height: 0;
+}
+/* Fonts chosen in Workspace Settings (`workspace/fonts.ts`): a module's variable is set
+   only while it has a font; otherwise its own default applies. */
+.panel-content:is([data-plugin="text-editor"], [data-plugin="mermaid"]) {
+  --code-font: var(--font-text-editor, var(--mono));
+}
+.panel-content:is(
+  [data-plugin="ide"],
+  [data-plugin="code"],
+  [data-plugin="code-view"],
+  [data-plugin="file-tab"],
+  [data-plugin="ide-agent"],
+  [data-plugin="ide-panel"],
+  [data-plugin="ide-status"],
+  [data-plugin="diff"],
+  [data-plugin="coverage"]
+) {
+  --mono: var(--font-ide, Consolas, "Liberation Mono", monospace);
+  --code-font: var(--mono);
+}
+/* The IDE's zoom (IDE: Zoom In/Out, `ideFontSize` over its default 13px), as in VS Code:
+   every IDE panel, its tabs, menus and the debug toolbar scale their text, icons, rows,
+   bars and spacing by `--ide-zoom` (`workspace/ideZoom.ts`); elsewhere it stays 1. */
+:root {
+  --ide-zoom: 1;
+}
+.panel:is(
+  [data-plugin="ide"],
+  [data-plugin="code"],
+  [data-plugin="code-view"],
+  [data-plugin="file-tab"],
+  [data-plugin="ide-agent"],
+  [data-plugin="ide-panel"],
+  [data-plugin="ide-status"],
+  [data-plugin="diff"],
+  [data-plugin="coverage"]
+),
+.debug-toolbar {
+  --ide-zoom: var(--ide-zoom-level, 1);
+}
+/* The font size of the other modules (`workspace/moduleZoom.ts`), in the same variable. */
+.panel:is([data-plugin="text-editor"], [data-plugin="mermaid"]) {
+  --ide-zoom: var(--zoom-text-editor, 1);
+}
+.panel[data-plugin="terminal"] {
+  --ide-zoom: var(--zoom-terminal, 1);
+}
+.panel[data-plugin="file-manager"] {
+  --ide-zoom: var(--zoom-file-manager, 1);
+}
+.panel[data-plugin="tasks"] {
+  --ide-zoom: var(--zoom-tasks, 1);
+}
+.panel[data-plugin="notes"] {
+  --ide-zoom: var(--zoom-notes, 1);
+}
+/* A drawing or diagram among an IDE's code editors (opened from its Explorer) follows the
+   IDE's size, as the code tabs beside it do; floating panels keep their module's. */
+.panel[data-ide] {
+  --ide-zoom: var(--ide-zoom-level, 1);
+}
+.panel[data-ide] > :is(.panel-content, .panel-body) {
+  font-size: calc(13px * var(--ide-zoom));
+}
+.panel:is(
+    [data-plugin="text-editor"],
+    [data-plugin="mermaid"],
+    [data-plugin="file-manager"],
+    [data-plugin="tasks"],
+    [data-plugin="notes"]
+  )
+  > :is(.panel-content, .panel-body) {
+  font-size: calc(13px * var(--ide-zoom));
+}
+.panel-content:is([data-plugin="text-editor"], [data-plugin="mermaid"])
+  .cm-editor {
+  font-size: var(--font-size-text-editor, 13px);
+}
+.panel-content[data-plugin="notes"] .cm-editor {
+  font-size: var(--font-size-notes, 13px);
+}
+.panel:is(
+    [data-plugin="ide"],
+    [data-plugin="code"],
+    [data-plugin="code-view"],
+    [data-plugin="file-tab"],
+    [data-plugin="ide-agent"],
+    [data-plugin="ide-panel"],
+    [data-plugin="ide-status"],
+    [data-plugin="diff"],
+    [data-plugin="coverage"]
+  )
+  > :is(.panel-content, .panel-body),
+.debug-toolbar {
+  font-size: calc(13px * var(--ide-zoom));
+}
+/* The code text itself: whole pixels, exactly the chosen size. */
+.panel-content:is(
+    [data-plugin="code"],
+    [data-plugin="code-view"],
+    [data-plugin="diff"],
+    [data-plugin="coverage"]
+  )
+  .cm-editor {
+  font-size: var(--ide-font-size, 13px);
+}
+.panel-content[data-plugin="file-manager"] {
+  font-family: var(--font-file-manager, var(--font-ui));
+}
+.panel-content[data-plugin="tasks"] {
+  font-family: var(--font-tasks, var(--font-ui));
+}
+.panel-content[data-plugin="notes"] {
+  font-family: var(--font-notes, var(--font-ui));
+}
+/* A Text Editor panel: its folder (if any) at the left of the editor. */
+.panel-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.panel-body > .panel-content {
+  min-width: 0;
+}
+.folder-sidebar {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+  font-size: calc(12px * var(--ide-zoom));
+}
+.folder-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 4px 0 10px;
+  color: var(--muted);
+  font-size: calc(11px * var(--ide-zoom));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.folder-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-header button {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.folder-header button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.folder-header .icon {
+  width: 10px;
+  height: 10px;
+}
+.folder-tree {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.folder-resize {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  z-index: 1;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.pin-list {
+  max-height: 300px;
+  overflow-y: auto;
+}
+.pin-row {
+  display: flex;
+  align-items: center;
+}
+.pin-row button {
+  border: 0;
+  background: transparent;
+  padding: 4px 6px;
+  font-size: calc(10px * var(--ide-zoom));
+}
+.pin-row .pin-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: calc(12px * var(--ide-zoom));
+  text-align: left;
+}
+.pin-row button:hover:not(:disabled),
+.pin-row button:focus-visible,
+.pin-current:hover,
+.pin-current:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+.pin-row.missing .fm-label {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.pin-missing {
+  margin-left: auto;
+  color: var(--warning);
+  font-size: calc(10px * var(--ide-zoom));
+}
+.pin-empty,
+.pin-error {
+  margin: 6px 8px;
+}
+.pin-error {
+  color: var(--warning);
+}
+.pin-current {
+  width: 100%;
+  margin-top: 4px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+.layout {
+  position: relative;
+}
+/* A floating panel lies over the layout, moved by its header and resized at its edges. */
+.panel.floating {
+  position: absolute;
+  box-shadow: 0 10px 32px #0009;
+}
+.panel.floating > .panel-header {
+  cursor: move;
+}
+.panel.floating > .panel-header button {
+  cursor: default;
+}
+.float-resize {
+  position: absolute;
+  z-index: 3;
+  touch-action: none;
+}
+.float-resize.n,
+.float-resize.s {
+  left: 8px;
+  right: 8px;
+  height: 5px;
+  cursor: ns-resize;
+}
+.float-resize.e,
+.float-resize.w {
+  top: 8px;
+  bottom: 8px;
+  width: 5px;
+  cursor: ew-resize;
+}
+.float-resize.n {
+  top: 0;
+}
+.float-resize.s {
+  bottom: 0;
+}
+.float-resize.e {
+  right: 0;
+}
+.float-resize.w {
+  left: 0;
+}
+.float-resize.ne,
+.float-resize.nw,
+.float-resize.se,
+.float-resize.sw {
+  width: 10px;
+  height: 10px;
+}
+.float-resize.ne,
+.float-resize.sw {
+  cursor: nesw-resize;
+}
+.float-resize.nw,
+.float-resize.se {
+  cursor: nwse-resize;
+}
+.float-resize.ne {
+  top: 0;
+  right: 0;
+}
+.float-resize.nw {
+  top: 0;
+  left: 0;
+}
+.float-resize.se {
+  bottom: 0;
+  right: 0;
+}
+.float-resize.sw {
+  bottom: 0;
+  left: 0;
+}
+.drop-preview {
+  position: absolute;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border: 2px solid var(--accent);
+  border-radius: 4px;
+  inset: 4px;
+  /* While a tab is dragged, the preview glides between halves and fades in on a panel. */
+  transition:
+    left 140ms ease-out,
+    right 140ms ease-out,
+    top 140ms ease-out,
+    bottom 140ms ease-out;
+  animation: drop-preview-in 120ms ease-out;
+}
+@keyframes drop-preview-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drop-preview {
+    transition: none;
+    animation: none;
+  }
+}
+.drop-preview.left {
+  right: 50%;
+}
+.drop-preview.right {
+  left: 50%;
+}
+.drop-preview.top {
+  bottom: 50%;
+}
+.drop-preview.bottom {
+  top: 50%;
+}
+.status {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 24px;
+  color: var(--muted);
+  font-size: 11px;
+  /* The mark and the clock sit a little in from the window's edges. */
+  padding: 2px 16px 2px 12px;
+}
+/* Centered in the visible strip, as the command control is: the bar and the gap under it. */
+.status-left,
+.status-right {
+  position: relative;
+  top: 2px;
+}
+.status-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.status-logo {
+  display: flex;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+}
+.status-logo img {
+  width: 17px;
+  height: 17px;
+}
+.status-logo:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+.command-center {
+  position: absolute;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: min(420px, calc(100% - 280px));
+  height: 22px;
+  padding: 0 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  color: var(--muted);
+  font: inherit;
+  /* Centered in the visible strip above the panels: the bar and the gap under it. */
+  top: calc(50% + 2px);
+  transform: translate(-50%, -50%);
+}
+.command-center:hover {
+  border-color: color-mix(in srgb, var(--text) 30%, var(--border));
+  background: var(--hover);
+  color: var(--text);
+}
+.command-center:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+.command-center .icon {
+  flex: 0 0 auto;
+  width: 11px;
+  height: 11px;
+}
+.command-center span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 620px) {
+  .command-center {
+    width: min(260px, calc(100% - 190px));
+  }
+}
+.status-right {
+  display: flex;
+  gap: 12px;
+}
+.status-clock {
+  font-variant-numeric: tabular-nums;
+}

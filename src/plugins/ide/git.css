@@ -1,0 +1,327 @@
+/* Staged Changes and Changes: titles with their actions and count, rows whose
+   buttons show on hover or focus, as in VS Code. */
+.scm-group-title,
+.scm-row {
+  display: flex;
+  align-items: center;
+  padding-right: calc(6px * var(--ide-zoom));
+}
+.scm-group-title .project-section {
+  flex: 1;
+  min-width: 0;
+  padding: calc(6px * var(--ide-zoom)) calc(8px * var(--ide-zoom)) 2px;
+}
+.scm-row .project-row {
+  flex: 1;
+  min-width: 0;
+  padding-right: calc(4px * var(--ide-zoom));
+}
+/* A file's folder sits against its status letter: the row's buttons take no room until
+   the row is hovered or focused, as in VS Code. */
+.scm-row .scm-actions {
+  display: none;
+}
+.scm-row:hover .scm-actions,
+.scm-row:focus-within .scm-actions {
+  display: flex;
+}
+.scm-actions {
+  display: flex;
+  gap: 1px;
+  opacity: 0;
+}
+.scm-group-title:hover .scm-actions,
+.scm-row:hover .scm-actions,
+.scm-group-title:focus-within .scm-actions,
+.scm-row:focus-within .scm-actions {
+  opacity: 1;
+}
+.scm-actions button {
+  display: grid;
+  place-items: center;
+  width: calc(22px * var(--ide-zoom));
+  height: calc(22px * var(--ide-zoom));
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.scm-actions button:hover {
+  color: var(--text);
+}
+.scm-actions .icon {
+  width: calc(12px * var(--ide-zoom));
+  height: calc(12px * var(--ide-zoom));
+}
+.scm-row .project-git {
+  margin-left: calc(2px * var(--ide-zoom));
+}
+.project-git.git-M,
+.project-git.git-R {
+  color: var(--warning);
+}
+.project-git.git-A,
+.project-git.git-U {
+  color: var(--success);
+}
+.project-git.git-C,
+.project-git.git-D {
+  color: var(--error);
+}
+.project-activity button {
+  position: relative;
+}
+/* The number of changes on the Source Control icon. */
+.activity-badge {
+  position: absolute;
+  right: calc(5px * var(--ide-zoom));
+  bottom: calc(5px * var(--ide-zoom));
+  min-width: calc(16px * var(--ide-zoom));
+  height: calc(16px * var(--ide-zoom));
+  padding: 0 calc(4px * var(--ide-zoom));
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--canvas);
+  font-size: calc(10px * var(--ide-zoom));
+  font-weight: 600;
+  line-height: calc(16px * var(--ide-zoom));
+  text-align: center;
+}
+.project-count {
+  margin-left: calc(4px * var(--ide-zoom));
+  padding: 0 calc(5px * var(--ide-zoom));
+  border-radius: 8px;
+  background: var(--hover);
+  color: var(--text);
+  font-weight: 400;
+}
+/* Source Control: its lists scroll inside their section, above the graph. */
+.project-scm > .panes {
+  flex: 1;
+}
+.scm-lists {
+  height: 100%;
+  overflow: auto;
+}
+.scm-row.selected .project-row,
+.scm-row.selected {
+  background: var(--selected);
+}
+.git-graph {
+  height: 100%;
+  overflow: auto;
+}
+.git-graph ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.git-graph-row {
+  display: flex;
+  align-items: center;
+  gap: calc(4px * var(--ide-zoom));
+  height: calc(22px * var(--ide-zoom));
+  padding-right: calc(8px * var(--ide-zoom));
+  font-size: calc(12px * var(--ide-zoom));
+}
+.git-graph-row:hover {
+  background: var(--hover);
+}
+button.git-graph-row {
+  width: 100%;
+  padding-top: 0;
+  padding-bottom: 0;
+  padding-left: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+button.git-graph-row:hover {
+  background: var(--hover);
+}
+/* A commit's files, in from the graph's lanes as VS Code lists them under a commit. */
+.git-graph-file,
+.git-graph-note {
+  display: flex;
+  align-items: center;
+  gap: calc(4px * var(--ide-zoom));
+  width: 100%;
+  min-height: calc(22px * var(--ide-zoom));
+  margin: 0;
+  padding: 0 calc(8px * var(--ide-zoom)) 0
+    calc((12px * var(--lanes) + 12px) * var(--ide-zoom));
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: calc(12px * var(--ide-zoom));
+  text-align: left;
+}
+.git-graph-file:hover {
+  background: var(--hover);
+}
+.git-graph-file .project-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.git-graph-file .project-git {
+  margin-left: auto;
+}
+.git-graph-note[role="alert"] {
+  color: var(--error);
+}
+.git-graph-lines {
+  flex: none;
+  height: 100%;
+  width: calc(12px * var(--lanes) * var(--ide-zoom));
+  margin-left: calc(4px * var(--ide-zoom));
+  /* The palette the lanes cycle through, from the theme. */
+  --graph-0: var(--syntax-function);
+  --graph-1: var(--syntax-string);
+  --graph-2: var(--syntax-keyword);
+  --graph-3: var(--syntax-number);
+  --graph-4: var(--syntax-type);
+  --graph-5: var(--syntax-meta);
+}
+.git-graph-subject {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.git-graph-ref {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  padding: 0 calc(5px * var(--ide-zoom));
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: calc(10px * var(--ide-zoom));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.git-graph-ref.ref-head {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.git-graph-ref.ref-tag {
+  color: var(--warning);
+}
+.git-graph-author {
+  flex: 1 0 auto;
+  max-width: 30%;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: calc(11px * var(--ide-zoom));
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.git-graph-more {
+  width: 100%;
+  padding: calc(4px * var(--ide-zoom));
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: calc(12px * var(--ide-zoom));
+}
+.git-graph-more:hover:not(:disabled) {
+  background: var(--hover);
+}
+.project-scm-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.project-scm-list .project-row {
+  width: 100%;
+  padding-left: calc(12px * var(--ide-zoom));
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+.project-scm-folder {
+  flex: 0 1 auto;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: calc(11px * var(--ide-zoom));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-empty {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: calc(10px * var(--ide-zoom));
+  height: 100%;
+  padding: calc(16px * var(--ide-zoom));
+  color: var(--muted);
+  text-align: center;
+}
+.project-layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.project-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.project-activity {
+  display: flex;
+  flex: 0 0 calc(40px * var(--ide-zoom));
+  flex-direction: column;
+  align-items: center;
+  padding-block: calc(4px * var(--ide-zoom));
+  overflow: hidden;
+  border-right: 1px solid var(--border);
+}
+.project-activity-tabs {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+}
+.project-activity button {
+  display: grid;
+  place-items: center;
+  width: calc(40px * var(--ide-zoom));
+  height: calc(40px * var(--ide-zoom));
+  padding: 0;
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.project-activity button:hover {
+  color: var(--text);
+}
+.project-activity button[aria-selected="true"] {
+  border-left-color: var(--accent);
+  color: var(--text);
+}
+.project-activity .icon {
+  width: calc(18px * var(--ide-zoom));
+  height: calc(18px * var(--ide-zoom));
+}
+.project-explorer,
+.project-search {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}

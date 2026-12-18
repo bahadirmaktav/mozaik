@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 /**
  * The IDE's zoom (IDE: Zoom In/Out), as in VS Code: the code text size over its default.
  * App sets it from `ideFontSize`; every IDE panel scales its text, icons, rows, bars and
- * spacing by it (`--ide-zoom` in App.css), its docked bars grow with it
+ * spacing by it (`--ide-zoom` in workspace/workspace.css), its docked bars grow with it
  * (`plugins/registry.ts`) and its terminals take it as their font size.
  */
 let zoom = 1;

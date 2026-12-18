@@ -1,0 +1,422 @@
+/* Debugging (V0.8): breakpoint gutter, paused line, Run and Debug, Debug Console,
+   floating toolbar and Debug Hover. */
+.cm-breakpoint-gutter {
+  width: calc(14px * var(--ide-zoom));
+}
+/* Run and Debug turned off in Settings → IDE → Features (`features.ts`); CodeMirror marks
+   its gutters display: flex !important. */
+[data-ide-off~="debugging"] .cm-editor .cm-gutter.cm-breakpoint-gutter {
+  display: none !important;
+}
+.cm-breakpoint-gutter .cm-gutterElement {
+  display: grid;
+  position: relative;
+  place-items: center;
+  width: calc(14px * var(--ide-zoom));
+  cursor: pointer;
+}
+/* Problem markers stay narrow, and the numbers sit right beside the breakpoints. */
+.code-editor .cm-gutter-lint {
+  width: calc(10px * var(--ide-zoom));
+}
+.code-editor .cm-gutter-lint .cm-gutterElement {
+  padding: 0;
+}
+.code-editor .cm-lint-marker {
+  width: calc(8px * var(--ide-zoom));
+  height: calc(8px * var(--ide-zoom));
+  margin-top: 0.45em;
+}
+.code-editor .cm-lineNumbers .cm-gutterElement {
+  padding: 0 calc(4px * var(--ide-zoom)) 0 1px;
+}
+.cm-breakpoint-gutter .cm-gutterElement:hover:empty::after {
+  width: calc(9px * var(--ide-zoom));
+  height: calc(9px * var(--ide-zoom));
+  border-radius: 50%;
+  background: var(--breakpoint);
+  content: "";
+  opacity: 0.35;
+}
+.cm-breakpoint {
+  display: inline-block;
+  box-sizing: border-box;
+  width: calc(10px * var(--ide-zoom));
+  height: calc(10px * var(--ide-zoom));
+  border: 1.5px solid var(--breakpoint);
+  border-radius: 50%;
+  background: var(--breakpoint);
+}
+.cm-breakpoint.conditional,
+.cm-breakpoint.hitCount {
+  box-shadow: inset 0 0 0 2px var(--editor);
+}
+.cm-breakpoint.logpoint {
+  border-radius: 1px;
+  transform: rotate(45deg) scale(0.85);
+}
+.cm-breakpoint.disabled,
+.cm-breakpoint.inactive {
+  border-color: var(--muted);
+  background: var(--muted);
+  opacity: 0.7;
+}
+.cm-breakpoint.unverified,
+.cm-breakpoint.refused {
+  background: transparent;
+}
+.cm-debug-arrow {
+  position: absolute;
+  inset: 0;
+  width: calc(12px * var(--ide-zoom));
+  height: calc(11px * var(--ide-zoom));
+  margin: auto;
+  background: var(--paused);
+  clip-path: polygon(0 25%, 55% 25%, 55% 0, 100% 50%, 55% 100%, 55% 75%, 0 75%);
+}
+.cm-debug-arrow.frame {
+  background: var(--accent);
+}
+.code-editor .cm-debug-paused {
+  background: var(--paused-line);
+}
+.code-editor .cm-debug-frame {
+  background: var(--frame-line);
+}
+.debug-hover {
+  max-width: calc(480px * var(--ide-zoom));
+  max-height: calc(320px * var(--ide-zoom));
+  overflow: auto;
+  padding: 2px 0;
+  font-size: calc(12px * var(--ide-zoom));
+}
+
+.debug-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  font-size: calc(12px * var(--ide-zoom));
+}
+.debug-launch {
+  display: flex;
+  gap: calc(4px * var(--ide-zoom));
+  padding: calc(8px * var(--ide-zoom)) calc(8px * var(--ide-zoom))
+    calc(4px * var(--ide-zoom));
+}
+.debug-launch button {
+  padding: calc(3px * var(--ide-zoom)) calc(8px * var(--ide-zoom));
+}
+.debug-start {
+  flex: 0 0 auto;
+}
+.debug-target {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.debug-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(6px * var(--ide-zoom));
+  padding: 0 calc(8px * var(--ide-zoom)) calc(6px * var(--ide-zoom));
+}
+.debug-meta .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.debug-link {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: calc(12px * var(--ide-zoom));
+}
+.debug-link:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.debug-problem {
+  margin: 0 calc(8px * var(--ide-zoom)) calc(6px * var(--ide-zoom));
+  color: var(--warning);
+  overflow-wrap: anywhere;
+}
+.pane-actions button,
+.debug-row-action {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: calc(22px * var(--ide-zoom));
+  height: calc(20px * var(--ide-zoom));
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.pane-actions button:hover:not(:disabled),
+.debug-row-action:hover {
+  color: var(--text);
+}
+.pane-actions button[aria-pressed="true"] {
+  color: var(--accent);
+}
+.pane-actions .icon,
+.debug-row-action .icon {
+  width: calc(10px * var(--ide-zoom));
+  height: calc(10px * var(--ide-zoom));
+}
+.debug-view > .panes {
+  border-top: 1px solid var(--border);
+}
+.debug-section {
+  padding: 2px 0 calc(6px * var(--ide-zoom));
+}
+.debug-hint {
+  margin: calc(4px * var(--ide-zoom)) calc(12px * var(--ide-zoom));
+  color: var(--muted);
+}
+.debug-twisty {
+  display: inline-grid;
+  flex: 0 0 calc(12px * var(--ide-zoom));
+  place-items: center;
+  transform: rotate(-90deg);
+}
+.debug-twisty.open {
+  transform: none;
+}
+.debug-twisty.leaf {
+  transform: none;
+}
+.debug-twisty .icon {
+  width: calc(8px * var(--ide-zoom));
+  height: calc(8px * var(--ide-zoom));
+}
+.debug-row {
+  display: flex;
+  align-items: center;
+  gap: calc(4px * var(--ide-zoom));
+  width: 100%;
+  min-height: calc(21px * var(--ide-zoom));
+  padding: 0 calc(6px * var(--ide-zoom));
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font: calc(12px * var(--ide-zoom)) var(--mono);
+  text-align: left;
+  white-space: nowrap;
+  cursor: default;
+}
+button.debug-row:hover,
+.debug-row[role="treeitem"]:hover {
+  background: var(--hover);
+}
+.debug-row[aria-current="true"] {
+  background: var(--selected);
+}
+.debug-name {
+  color: var(--accent);
+}
+.debug-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.debug-error,
+.debug-row.unreadable .debug-value,
+.debug-console-line.error {
+  color: var(--error);
+}
+.debug-edit {
+  flex: 1;
+  min-width: calc(60px * var(--ide-zoom));
+  padding: 0 calc(4px * var(--ide-zoom));
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  background: var(--canvas);
+  color: var(--text);
+  font: inherit;
+}
+.debug-expression {
+  width: calc(100% - calc(24px * var(--ide-zoom)));
+  margin: 2px calc(12px * var(--ide-zoom));
+  font: calc(12px * var(--ide-zoom)) var(--mono);
+}
+.debug-more {
+  margin: 2px 0;
+  padding: 1px calc(6px * var(--ide-zoom));
+  font-size: calc(11px * var(--ide-zoom));
+}
+.debug-watch {
+  display: flex;
+  position: relative;
+  flex-direction: column;
+}
+.debug-watch > .debug-row-action {
+  position: absolute;
+  top: 0;
+  right: calc(4px * var(--ide-zoom));
+  opacity: 0;
+}
+.debug-watch:hover > .debug-row-action,
+.debug-watch:focus-within > .debug-row-action {
+  opacity: 1;
+}
+.debug-stack,
+.debug-stack ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.debug-thread {
+  justify-content: space-between;
+}
+.debug-thread .debug-name {
+  color: var(--text);
+}
+.debug-frame {
+  justify-content: space-between;
+  padding-left: calc(22px * var(--ide-zoom));
+}
+.debug-frame .debug-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.debug-frame.no-source .debug-name {
+  color: var(--muted);
+}
+.debug-all {
+  color: var(--muted);
+  font-family: inherit;
+}
+.debug-breakpoint {
+  display: flex;
+  align-items: center;
+  gap: calc(4px * var(--ide-zoom));
+  padding-left: calc(8px * var(--ide-zoom));
+}
+.debug-breakpoint input {
+  margin: 0;
+}
+.debug-breakpoint > .cm-breakpoint {
+  flex: 0 0 auto;
+  width: calc(8px * var(--ide-zoom));
+  height: calc(8px * var(--ide-zoom));
+}
+.debug-breakpoint-place {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 2px;
+}
+.debug-detail {
+  overflow: hidden;
+  color: var(--muted);
+  font-style: italic;
+  text-overflow: ellipsis;
+}
+.debug-warning {
+  color: var(--warning);
+}
+.debug-breakpoint .debug-row-action {
+  opacity: 0;
+}
+.debug-breakpoint:hover .debug-row-action,
+.debug-breakpoint:focus-within .debug-row-action {
+  opacity: 1;
+}
+
+.debug-console {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.debug-console-lines {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: calc(4px * var(--ide-zoom)) calc(8px * var(--ide-zoom));
+  font: calc(12px * var(--ide-zoom)) var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.debug-console-line.info {
+  color: var(--muted);
+}
+.debug-console-line.input {
+  color: var(--accent);
+}
+.debug-console-input {
+  margin: 0;
+  padding: calc(4px * var(--ide-zoom)) calc(8px * var(--ide-zoom));
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--editor);
+  color: var(--text);
+  font: calc(12px * var(--ide-zoom)) var(--mono);
+}
+.ide-status-debugging {
+  color: var(--paused);
+}
+
+/* Floats over the editors at the top of the window while a session runs. */
+.debug-toolbar {
+  display: flex;
+  position: fixed;
+  top: 30px;
+  left: 50%;
+  z-index: 20;
+  gap: 2px;
+  padding: calc(3px * var(--ide-zoom));
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 4px 14px #0008;
+  transform: translateX(-50%);
+}
+/* VS Code's gripper: the toolbar moves anywhere in the window. */
+.debug-toolbar-grip {
+  display: grid;
+  place-items: center;
+  width: calc(12px * var(--ide-zoom));
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+}
+.debug-toolbar-grip:active {
+  cursor: grabbing;
+}
+.debug-toolbar button {
+  display: grid;
+  place-items: center;
+  width: calc(26px * var(--ide-zoom));
+  height: calc(24px * var(--ide-zoom));
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+}
+.debug-toolbar button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.debug-toolbar button:disabled {
+  opacity: 0.4;
+}
+.debug-toolbar button[aria-label="Continue"],
+.debug-toolbar button[aria-label="Restart"] {
+  color: var(--success);
+}
+.debug-toolbar button[aria-label="Stop"] {
+  color: var(--error);
+}
+.debug-toolbar .icon {
+  width: calc(12px * var(--ide-zoom));
+  height: calc(12px * var(--ide-zoom));
+}

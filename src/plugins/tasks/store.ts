@@ -60,7 +60,7 @@ if (import.meta.hot) import.meta.hot.data.tasksStore = store;
 const { views, drafts, listeners } = store;
 export const TASKS_ID = "tasks";
 const DESCRIPTION_DELAY = 600;
-/** One turn of the refresh icon (`.tasks-refresh-button.refreshing` in App.css). */
+/** One turn of the refresh icon (`.tasks-refresh-button.refreshing` in tasks.css). */
 const REFRESH_TURN = 800;
 const message = (error: unknown) =>
   String(error)

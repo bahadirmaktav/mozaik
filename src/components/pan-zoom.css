@@ -1,0 +1,39 @@
+/* A picture to zoom and move (`components/PanZoom.tsx`). */
+.pan-zoom {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.pan-zoom.dragging {
+  cursor: grabbing;
+}
+.pan-zoom:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+.pan-zoom-content {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+.pan-zoom-level {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 2px 6px;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 11px;
+  cursor: pointer;
+}
+.pan-zoom-level:hover {
+  color: var(--text);
+}

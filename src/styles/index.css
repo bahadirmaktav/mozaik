@@ -1,0 +1,27 @@
+/* Every stylesheet, in cascade order: a later file wins over an earlier one at the same
+   specificity. A module's styles live in its folder and are listed here. */
+@import "./tokens.css";
+@import "./base.css";
+@import "../terminal-core/terminal.css";
+@import "../workspace/workspace.css";
+@import "../plugins/file-manager/file-manager.css";
+@import "./controls.css";
+@import "../plugins/tasks/tasks.css";
+@import "../plugins/notes/notes.css";
+@import "../plugins/ide/diff.css";
+@import "../editor-core/markdown.css";
+@import "../plugins/ide/sonar.css";
+@import "../editor-core/editor.css";
+@import "../workspace/dialogs.css";
+@import "../plugins/ide/code-editor.css";
+@import "../components/pan-zoom.css";
+@import "../components/toast.css";
+@import "../plugins/mermaid/mermaid.css";
+@import "../editor-core/find.css";
+@import "../plugins/ide/git.css";
+@import "../plugins/ide/project.css";
+@import "../plugins/ide/views.css";
+@import "../workspace/settings.css";
+@import "../plugins/ide/ide.css";
+@import "../plugins/ide/debug.css";
+@import "../plugins/calculator/calculator.css";

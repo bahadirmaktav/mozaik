@@ -4,7 +4,7 @@ import { IDE_FONT_SIZE, type FontSizes } from "../services/preferences";
 /**
  * The font size of the modules other than the IDE (`ideZoom.ts`), from Workspace Settings.
  * As in the IDE, a module's text, tabs and rows follow it: each size sets `--zoom-<module>`,
- * which App.css gives a module's panels as their `--ide-zoom`, and `--font-size-<module>`, the
+ * which workspace.css gives a module's panels as their `--ide-zoom`, and `--font-size-<module>`, the
  * size of its editor's text in whole pixels. The panel keeps the size from the CSS variables,
  * since a menu or a floating panel inside it inherits them.
  */

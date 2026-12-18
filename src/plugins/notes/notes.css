@@ -1,0 +1,212 @@
+.notes {
+  height: 100%;
+  background: var(--editor);
+  font-size: calc(12px * var(--ide-zoom));
+  outline: none;
+  container-type: inline-size;
+}
+.notes-layout {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+.notes-list {
+  display: flex;
+  flex: 0 0 200px;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+}
+.notes-list-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 6px 6px 10px;
+  color: var(--muted);
+}
+.notes-folder-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* New note / new group: file and folder icons, as in a file explorer's header. */
+.notes-list-header button {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.notes-list-header button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.notes-list-header .icon {
+  width: 13px;
+  height: 13px;
+}
+/* A name typed in place in the tree. */
+.inline-name {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+.inline-name-input:where(:not(.excalidraw *)) {
+  width: 100%;
+  height: 22px;
+  padding: 0 4px;
+  border-color: var(--accent);
+}
+.inline-name-input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.note-row:has(.inline-name-error) {
+  height: auto;
+  padding-block: 2px;
+}
+.inline-name-error {
+  padding: 2px 4px;
+  color: var(--danger);
+  font-size: calc(11px * var(--ide-zoom));
+  white-space: normal;
+}
+/* Groups (subfolders) and notes of the notes folder, as a tree. */
+.notes-tree {
+  flex: 1;
+  min-height: 0;
+  padding: 0 4px 6px;
+  overflow-y: auto;
+}
+.note-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding-right: 6px;
+  border-radius: 4px;
+  cursor: default;
+  white-space: nowrap;
+}
+.note-row:hover {
+  background: var(--hover);
+}
+.note-row.selected {
+  background: var(--selected);
+}
+.note-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.note-row.group .note-label {
+  color: var(--muted);
+}
+.note-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.note-group {
+  max-width: 160px;
+  padding: 2px 4px;
+}
+.notes-folder {
+  max-width: 420px;
+  margin: 0 auto;
+  text-align: center;
+}
+.notes-empty {
+  padding: 12px;
+}
+.note-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.note {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 8px 10px 10px;
+}
+.note-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.note-title {
+  flex: 1 1 140px;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font-size: calc(15px * var(--ide-zoom));
+  font-weight: 600;
+}
+.note-title:hover,
+.note-title:focus-visible {
+  border-color: var(--border);
+  outline: none;
+}
+.note-delete {
+  padding: 2px 8px;
+}
+.note-editor,
+.note-preview {
+  flex: 1;
+  min-height: 80px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--canvas);
+}
+/* CodeMirror in the note's box, in the Notes font (`NoteEditor.tsx`). */
+.note-editor {
+  display: flex;
+  padding: 0;
+  overflow: hidden;
+  --code-font: var(--font-notes, ui-monospace, "Cascadia Mono", monospace);
+}
+.note-editor > .cm-editor {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--canvas);
+}
+.note-editor .cm-editor .cm-content {
+  padding: 10px 6px;
+}
+.note-editor:has(.cm-focused) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.note-preview {
+  font-size: calc(13px * var(--ide-zoom));
+}
+/* Narrow panels stack the list above the page so both stay usable. */
+@container (max-width: 460px) {
+  .notes-layout {
+    flex-direction: column;
+  }
+  .notes-list {
+    flex: 0 1 auto;
+    max-height: 38%;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+}

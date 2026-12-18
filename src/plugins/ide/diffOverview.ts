@@ -1,7 +1,7 @@
 import type { MergeView } from "@codemirror/merge";
 import type { EditorView } from "@codemirror/view";
 
-/** The changes' colors, as the comparison's (`App.css`). */
+/** The changes' colors, as the comparison's (`diff.css`). */
 const REMOVED = "#f24848",
   ADDED = "#3fb950",
   /** The smallest band, so that a one-line change in a long file still shows. */

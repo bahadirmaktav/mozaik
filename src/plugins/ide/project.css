@@ -1,0 +1,245 @@
+.project-hint {
+  margin: calc(8px * var(--ide-zoom)) calc(12px * var(--ide-zoom));
+  color: var(--muted);
+}
+.project-scm {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+/* Sidebar sections, as in VS Code: open ones share the height by their sizes and the
+   edge above a section drags to resize; a folded one keeps only its title. */
+.panes {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.pane {
+  display: flex;
+  position: relative;
+  flex: 0 0 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.pane + .pane {
+  border-top: 1px solid var(--border);
+}
+.pane.open {
+  flex-basis: 0;
+  flex-shrink: 1;
+  overflow: hidden;
+}
+.pane-sash {
+  position: absolute;
+  top: calc(-3px * var(--ide-zoom));
+  right: 0;
+  left: 0;
+  z-index: 2;
+  height: calc(6px * var(--ide-zoom));
+  cursor: row-resize;
+  touch-action: none;
+}
+.pane-sash:hover,
+.pane-sash:active {
+  background: linear-gradient(
+    transparent 2px,
+    var(--accent) 2px,
+    var(--accent) 4px,
+    transparent 4px
+  );
+}
+.pane-title {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  min-width: 0;
+}
+.pane-title > button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: calc(4px * var(--ide-zoom));
+  min-width: 0;
+  padding: calc(4px * var(--ide-zoom)) calc(6px * var(--ide-zoom));
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: calc(11px * var(--ide-zoom));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-align: left;
+  text-transform: uppercase;
+}
+.pane-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pane-twisty {
+  display: inline-grid;
+  flex: 0 0 calc(12px * var(--ide-zoom));
+  place-items: center;
+  transform: rotate(-90deg);
+}
+.pane-twisty.open {
+  transform: none;
+}
+.pane-twisty .icon {
+  width: calc(8px * var(--ide-zoom));
+  height: calc(8px * var(--ide-zoom));
+}
+.pane-actions {
+  display: flex;
+  gap: 1px;
+  padding-right: calc(4px * var(--ide-zoom));
+}
+/* As in VS Code's Explorer: the title's buttons show while the section is hovered. */
+.pane-title.hover-actions .pane-actions {
+  opacity: 0;
+}
+.pane:hover .pane-title.hover-actions .pane-actions,
+.pane-title.hover-actions:focus-within .pane-actions {
+  opacity: 1;
+}
+.pane-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.project-tree {
+  min-height: 100%;
+  padding-bottom: calc(8px * var(--ide-zoom));
+  outline: none;
+  /* Clicks and drags select rows, never their text. */
+  user-select: none;
+}
+/* WebKitGTK would not let the name field be edited under user-select: none. */
+.project-tree input {
+  user-select: text;
+}
+.project-row:has(.inline-name-error) {
+  height: auto;
+  padding-block: 2px;
+}
+.project-tree.drop-target,
+.project-row.drop-target {
+  background: var(--selected);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.project-row {
+  display: flex;
+  align-items: center;
+  gap: calc(4px * var(--ide-zoom));
+  height: calc(24px * var(--ide-zoom));
+  padding-right: calc(8px * var(--ide-zoom));
+  cursor: default;
+  white-space: nowrap;
+}
+.project-row:hover {
+  background: var(--hover);
+}
+.project-row[aria-selected="true"] {
+  background: var(--selected);
+}
+.project-row:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+/* The row with the cursor among several marked ones. */
+.project-tree:focus-within .project-row.focused {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+/* Cut items stay faded until they are pasted, as in a file explorer. */
+.project-row.cut {
+  opacity: 0.55;
+}
+.project-twisty {
+  flex: 0 0 calc(12px * var(--ide-zoom));
+  color: var(--muted);
+}
+/* Kind icons before the names (`ide/fileIcons.tsx`). */
+.entry-icon {
+  flex: 0 0 calc(16px * var(--ide-zoom));
+  width: calc(16px * var(--ide-zoom));
+  height: calc(16px * var(--ide-zoom));
+}
+/* What an Explorer drag carries, next to the pointer. */
+.project-drag-ghost {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: calc(6px * var(--ide-zoom));
+  max-width: calc(260px * var(--ide-zoom));
+  padding: calc(3px * var(--ide-zoom)) calc(8px * var(--ide-zoom));
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--popup);
+  box-shadow: 0 4px 14px #0006;
+  color: var(--text);
+  font-size: calc(12px * var(--ide-zoom));
+  pointer-events: none;
+  white-space: nowrap;
+}
+.project-drag-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.project-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.project-dirty {
+  font-size: calc(10px * var(--ide-zoom));
+}
+.project-git {
+  flex: 0 0 auto;
+  min-width: calc(10px * var(--ide-zoom));
+  color: var(--muted);
+  font-size: calc(11px * var(--ide-zoom));
+  text-align: right;
+}
+.project-row.git-M .project-label,
+.project-row.git-M .project-git,
+.project-row.git-R .project-label,
+.project-row.git-R .project-git {
+  color: var(--warning);
+}
+.project-row.git-A .project-label,
+.project-row.git-A .project-git,
+.project-row.git-U .project-label,
+.project-row.git-U .project-git {
+  color: var(--success);
+}
+.project-row.git-C .project-label,
+.project-row.git-C .project-git,
+.project-row.git-D .project-git {
+  color: var(--error);
+}
+.project-row.git-ignored .project-label,
+.project-row.git-ignored .project-twisty {
+  opacity: 0.5;
+}
+.project-error {
+  margin: calc(6px * var(--ide-zoom)) calc(8px * var(--ide-zoom));
+  color: var(--error);
+}
+.project-section {
+  flex: 0 0 auto;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: calc(11px * var(--ide-zoom));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-align: left;
+  text-transform: uppercase;
+}

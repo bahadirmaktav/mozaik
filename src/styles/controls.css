@@ -1,0 +1,57 @@
+button.primary:where(:not(:disabled)) {
+  border-color: var(--accent);
+}
+.settings-actions button:disabled {
+  opacity: 0.5;
+}
+button.danger {
+  border-color: color-mix(in srgb, var(--danger) 60%, var(--border));
+}
+button.danger:hover {
+  background: color-mix(in srgb, var(--danger) 22%, transparent);
+}
+.menu {
+  position: fixed;
+  z-index: 20;
+  min-width: calc(200px * var(--ide-zoom));
+  max-width: min(calc(320px * var(--ide-zoom)), 90vw);
+  padding: calc(4px * var(--ide-zoom));
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 10px 30px #0008;
+  font-size: calc(12px * var(--ide-zoom));
+}
+.menu > button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  border: 0;
+  padding: calc(5px * var(--ide-zoom)) calc(8px * var(--ide-zoom));
+  background: transparent;
+  text-align: left;
+}
+.menu > button:hover:not(:disabled),
+.menu > button:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+.menu button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.menu-check {
+  width: calc(16px * var(--ide-zoom));
+  color: var(--accent);
+}
+.menu-label {
+  flex: 1;
+}
+.menu-separator {
+  height: 1px;
+  margin: calc(4px * var(--ide-zoom)) 2px;
+  background: var(--border);
+}
+.plugin-error {
+  padding: 16px;
+}

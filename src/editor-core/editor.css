@@ -1,0 +1,85 @@
+.editor-host {
+  height: 100%;
+  overflow: hidden;
+}
+.editor-wrapper {
+  height: 100%;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.editor-wrapper .editor-host {
+  flex: 1;
+  min-height: 0;
+}
+.editor-status {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  /* Texts, the syntax button and the preview buttons share one middle line. */
+  align-items: center;
+  gap: 16px;
+  min-height: 22px;
+  line-height: calc(16px * var(--ide-zoom));
+  padding: 2px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: calc(11px * var(--ide-zoom));
+  white-space: nowrap;
+  overflow: hidden;
+  user-select: none;
+}
+.editor-status > span {
+  flex: 0 0 auto;
+}
+/* The language, as in Sublime Text's status bar: a quiet button that changes it. */
+.editor-status > .editor-syntax {
+  flex: 0 0 auto;
+  margin: -2px -6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.editor-status > .editor-syntax:hover,
+.editor-status > .editor-syntax:focus-visible {
+  background: var(--hover);
+  color: var(--text);
+}
+/* The preview buttons' borders do not make a Markdown file's bar taller. */
+.editor-status > .md-modes {
+  margin-block: -2px;
+}
+.editor-status > .editor-path {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+  user-select: text;
+}
+.large-file-note {
+  font-size: calc(11px * var(--ide-zoom));
+  color: var(--muted);
+  padding: 3px 12px;
+  background: var(--surface);
+}
+.goto {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  background: var(--surface);
+  padding: 8px;
+  border: 1px solid var(--border);
+  display: flex;
+  gap: 6px;
+}
+.goto input {
+  width: 80px;
+}
