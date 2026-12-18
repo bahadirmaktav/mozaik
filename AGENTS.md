@@ -57,7 +57,7 @@ These invariants must remain true; their exact terms and exceptions are in
 - One OS window is one independent workspace and starts empty. Never restore a previous panel
   layout at startup; crash recovery restores document content only.
 - The plugins are the trusted built-in ones: Text Editor, Terminal, File Manager, Tasks,
-  Excalidraw, Mermaid, Notes, Calculator and the IDE. No runtime plugin loader, speculative SDK
+  Excalidraw, Diagrams (Mermaid and PlantUML), Notes, Calculator and the IDE. No runtime plugin loader, speculative SDK
   or new module.
 - The application is offline: no accounts, sync, telemetry, updater, remote assets or implicit
   requests. Only Rust makes requests, only for the IDE's SonarQube view and the Tasks agent

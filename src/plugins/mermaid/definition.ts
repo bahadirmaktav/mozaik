@@ -1,5 +1,6 @@
 import type { PluginDefinition } from "../contract";
 import {
+  createDiagram,
   diagramFiles,
   dirty as diagramDirty,
   disposeDiagram,
@@ -7,9 +8,10 @@ import {
 
 export const mermaid: PluginDefinition = {
   id: "mermaid",
-  name: "Mermaid",
+  // The ID stays from when it drew Mermaid only: layout templates keep it.
+  name: "Diagrams (Mermaid, PlantUML)",
   minimum: { width: 320, height: 240 },
-  create: () => diagramFiles.create(),
+  create: createDiagram,
   loadView: () => import("./Diagram"),
   title: (id) => diagramFiles.get(id).name,
   modified: (id) => diagramDirty(diagramFiles.get(id)),

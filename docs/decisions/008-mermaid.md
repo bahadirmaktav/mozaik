@@ -1,7 +1,7 @@
 # 008 — Mermaid diagrams (V0.6)
 
-Specification: local `.plans/Tessera_v0.6_Plan.md`, section 3. PlantUML is out of scope; no
-Java or external renderer is needed.
+Specification: local `.plans/Tessera_v0.6_Plan.md`, section 3. PlantUML came later
+([056](056-plantuml.md)); Mermaid needs no Java or external renderer.
 
 ## Integration map
 

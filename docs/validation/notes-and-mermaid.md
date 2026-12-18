@@ -41,3 +41,10 @@ has a Right Ctrl key.
     Kill Mozaik half a second after typing stops: the text is in `notes.json`. A damaged
     `notes.json` shows an error and stays byte-identical. IME composition and clipboard in the
     note editor and title.
+
+## Open since 2026-12-18
+
+- PlantUML with a real `plantuml.jar` and Java: never run. The development machine has no Java;
+  only the process handling (pipes, errors, time limit) was tested, with system programs.
+- In the desktop app: dragging notes and groups, the note's split view, and the same file actions
+  in the Text Editor's folder (create, rename, drag, Trash).

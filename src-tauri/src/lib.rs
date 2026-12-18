@@ -11,6 +11,7 @@ mod notes;
 mod operations;
 mod panels;
 mod pins;
+mod plantuml;
 mod preferences;
 mod recovery;
 mod rename;
@@ -302,6 +303,8 @@ pub fn run() {
             directory::rename_entry,
             directory::open_entry,
             links::open_web_address,
+            plantuml::plantuml_render,
+            plantuml::choose_plantuml_jar,
             directory::launch_entry,
             directory::file_manager_settings,
             directory::set_show_hidden,

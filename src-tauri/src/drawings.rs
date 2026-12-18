@@ -30,7 +30,7 @@ impl Kind {
     fn extensions(self) -> &'static [&'static str] {
         match self {
             Kind::Excalidraw => &["excalidraw"],
-            Kind::Mermaid => &["mmd", "mermaid"],
+            Kind::Mermaid => &["mmd", "mermaid", "puml", "plantuml"],
         }
     }
     fn extension(self) -> &'static str {
@@ -42,7 +42,7 @@ impl Kind {
     fn filter(self) -> &'static str {
         match self {
             Kind::Excalidraw => "Excalidraw drawing",
-            Kind::Mermaid => "Mermaid diagram",
+            Kind::Mermaid => "Diagram",
         }
     }
     fn noun(self) -> &'static str {
@@ -376,10 +376,14 @@ pub async fn drawings_save(
             } else {
                 format!("{}.{}", request.name, kind.extension())
             };
+            // A PlantUML diagram's name says so (`.puml`); its extension comes first, as the
+            // dialog adds the first one to a name typed without any.
+            let mut extensions = kind.extensions().to_vec();
+            extensions.sort_by_key(|extension| !has_extension(Path::new(&name), extension));
             let Some(selected) = rfd::AsyncFileDialog::new()
                 .set_title(format!("Save {}", kind.noun()))
                 .set_file_name(&name)
-                .add_filter(kind.filter(), kind.extensions())
+                .add_filter(kind.filter(), &extensions)
                 .save_file()
                 .await
             else {
@@ -389,7 +393,7 @@ pub async fn drawings_save(
             let path = files::chosen(&if kind.matches(&selected) {
                 selected
             } else {
-                with_extension(selected, kind.extension())?
+                with_extension(selected, extensions[0])?
             })?;
             let target = display(&path);
             let taken = open

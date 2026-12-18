@@ -19,13 +19,17 @@ import { Menu, type MenuItem } from "../../components/Menu";
 import { MoreIcon } from "../../components/Icons";
 import { drawingsBackend } from "../../services/drawings";
 import { theme } from "../../editor-core/theme";
+import type { DiagramLanguage } from "../../services/preferences";
 import {
+  chooseLanguage,
   content,
   diagramFiles as files,
   dirty,
-  STARTER,
+  languageOf,
+  starterOf,
   viewState,
 } from "./diagrams";
+import { PAPER, PlantumlPicture, renderPlantuml } from "./plantuml";
 import {
   errorText,
   pngFile,
@@ -37,10 +41,12 @@ import { PanZoom } from "../../components/PanZoom";
 import { useCommands } from "../../workspace/commands";
 
 const RENDER_DELAY = 300;
+/** Java starts anew for each drawing. */
+const PLANTUML_DELAY = 900;
 const MIN_PANE = 120;
 const live = new Map<string, EditorView>();
 
-function editorState(text: string) {
+function editorState(text: string, language: DiagramLanguage) {
   return EditorState.create({
     doc: text,
     extensions: [
@@ -57,20 +63,23 @@ function editorState(text: string) {
       theme,
       EditorView.lineWrapping,
       EditorView.contentAttributes.of({
-        "aria-label": "Mermaid source",
+        "aria-label":
+          language === "plantuml" ? "PlantUML source" : "Mermaid source",
         spellcheck: "false",
       }),
     ],
   });
 }
-const source = (id: string) => content(files.get(id)) ?? STARTER;
+const source = (id: string) => content(files.get(id)) ?? starterOf(id);
+const stateFor = (id: string, text = source(id)) =>
+  editorState(text, languageOf(files.get(id)));
 /** The store reloads a clean diagram from disk through this runtime. */
 function register(id: string) {
   files.registerRuntime(id, {
     // Text reaches the store on every edit; nothing is pending.
     flush() {},
     reload(text) {
-      const state = editorState(text);
+      const state = stateFor(id, text);
       viewState(id).editor = state;
       live.get(id)?.setState(state);
     },
@@ -84,7 +93,7 @@ function register(id: string) {
 type Preview = { svg: string | null; error: string | null; busy: boolean };
 export default function DiagramView({ instanceId, focused }: ViewProps) {
   const diagram = files.useOne(instanceId);
-  const commands = useCommands("Mermaid", instanceId, focused);
+  const commands = useCommands("Diagrams", instanceId, focused);
   const split = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const [ratio, setRatio] = useState(() => viewState(instanceId).ratio);
@@ -96,12 +105,19 @@ export default function DiagramView({ instanceId, focused }: ViewProps) {
   });
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [confirmReload, setConfirmReload] = useState(false);
-  const text = diagram ? (content(diagram) ?? STARTER) : "";
+  const text = diagram ? (content(diagram) ?? starterOf(instanceId)) : "";
+  const language = diagram ? languageOf(diagram) : "mermaid";
+  const plantuml = language === "plantuml";
+
+  const draw = (text: string, wanted: () => boolean) =>
+    plantuml
+      ? renderPlantuml(text, wanted)
+      : renderDiagram(text).then(({ svg }) => svg);
 
   useEffect(() => {
     register(instanceId);
     const view = new EditorView({
-      state: viewState(instanceId).editor ?? editorState(source(instanceId)),
+      state: viewState(instanceId).editor ?? stateFor(instanceId),
       parent: host.current!,
       dispatch: (transaction) => {
         view.update([transaction]);
@@ -135,8 +151,9 @@ export default function DiagramView({ instanceId, focused }: ViewProps) {
     setPreview((p) => ({ ...p, busy: true }));
     const timer = setTimeout(
       () => {
-        renderDiagram(text).then(
-          ({ svg }) => {
+        draw(text, () => latest.current === token).then(
+          (svg) => {
+            if (svg === null) return;
             if (latest.current === token)
               setPreview({ svg, error: null, busy: false });
           },
@@ -151,10 +168,14 @@ export default function DiagramView({ instanceId, focused }: ViewProps) {
           },
         );
       },
-      preview.svg === null && !preview.error ? 0 : RENDER_DELAY,
+      preview.svg === null && !preview.error
+        ? 0
+        : plantuml
+          ? PLANTUML_DELAY
+          : RENDER_DELAY,
     );
     return () => clearTimeout(timer);
-  }, [text]);
+  }, [text, plantuml]);
 
   if (!diagram) return null;
   const report = (error: unknown) => files.reportError(error);
@@ -163,8 +184,11 @@ export default function DiagramView({ instanceId, focused }: ViewProps) {
     try {
       if (!preview.svg || preview.error)
         throw new Error("Fix the diagram before exporting it.");
+      const paper = plantuml ? PAPER : undefined;
       const blob =
-        format === "svg" ? svgFile(preview.svg) : await pngFile(preview.svg);
+        format === "svg"
+          ? svgFile(preview.svg, paper)
+          : await pngFile(preview.svg, paper);
       await drawingsBackend.export(
         blob,
         `${files.baseName(diagram!.name)}.${format}`,
@@ -193,6 +217,15 @@ export default function DiagramView({ instanceId, focused }: ViewProps) {
     const next = Math.max(min, Math.min(1 - min, value));
     viewState(instanceId).ratio = next;
     setRatio(next);
+  }
+  /** Only before there is a file, whose extension names the language. */
+  function changeLanguage(next: DiagramLanguage) {
+    chooseLanguage(instanceId, next);
+    setPreview({ svg: null, error: null, busy: true });
+    // An unchanged diagram becomes the other language's example.
+    const state = stateFor(instanceId);
+    viewState(instanceId).editor = state;
+    live.get(instanceId)?.setState(state);
   }
   const items: MenuItem[] = [
     {
@@ -233,6 +266,18 @@ export default function DiagramView({ instanceId, focused }: ViewProps) {
                   : "Saved"
             : "Not saved yet · Ctrl+S to choose a file"}
         </span>
+        {!diagram.path && (
+          <select
+            aria-label="Diagram language"
+            value={language}
+            onChange={(event) =>
+              changeLanguage(event.target.value as DiagramLanguage)
+            }
+          >
+            <option value="mermaid">Mermaid</option>
+            <option value="plantuml">PlantUML</option>
+          </select>
+        )}
         <button
           aria-label="Diagram actions"
           title="Diagram actions"
@@ -307,7 +352,7 @@ export default function DiagramView({ instanceId, focused }: ViewProps) {
         <div className="diagram-preview" aria-label="Diagram preview">
           {preview.error && (
             <div className="diagram-error" role="alert">
-              <strong>Syntax error</strong>
+              <strong>{plantuml ? "Not drawn" : "Syntax error"}</strong>
               <pre>{preview.error}</pre>
             </div>
           )}
@@ -317,11 +362,17 @@ export default function DiagramView({ instanceId, focused }: ViewProps) {
               memory={viewState(instanceId)}
               label="Diagram"
             >
-              <div
-                className={`diagram-svg ${preview.error ? "stale" : ""}`}
-                // Mermaid's strict security level sanitizes the markup with DOMPurify.
-                dangerouslySetInnerHTML={{ __html: preview.svg }}
-              />
+              {plantuml ? (
+                <div className={`diagram-svg ${preview.error ? "stale" : ""}`}>
+                  <PlantumlPicture svg={preview.svg} />
+                </div>
+              ) : (
+                <div
+                  className={`diagram-svg ${preview.error ? "stale" : ""}`}
+                  // Mermaid's strict security level sanitizes the markup with DOMPurify.
+                  dangerouslySetInnerHTML={{ __html: preview.svg }}
+                />
+              )}
             </PanZoom>
           ) : (
             !preview.error && (

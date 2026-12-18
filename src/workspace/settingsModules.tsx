@@ -143,6 +143,65 @@ export function moduleSettings({
       }),
     },
     {
+      tab: "diagrams",
+      section: "New diagrams",
+      label: "Language",
+      description:
+        "What a new diagram is written in. A file's extension decides for itself: .mmd and .mermaid are Mermaid, .puml and .plantuml PlantUML.",
+      keywords: "mermaid plantuml uml default",
+      control: (
+        <select
+          aria-label="Language of new diagrams"
+          value={draft.preferences.diagramLanguage}
+          onChange={(e) =>
+            setDraft({
+              ...draft,
+              preferences: {
+                ...draft.preferences,
+                diagramLanguage: e.target
+                  .value as Preferences["diagramLanguage"],
+              },
+            })
+          }
+        >
+          <option value="mermaid">Mermaid</option>
+          <option value="plantuml">PlantUML</option>
+        </select>
+      ),
+      reset: (d) => ({
+        ...d,
+        preferences: { ...d.preferences, diagramLanguage: "mermaid" },
+      }),
+    },
+    {
+      tab: "diagrams",
+      section: "PlantUML",
+      label: "plantuml.jar",
+      description:
+        "Your own copy of PlantUML, which Mozaik runs with the Java on PATH, without access to files or the network. Mozaik downloads neither; Mermaid needs none of this.",
+      keywords: "plantuml java jar uml program",
+      control: (
+        <FolderSetting
+          name="PlantUML file"
+          placeholder="Not chosen"
+          value={draft.preferences.plantumlJar}
+          choose={preferencesBackend.choosePlantuml}
+          onChange={(plantumlJar) =>
+            setDraft({
+              ...draft,
+              preferences: { ...draft.preferences, plantumlJar },
+            })
+          }
+          onError={fail}
+        />
+      ),
+      wide: true,
+      reset: (d) => ({
+        ...d,
+        preferences: { ...d.preferences, plantumlJar: null },
+      }),
+    },
+    {
       tab: "files",
       section: "Folders",
       label: "Start folder",

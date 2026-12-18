@@ -90,7 +90,12 @@ export interface Preferences {
   /** A regular expression new task branches must match (a GitLab push rule's branch name
    * rule); null lets any valid name start. Rust checks it when work starts. */
   taskBranchRule: string | null;
+  /** The user's own plantuml.jar, which draws PlantUML diagrams. */
+  plantumlJar: string | null;
+  /** What a new diagram is written in. */
+  diagramLanguage: DiagramLanguage;
 }
+export type DiagramLanguage = "mermaid" | "plantuml";
 /** The IDE's text sizes, in pixels: the default and the range zooming stays in. */
 export const IDE_FONT_SIZE = { default: 13, min: 8, max: 32 };
 export const MINIMAP_WIDTH = { default: 72, min: 40, max: 240, step: 8 };
@@ -135,6 +140,8 @@ export const defaultPreferences: Preferences = {
   paletteSize: PALETTE_SIZE.default,
   pinsPlacement: "menu",
   taskBranchRule: null,
+  plantumlJar: null,
+  diagramLanguage: "mermaid",
 };
 
 // Outside the desktop app the choices last for the page, so the settings stay usable.
@@ -153,6 +160,8 @@ export const preferencesBackend = {
   chooseFolder: () => native<string | null>("choose_start_folder"),
   /** A .ps1 file from the native dialog, or null when cancelled. */
   choosePrompt: () => native<string | null>("choose_prompt_file"),
+  /** plantuml.jar from the native dialog, or null when cancelled. */
+  choosePlantuml: () => native<string | null>("choose_plantuml_jar"),
   onChange: (fn: (preferences: Preferences) => void) =>
     isTauri()
       ? listen<Preferences>("preferences-changed", (event) => fn(event.payload))

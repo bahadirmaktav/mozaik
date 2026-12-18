@@ -167,6 +167,7 @@ export function Settings({
         notesFolder: folder(draft.preferences.notesFolder),
         powershellPrompt: folder(draft.preferences.powershellPrompt),
         taskBranchRule: draft.preferences.taskBranchRule?.trim() || null,
+        plantumlJar: folder(draft.preferences.plantumlJar),
       },
     };
     const { terminalFolder, fileManagerFolder, notesFolder } =
@@ -180,7 +181,11 @@ export function Settings({
       );
       return false;
     }
-    const prompt = saved.preferences.powershellPrompt;
+    const { plantumlJar, powershellPrompt: prompt } = saved.preferences;
+    if (plantumlJar && !/^([a-z]:[\\/]|[\\/]).*\.jar$/i.test(plantumlJar)) {
+      setError(`${plantumlJar} must be the full path of plantuml.jar.`);
+      return false;
+    }
     if (prompt && !/^([a-z]:[\\/]|[\\/]).*\.ps1$/i.test(prompt)) {
       setError(
         `The PowerShell prompt ${prompt} must be the full path of a .ps1 file.`,

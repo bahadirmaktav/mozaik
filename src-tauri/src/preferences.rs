@@ -148,6 +148,12 @@ pub struct Preferences {
     /// rule): Start work refuses another name. `None` lets any valid name start.
     #[serde(rename = "taskBranchRule")]
     pub task_branch_rule: Option<String>,
+    /// The user's own plantuml.jar, which draws PlantUML diagrams (`plantuml.rs`).
+    #[serde(rename = "plantumlJar")]
+    pub plantuml_jar: Option<String>,
+    /// What a new diagram is written in: `mermaid` or `plantuml`.
+    #[serde(rename = "diagramLanguage")]
+    pub diagram_language: String,
 }
 pub const DEFAULT_THEME: &str = "mozaik-dark";
 pub const DEFAULT_ICON_THEME: &str = "seti";
@@ -184,6 +190,8 @@ impl Default for Preferences {
             palette_size: 100,
             pins_placement: "menu".into(),
             task_branch_rule: None,
+            plantuml_jar: None,
+            diagram_language: "mermaid".into(),
         }
     }
 }
@@ -322,6 +330,21 @@ impl Preferences {
         if let Some(rule) = &self.task_branch_rule {
             branch_rule(rule)?;
         }
+        if let Some(jar) = &self.plantuml_jar
+            && (jar.chars().count() > 1024
+                || jar.chars().any(char::is_control)
+                || !Path::new(jar).is_absolute()
+                || !Path::new(jar)
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("jar")))
+        {
+            return Err(format!(
+                "Invalid PlantUML file {jar:?}: the full path of plantuml.jar"
+            ));
+        }
+        if !matches!(self.diagram_language.as_str(), "mermaid" | "plantuml") {
+            return Err("Unknown diagram language".into());
+        }
         if self.keybindings.len() > 200 {
             return Err("Too many shortcuts".into());
         }
@@ -449,6 +472,11 @@ pub fn powershell_prompt(app: &tauri::AppHandle) -> Result<Option<String>, Strin
         .powershell_prompt
         .map(|file| read_prompt(Path::new(&file)))
         .transpose()
+}
+/// The plantuml.jar of the settings, if one is chosen.
+pub fn plantuml_jar(app: &tauri::AppHandle) -> Result<Option<PathBuf>, String> {
+    let _guard = LOCK.lock().map_err(|e| e.to_string())?;
+    Ok(load(&path(app)?)?.plantuml_jar.map(PathBuf::from))
 }
 fn read_prompt(file: &Path) -> Result<String, String> {
     let shown = file.display();
@@ -618,6 +646,19 @@ mod tests {
         assert!(preferences.validate().is_ok());
         preferences.theme = "x; color: red".into();
         assert!(preferences.validate().is_err());
+        preferences.theme = "paper".into();
+        assert_eq!(load(&file).unwrap().diagram_language, "mermaid");
+        preferences.plantuml_jar = Some("plantuml.jar".into());
+        assert!(preferences.validate().is_err());
+        preferences.plantuml_jar = Some(dir.path().join("tool.exe").to_string_lossy().into_owned());
+        assert!(preferences.validate().is_err());
+        preferences.plantuml_jar = Some(
+            dir.path()
+                .join("plantuml.jar")
+                .to_string_lossy()
+                .into_owned(),
+        );
+        assert!(preferences.validate().is_ok());
         preferences.theme = "paper".into();
         preferences.font_sizes.notes = 64;
         assert!(preferences.validate().is_err());

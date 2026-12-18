@@ -260,13 +260,13 @@ export function generalSettings({
       "text",
       "textEditor",
       "Font",
-      "Text Editor tabs and the Mermaid source.",
+      "Text Editor tabs and the source of diagrams.",
     ),
     fontSizeItem(
       "text",
       "textEditor",
       "Font size",
-      "Text of Text Editor tabs and the Mermaid source, in pixels; their tabs, bars and Markdown preview follow it.",
+      "Text of Text Editor tabs and the source of diagrams, in pixels; their tabs, bars and Markdown preview follow it.",
     ),
   ];
   return generalItems;

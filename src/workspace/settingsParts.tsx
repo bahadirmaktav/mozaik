@@ -26,6 +26,7 @@ export type Tab =
   | "files"
   | "tasks"
   | "notes"
+  | "diagrams"
   | "calculator";
 
 export type SettingsTab = Tab;
@@ -39,6 +40,7 @@ export const TABS: [Tab, string][] = [
   ["files", "File Manager"],
   ["tasks", "Tasks"],
   ["notes", "Notes"],
+  ["diagrams", "Diagrams"],
   ["calculator", "Calculator"],
 ];
 

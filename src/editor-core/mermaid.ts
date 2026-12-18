@@ -221,11 +221,11 @@ export const errorText = (error: unknown) =>
     .trim();
 
 /** A standalone SVG file with the preview background. */
-export function svgFile(svg: string) {
+export function svgFile(svg: string, background = BACKGROUND) {
   const document = new DOMParser().parseFromString(svg, "image/svg+xml");
   const root = document.documentElement;
   root.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-  root.style.backgroundColor = BACKGROUND;
+  root.style.backgroundColor = background;
   return new Blob(
     [
       '<?xml version="1.0" encoding="UTF-8"?>\n',
@@ -248,10 +248,13 @@ export function svgSize(svg: string) {
   return { width, height };
 }
 /** Draws the SVG at twice its size onto the preview background. */
-export async function pngFile(svg: string): Promise<Blob> {
+export async function pngFile(
+  svg: string,
+  background = BACKGROUND,
+): Promise<Blob> {
   const { width, height } = svgSize(svg);
   const scale = Math.min(2, MAX_CANVAS / width, MAX_CANVAS / height);
-  const url = URL.createObjectURL(svgFile(svg));
+  const url = URL.createObjectURL(svgFile(svg, background));
   try {
     const image = new Image();
     image.src = url;
@@ -260,7 +263,7 @@ export async function pngFile(svg: string): Promise<Blob> {
     canvas.width = Math.max(1, Math.round(width * scale));
     canvas.height = Math.max(1, Math.round(height * scale));
     const context = canvas.getContext("2d")!;
-    context.fillStyle = BACKGROUND;
+    context.fillStyle = background;
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
     return await new Promise<Blob>((resolve, reject) => {

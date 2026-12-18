@@ -60,6 +60,7 @@ topic. Add each new record here.
 
 - [006](006-excalidraw.md): Excalidraw (V0.5)
 - [008](008-mermaid.md): Mermaid diagrams (V0.6)
+- [056](056-plantuml.md): PlantUML beside Mermaid
 - [009](009-notes.md): Notes (V0.6, notes folder in the twelfth review)
 - [035](035-calculator.md): Calculator
 

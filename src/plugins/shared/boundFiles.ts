@@ -51,7 +51,9 @@ export interface Options {
   /** Extensions the kind opens, without dots; names shown without the first one. */
   extensions: string[];
   /** Saved for a new item whose contents were never changed. */
-  empty: string;
+  empty: string | ((id: string) => string);
+  /** The name Save As offers, when it says more than the item's own. */
+  fileName?: (item: BoundFile, name: string) => string;
   noun: string;
   autosaveMs?: number;
 }
@@ -187,7 +189,9 @@ export function createBoundFiles(options: Options) {
     if (!has(id)) return false;
     flush(id);
     const d = get(id),
-      text = content(d) ?? options.empty;
+      text =
+        content(d) ??
+        (typeof options.empty === "string" ? options.empty : options.empty(id));
     if (!saveAs && d.path && text === d.saved && !d.conflict) return true;
     if (!saveAs && d.conflict) throw new Error(d.conflict);
     clearTimeout(autosaves.get(id));
@@ -201,7 +205,10 @@ export function createBoundFiles(options: Options) {
         revision: saveAs ? null : d.revision,
         bom: d.bom,
         ending: d.ending,
-        name: d.path && !saveAs ? d.name : baseName(d.name),
+        name:
+          d.path && !saveAs
+            ? d.name
+            : (options.fileName?.(d, baseName(d.name)) ?? baseName(d.name)),
       });
       if (!has(id)) return outcome.kind === "saved";
       if (outcome.kind === "cancelled") {

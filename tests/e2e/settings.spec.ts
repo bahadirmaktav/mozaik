@@ -19,6 +19,7 @@ test("settings are module tabs with searchable sections, saved or reset explicit
     "File Manager",
     "Tasks",
     "Notes",
+    "Diagrams",
     "Calculator",
   ]);
   await expect(

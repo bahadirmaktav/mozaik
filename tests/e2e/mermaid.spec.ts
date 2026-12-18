@@ -478,3 +478,54 @@ test("Ctrl+wheel zooms a diagram at the pointer and a drag moves it", async ({
   await percent.click();
   await expect(percent).not.toHaveText(scale!);
 });
+
+test("a PlantUML diagram is drawn by the backend as a picture, and its errors keep the last one", async ({
+  page,
+}) => {
+  await start(page, { "/d/old.puml": "@startuml\nA -> B\n@enduml\n" });
+  await page.evaluate(async () => {
+    const path = "/src/services/plantuml.ts";
+    const url =
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find((u) => new URL(u).pathname === path) ?? path;
+    const { plantumlBackend } = await import(url);
+    (window as any).__drawn = [];
+    plantumlBackend.render = async (text: string) => {
+      (window as any).__drawn.push(text);
+      if (text.includes("bad")) throw new Error("ERROR\n2\nSyntax Error?");
+      return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40" onload="window.__ran=1"><script>window.__ran=1</script><rect width="80" height="40"/></svg>';
+    };
+  });
+  await launch(page);
+  // A new diagram without a file can change its language; its example changes with it.
+  await page
+    .getByRole("combobox", { name: "Diagram language" })
+    .selectOption("plantuml");
+  const code = page.getByRole("textbox", { name: "PlantUML source" });
+  await expect(code).toContainText("@startuml");
+  const picture = page.getByRole("img", { name: "PlantUML diagram" });
+  await expect(picture).toBeVisible();
+  await expect
+    .poll(() => picture.evaluate((e: HTMLImageElement) => e.naturalWidth))
+    .toBeGreaterThan(0);
+  expect(await page.evaluate(() => (window as any).__ran)).toBeUndefined();
+
+  await code.click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.insertText("@startuml\nbad\n@enduml");
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Syntax Error?" }),
+  ).toBeVisible();
+  await expect(picture).toBeVisible();
+
+  // Save As offers a .puml name; afterwards the extension says the language.
+  await page.evaluate(() => ((window as any).__diagrams.pick = "/d/new.puml"));
+  await page.keyboard.press("Control+s");
+  await expect(
+    page.getByRole("combobox", { name: "Diagram language" }),
+  ).toHaveCount(0);
+  expect((await fake(page)).saves[0].name).toBe("Untitled.puml");
+  await expect(code).toBeVisible();
+});

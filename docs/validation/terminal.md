@@ -29,3 +29,9 @@ both Wayland environments (Bash, Zsh, Fish where installed). Record shell versio
     Open and close ~50 terminals rapidly and compare process/handle counts before/after.
     Hide a busy terminal behind another tab, return, and confirm output was not lost
     beyond the 5,000-line scrollback.
+
+## Open since 2026-12-18
+
+- In the desktop app: a click on a web address opens the default browser, also in a Claude session,
+  whose interface may take the mouse itself; tab names follow `cd`. The shells' folder reports were
+  tested through a real pseudoterminal on Windows, not in the app; nothing was tested on Linux.
