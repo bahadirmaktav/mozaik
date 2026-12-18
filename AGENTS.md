@@ -32,7 +32,8 @@ decision. Do not silently reinterpret the plan.
 ## Detailed rules: read the part you change
 
 This file holds what every change needs. The complete rules are in `docs/agents/` and, for one
-module, in its folder's `AGENTS.md` (with a `CLAUDE.md` that includes it), as binding as this file. Before you edit, read the sections that match the change, not the whole files:
+module, in its folder's `AGENTS.md` (with a `CLAUDE.md` that includes it), as
+binding as this file. Before you edit, read the sections that match the change, not the whole files:
 
 | Before changing                                                                   | Read                             |
 | --------------------------------------------------------------------------------- | -------------------------------- |

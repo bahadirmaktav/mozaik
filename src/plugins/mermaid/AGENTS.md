@@ -14,8 +14,9 @@ files of this folder.
 ## Files
 
 - The diagram store on `src/plugins/shared/boundFiles.ts`, the CodeMirror source with a live
-  preview split, and serialized race-checked rendering with SVG/PNG export (`render.ts`).
-- `src/editor-core/mermaid.ts`: the pinned lazy renderer; `src/components/PanZoom.tsx`: the
+  preview split, and the view (`Diagram.tsx`).
+- `src/editor-core/mermaid.ts`: the pinned lazy renderer, serialized and race-checked;
+  `src/editor-core/diagrams.ts`: SVG and PNG files; `src/components/PanZoom.tsx`: the
   preview's zoom; `src/services/drawings.ts` with kind `mermaid`.
 
 ## Checks
