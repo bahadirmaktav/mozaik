@@ -10,7 +10,7 @@ import type { SyntaxNode } from "@lezer/common";
  * become live elements; links and images only carry their address for the renderer. Raw
  * HTML stays source text unless `html` is asked for: then a fixed set of tags and attributes
  * (a README's layout: `<p align>`, `<img>`, `<table>`, `<sub>`, …) becomes elements.
- * A `mermaid` or `svg` code block, and with `html` an `<svg>` block, is a `diagram`: its
+ * A `mermaid`, `plantuml` (`puml`) or `svg` code block, and with `html` an `<svg>` block, is a `diagram`: its
  * source for the renderer to draw as a picture, or to show as code. */
 export type MarkdownNode = {
   tag:
@@ -46,7 +46,14 @@ export type MarkdownNode = {
   diagram?: DiagramKind;
   code?: string;
 };
-export type DiagramKind = "mermaid" | "svg";
+export type DiagramKind = "mermaid" | "plantuml" | "svg";
+/** The languages of code blocks that are diagrams. */
+const diagramKinds = new Map<string, DiagramKind>([
+  ["mermaid", "mermaid"],
+  ["plantuml", "plantuml"],
+  ["puml", "plantuml"],
+  ["svg", "svg"],
+]);
 export interface MarkdownOptions {
   /** Keeps the allowed HTML tags as elements instead of source text. */
   html?: boolean;
@@ -490,10 +497,11 @@ export function parseMarkdown(
     }
     const info = node.getChild("CodeInfo");
     const language = info ? slice(info.from, info.to).trim().toLowerCase() : "";
-    if (name === "FencedCode" && (language === "mermaid" || language === "svg"))
+    const diagram = diagramKinds.get(language);
+    if (name === "FencedCode" && diagram)
       return {
         tag: "diagram",
-        diagram: language as DiagramKind,
+        diagram,
         code: node
           .getChildren("CodeText")
           .map((c) => slice(c.from, c.to))

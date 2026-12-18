@@ -73,6 +73,63 @@ test("Markdown files preview beside or instead of their source, from the bar or 
   ).toHaveCount(0);
 });
 
+test("PlantUML blocks of a preview are pictures, and typing in one starts Java once", async ({
+  page,
+}) => {
+  await start(page);
+  await page.evaluate(async () => {
+    const path = "/src/services/plantuml.ts";
+    const url =
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find((u) => new URL(u).pathname === path) ?? path;
+    const { plantumlBackend } = await import(url);
+    (window as any).__drawn = [];
+    plantumlBackend.render = async (text: string) => {
+      (window as any).__drawn.push(text);
+      if (text.includes("bad")) throw new Error("Syntax Error?");
+      return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40" onload="window.__ran=1"><script>window.__ran=1</script><rect width="80" height="40"/></svg>';
+    };
+    (window as any).__ide.disk.set("/proj/notes.md", {
+      text: "```plantuml\nA -> B\n```\n\n```puml\n@startuml\nbad\n@enduml\n```\n",
+      revision: "m1",
+    });
+  });
+  await openProject(page);
+  await tree(page)
+    .getByRole("treeitem", { name: /^notes.md/ })
+    .dblclick();
+  const preview = page.locator(".md-preview");
+  const picture = preview.getByRole("img", { name: "PlantUML diagram" });
+  await expect(picture).toHaveAttribute("src", /^blob:/);
+  await expect(preview.locator(".md-diagram-error")).toHaveText(
+    "PlantUML: Syntax Error?",
+  );
+  await expect(preview.locator("svg, script")).toHaveCount(0);
+  const drawn = () => page.evaluate(() => (window as any).__drawn);
+  // A block without @startuml gets it; one that has it goes as it is.
+  expect(await drawn()).toEqual([
+    "@startuml\nA -> B\n@enduml\n",
+    "@startuml\nbad\n@enduml",
+  ]);
+  await page
+    .getByRole("group", { name: "Markdown preview" })
+    .getByRole("button", { name: "Split" })
+    .click();
+  await expect(picture).toBeVisible();
+  await page.evaluate(() => ((window as any).__drawn = []));
+  await code(page, "notes.md").click();
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("End");
+  // Slower than the preview follows the text, faster than the pause before Java.
+  await page.keyboard.type("CDE", { delay: 250 });
+  await expect.poll(drawn).toEqual(["@startuml\nA -> BCDE\n@enduml\n"]);
+  await expect(picture).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__ran)).toBeUndefined();
+});
+
 test("a Markdown preview shows a README's local pictures and opens the files it links to", async ({
   page,
 }) => {

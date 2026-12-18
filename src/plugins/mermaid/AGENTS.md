@@ -17,7 +17,8 @@ files of this folder.
 
 ## Files
 
-- `plantuml.tsx`: the PlantUML queue and picture; `src/services/plantuml.ts`: its adapter.
+- `plantuml.tsx`: the PlantUML picture; `src/editor-core/plantuml.ts`: its queue, shared with the
+  Markdown preview; `src/services/plantuml.ts`: its adapter.
 - The diagram store on `src/plugins/shared/boundFiles.ts`, the CodeMirror source with a live
   preview split, and the view (`Diagram.tsx`).
 - `src/editor-core/mermaid.ts`: the pinned lazy renderer, serialized and race-checked;

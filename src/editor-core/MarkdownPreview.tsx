@@ -10,6 +10,7 @@ import type { EditorView } from "@codemirror/view";
 import { Markdown } from "../components/Markdown";
 import type { DiagramKind } from "../components/parseMarkdown";
 import { diagramPicture } from "./diagrams";
+import { PLANTUML_DELAY } from "./plantuml";
 import { keysOf, label as keyLabel, matches } from "../workspace/keybindings";
 import { PreviewFind, type PreviewFindHandle } from "./PreviewFind";
 import { drawingsBackend } from "../services/drawings";
@@ -23,8 +24,8 @@ import { headingSlug, linkTarget } from "./markdownLinks";
  * per tab while the window lives. It renders the unsaved text through the safe `Markdown`
  * component with a README's HTML layout. A link to a heading scrolls there and a link to a
  * local file opens it (through the App's opener); local pictures are read as bytes and
- * shown from blobs, so an SVG's scripts never run. Mermaid and SVG blocks are drawn as
- * pictures in the same way (Mermaid at its strict security level). Web links and pictures stay text: the
+ * shown from blobs, so an SVG's scripts never run. Mermaid, PlantUML and SVG blocks
+ * are drawn as pictures in the same way (Mermaid at its strict security level). Web links and pictures stay text: the
  * preview is offline and the WebView never navigates. Ctrl+F (the editors' Find) searches
  * the rendered text while the preview has the focus.
  */
@@ -224,32 +225,54 @@ export function MarkdownView({
     [base],
   );
   // Diagrams by their source, so typing elsewhere redraws none; the oldest are let go.
-  const diagrams = useRef(new Map<string, Promise<string>>());
+  const diagrams = useRef(
+    new Map<string, { url: Promise<string>; users: (() => boolean)[] }>(),
+  );
+  // Java starts at once for the text first shown, and after a pause for one being typed.
+  const opened = useRef(shown);
+  const latest = useRef(shown);
+  latest.current = shown;
   useEffect(() => {
     const cache = diagrams.current;
     return () => {
-      for (const pending of cache.values())
-        void pending.then(URL.revokeObjectURL, () => {});
+      for (const { url } of cache.values())
+        void url.then(URL.revokeObjectURL, () => {});
       cache.clear();
     };
   }, []);
-  const diagram = useCallback((kind: DiagramKind, code: string) => {
-    const cache = diagrams.current;
-    const key = `${kind}:${code}`;
-    let pending = cache.get(key);
-    if (!pending) {
-      pending = diagramPicture(kind, code).then((blob) =>
-        URL.createObjectURL(blob),
-      );
-      cache.set(key, pending);
-      for (const [old, url] of cache) {
+  const diagram = useCallback(
+    (kind: DiagramKind, code: string, wanted: () => boolean) => {
+      const cache = diagrams.current;
+      const key = `${kind}:${code}`;
+      const known = cache.get(key);
+      if (known) {
+        known.users.push(wanted);
+        return known.url;
+      }
+      const users = [wanted];
+      const draw = async () => {
+        if (kind === "plantuml" && latest.current !== opened.current)
+          await new Promise((done) => setTimeout(done, PLANTUML_DELAY));
+        const blob = await diagramPicture(kind, code, () => {
+          if (users.some((user) => user())) return true;
+          // Nobody waits for it: the same source typed again is drawn anew.
+          if (cache.get(key) === entry) cache.delete(key);
+          return false;
+        });
+        if (!blob) throw new Error("The diagram is no longer shown.");
+        return URL.createObjectURL(blob);
+      };
+      const entry = { url: draw(), users };
+      cache.set(key, entry);
+      for (const [old, { url }] of cache) {
         if (cache.size <= 64) break;
         cache.delete(old);
         void url.then(URL.revokeObjectURL, () => {});
       }
-    }
-    return pending;
-  }, []);
+      return entry.url;
+    },
+    [],
+  );
   const scrollTo = (slug: string) => {
     const wanted = slug.toLowerCase();
     const heading = [

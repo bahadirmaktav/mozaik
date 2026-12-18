@@ -16,7 +16,12 @@ language chosen in its settings, and chose to run it with their own Java and `pl
   seconds, and its output is limited. Layout is PlantUML's own Smetana: Graphviz is not started.
 - **Shown as a picture.** The SVG is an `<img>` on white, not markup of the page: scripts and links
   in it do nothing.
+- **Blocks of a Markdown preview** (2026-12-18, asked for by the user). `plantuml` and `puml` code
+  blocks are drawn as Mermaid's are, by the same queue and closed process, so opening a Markdown file
+  with such a block starts Java. A block may leave out `@startuml`, as on GitLab. A block being
+  typed is drawn after a pause, and one no longer shown is skipped. Without Java or the jar the
+  block stays code, with the reason above it.
 
 ## Not done
 
-PlantUML blocks in Markdown previews, a skin for the dark theme, completion of PlantUML's syntax.
+A skin for the dark theme, completion of PlantUML's syntax.

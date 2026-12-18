@@ -168,6 +168,13 @@ describe("Markdown diagrams", () => {
     ]);
   });
 
+  it("reads plantuml and puml code blocks as PlantUML", () => {
+    for (const language of ["plantuml", "PUML"])
+      expect(parseMarkdown(`\`\`\`${language}\nA -> B\n\`\`\`\n`)).toEqual([
+        { tag: "diagram", diagram: "plantuml", code: "A -> B", children: [] },
+      ]);
+  });
+
   it("keeps an svg HTML block whole as one diagram, never as elements", () => {
     const svg =
       '<svg viewBox="0 0 10 10"><script>alert(1)</script><rect width="10" height="10"/></svg>';

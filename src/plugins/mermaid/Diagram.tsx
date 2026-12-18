@@ -29,7 +29,12 @@ import {
   starterOf,
   viewState,
 } from "./diagrams";
-import { PAPER, PlantumlPicture, renderPlantuml } from "./plantuml";
+import { PlantumlPicture } from "./plantuml";
+import {
+  PAPER,
+  PLANTUML_DELAY,
+  renderPlantuml,
+} from "../../editor-core/plantuml";
 import {
   errorText,
   pngFile,
@@ -42,7 +47,6 @@ import { useCommands } from "../../workspace/commands";
 
 const RENDER_DELAY = 300;
 /** Java starts anew for each drawing. */
-const PLANTUML_DELAY = 900;
 const MIN_PANE = 120;
 const live = new Map<string, EditorView>();
 

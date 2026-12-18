@@ -15,10 +15,14 @@ import {
 
 /** A picture's address for an `<img>` (a blob URL), or null when it cannot be shown. */
 export type ImageLoader = (src: string) => Promise<string | null> | null;
-/** A diagram drawn as a picture (a blob URL); rejects with the reason it cannot be drawn. */
+/**
+ * A diagram drawn as a picture (a blob URL); rejects with the reason it cannot be drawn.
+ * `wanted` turns false when the block is gone or its source changed.
+ */
 export type DiagramLoader = (
   kind: DiagramKind,
   code: string,
+  wanted: () => boolean,
 ) => Promise<string>;
 
 /** Safe Markdown preview: a fixed set of elements and plain text. Without `onLink` and
@@ -42,7 +46,7 @@ export function Markdown({
   html?: boolean;
   onLink?: (href: string) => void;
   image?: ImageLoader;
-  /** Draws Mermaid and SVG blocks; without it they stay code. */
+  /** Draws Mermaid, PlantUML and SVG blocks; without it they stay code. */
   diagram?: DiagramLoader;
 }) {
   const nodes = useMemo(() => parseMarkdown(source, { html }), [source, html]);
@@ -227,9 +231,15 @@ function Picture({ node, load }: { node: MarkdownNode; load: ImageLoader }) {
   );
 }
 
+const diagramNames: Record<DiagramKind, string> = {
+  mermaid: "Mermaid",
+  plantuml: "PlantUML",
+  svg: "SVG",
+};
+
 /**
- * A Mermaid or SVG block drawn as a picture: never live SVG, so its scripts never run and it
- * loads nothing. Its code shows until it is drawn, and with the reason when it cannot be.
+ * A Mermaid, PlantUML or SVG block drawn as a picture: never live SVG, so its scripts never
+ * run and it loads nothing. Its code shows until it is drawn, and with the reason when it cannot be.
  */
 function Diagram({ node, load }: { node: MarkdownNode; load: DiagramLoader }) {
   const code = node.code ?? "";
@@ -237,7 +247,7 @@ function Diagram({ node, load }: { node: MarkdownNode; load: DiagramLoader }) {
   const [state, setState] = useState<{ url?: string; error?: string }>({});
   useEffect(() => {
     let stale = false;
-    load(kind, code).then(
+    load(kind, code, () => !stale).then(
       (url) => !stale && setState({ url }),
       (error: unknown) =>
         !stale &&
@@ -254,7 +264,7 @@ function Diagram({ node, load }: { node: MarkdownNode; load: DiagramLoader }) {
       <div className="md-diagram">
         <img
           src={state.url}
-          alt={kind === "mermaid" ? "Mermaid diagram" : "SVG picture"}
+          alt={kind === "svg" ? "SVG picture" : `${diagramNames[kind]} diagram`}
           draggable={false}
           onError={() => setState({ error: "The picture cannot be shown." })}
         />
@@ -264,7 +274,7 @@ function Diagram({ node, load }: { node: MarkdownNode; load: DiagramLoader }) {
     <div className={state.error ? "md-diagram failed" : "md-diagram pending"}>
       {state.error && (
         <p className="md-diagram-error" role="note">
-          {kind === "mermaid" ? "Mermaid" : "SVG"}: {state.error}
+          {diagramNames[kind]}: {state.error}
         </p>
       )}
       <pre>{code}</pre>

@@ -329,8 +329,9 @@ what is in it next. Right-click also has **Cut**, **Copy** and **Paste**.
 
 A Markdown file shows **Source**, **Split** and **Preview** buttons, in the Code Editor's bar and the
 Text Editor's status bar; a Markdown file opens as its preview, and **Ctrl+Shift+V** steps through
-them. Code blocks marked `mermaid` or `svg`, and an `<svg>` in the text, show as pictures (with the
-reason when one cannot be drawn). The preview follows unsaved text and
+them. Code blocks marked `mermaid`, `plantuml` (or `puml`) or `svg`, and an `<svg>` in the text, show as
+pictures (with the reason when one cannot be drawn). PlantUML needs Java and the `plantuml.jar`
+chosen in Settings → Diagrams. The preview follows unsaved text and
 shows a README's HTML layout (centered pictures, tables, captions). A link to a heading scrolls to it,
 a link to a local file opens that file (as code in the IDE), and local pictures show; web links and
 pictures stay text, since Mozaik is offline. A link never starts another application: open a file that

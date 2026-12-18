@@ -44,7 +44,7 @@ has a Right Ctrl key.
 
 ## Open since 2026-12-18
 
-- PlantUML with a real `plantuml.jar` and Java: never run. The development machine has no Java;
+- PlantUML with a real `plantuml.jar` and Java: never run, neither in Diagrams nor in a Markdown preview;
   only the process handling (pipes, errors, time limit) was tested, with system programs.
 - In the desktop app: dragging notes and groups, the note's split view, and the same file actions
   in the Text Editor's folder (create, rename, drag, Trash).

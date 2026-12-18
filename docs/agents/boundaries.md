@@ -65,8 +65,8 @@ These invariants must remain true:
 ## Processes
 
 - PlantUML diagrams are drawn by the user's own `plantuml.jar`, chosen in Settings, with the Java on
-  `PATH` (`plantuml.rs`, `docs/decisions/056-plantuml.md`): started for a shown diagram, in its
-  SANDBOX profile, ended after 30 seconds. Mozaik downloads neither.
+  `PATH` (`plantuml.rs`, `docs/decisions/056-plantuml.md`): started for a shown diagram or a
+  shown Markdown preview's PlantUML block, in its SANDBOX profile, ended after 30 seconds. Mozaik downloads neither.
 - Shell execution exists only as user-driven interactive PTY sessions in the Terminal plugin,
   the IDE bottom panel's Terminal view (the same sessions, started in the project folder
   the first time that view is shown) and the IDE's coding agent panels, where the user's press

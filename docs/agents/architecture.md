@@ -53,7 +53,7 @@ files included, in `src/plugins/<module>/AGENTS.md`.
   emulator node is re-parented across remounts, input serialization, output acknowledgements,
   and the default shell setting. Only an explicit tab close may end a session.
 - `src/editor-core/MarkdownPreview.tsx` and `diagrams.ts`: the Text and Code Editors'
-  Markdown preview (a Markdown file opens as it; Mermaid and SVG blocks are drawn as pictures),
+  Markdown preview (a Markdown file opens as it; Mermaid, PlantUML and SVG blocks are drawn as pictures),
   beside or instead of the source, through the safe `components/Markdown.tsx`.
 
 ## Shared components
