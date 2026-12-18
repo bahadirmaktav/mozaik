@@ -213,6 +213,8 @@ function AgentActions({
   act,
   expanded,
   expand,
+  terminal,
+  note,
 }: {
   session: AgentSession;
   task: Task;
@@ -220,6 +222,9 @@ function AgentActions({
   act: (action: () => Promise<unknown>) => Promise<boolean>;
   expanded: boolean;
   expand: (expanded: boolean) => void;
+  terminal: boolean;
+  /** The newest step or note, beside an open terminal. */
+  note?: string;
 }) {
   const done = task.status === "done";
   const merged = mergedRequest(session);
@@ -242,7 +247,7 @@ function AgentActions({
     !activeStates.includes(session.state) &&
     session.state !== "closed";
   return (
-    <header>
+    <header className={terminal ? "with-terminal" : undefined}>
       <strong>{session.provider}</strong>
       <span
         className={`task-agent-state state-${session.closing ? "running" : session.state}`}
@@ -264,6 +269,15 @@ function AgentActions({
         >
           MR !{mr.iid} · {mergeRequestLabel(mr.state)}
         </span>
+      )}
+      {/* One line, opened over the terminal: it never takes the terminal's room. */}
+      {terminal && note && (
+        <div className="task-agent-note" role="status">
+          <details>
+            <summary title="Show the whole message">{note}</summary>
+            <p>{note}</p>
+          </details>
+        </div>
       )}
       <span className="task-agent-actions">
         {mr && (
@@ -474,6 +488,8 @@ export function AgentWork({
         act={act}
         expanded={expanded}
         expand={expand}
+        terminal={!!terminal}
+        note={after?.text}
       />
       {terminal && shown && (
         <div
@@ -506,6 +522,7 @@ export function AgentWork({
                 : "The agent is working…"}
           </p>
         ) : (
+          !terminal &&
           after && (
             <p className={`task-agent-message role-${after.role}`}>
               {after.text}

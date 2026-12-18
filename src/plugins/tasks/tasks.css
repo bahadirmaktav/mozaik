@@ -1117,30 +1117,6 @@ p.task-start-hint {
   gap: 10px;
   padding: 10px 12px;
 }
-/* The agent's terminal fills what the details leave it. */
-.task-session .task-agent-work {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-.task-agent-terminal {
-  flex: 1;
-  min-height: 160px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  overflow: hidden;
-}
-.task-agent-output:empty {
-  display: none;
-}
-.task-agent-terminal ~ .task-agent-output {
-  flex: none;
-  max-height: 30%;
-}
 .task-body[hidden] {
   display: none;
 }

@@ -1,0 +1,75 @@
+/* The Session tab: the agent's terminal fills the details down to their bottom edge. Nothing
+   but the details' own size changes the terminal's: its header stays one line, and a message
+   opens over the terminal. */
+.task-body.task-session {
+  padding-bottom: 0;
+}
+.task-session .task-agent-work {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.task-agent-terminal {
+  flex: 1;
+  min-height: 160px;
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: 5px 5px 0 0;
+  overflow: hidden;
+  /* Keeps the terminal's own layers under an open message. */
+  isolation: isolate;
+}
+.task-agent-output:empty {
+  display: none;
+}
+.task-agent-work > header.with-terminal {
+  position: relative;
+  flex: none;
+  flex-wrap: nowrap;
+  height: calc(26px * var(--ide-zoom));
+}
+.with-terminal > .task-agent-state,
+.with-terminal > .task-mr-state {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.with-terminal > .task-agent-actions {
+  flex: none;
+  flex-wrap: nowrap;
+}
+.task-agent-note {
+  flex: 1 1 0;
+  min-width: 24px;
+  color: var(--muted);
+  font-size: calc(11px * var(--ide-zoom));
+}
+.task-agent-note summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.task-agent-note p {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 40vh;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

@@ -7,6 +7,7 @@
 @import "../plugins/file-manager/file-manager.css";
 @import "./controls.css";
 @import "../plugins/tasks/tasks.css";
+@import "../plugins/tasks/session.css";
 @import "../plugins/tasks/saved-prompts.css";
 @import "../plugins/notes/notes.css";
 @import "../plugins/ide/git/diff.css";

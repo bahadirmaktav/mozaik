@@ -34,7 +34,8 @@ files of this folder.
   shared pieces.
 - `StartWorkForm.tsx` and `AgentSetup.tsx`: starting an agent and its choices once started;
   `PromptBox.tsx`: the additional prompt and the saved ones;
-  `SessionView.tsx`: the agent's session; `agentSessions.ts`: the sessions from Rust events and
+  `SessionView.tsx`: the agent's session, whose terminal always reaches the details' bottom edge:
+  nothing but the details' own size may change its size (`session.css`); `agentSessions.ts`: the sessions from Rust events and
   their notifications; `agentTerminals.ts`.
 - `store.ts`: the shared document, per-view state and unsaved drafts; `model.ts`: pure grouping.
   Show saved state only; a draft stays until the exact text was saved.

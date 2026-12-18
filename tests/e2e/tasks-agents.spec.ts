@@ -317,6 +317,38 @@ test("a card's dot and the details say where its agent session stands, and a sto
   await expect(status.locator("option:disabled")).toHaveCount(3);
   await tab("Session");
   await expect(work).toContainText("Working");
+  // The terminal reaches the details' bottom edge, and a long error leaves its size alone.
+  const terminal = work.getByRole("group", { name: "Agent terminal" });
+  const before = (await terminal.boundingBox())!;
+  const panel = (await details.boundingBox())!;
+  expect(
+    Math.abs(before.y + before.height - panel.y - panel.height),
+  ).toBeLessThan(2);
+  const setDelta = (change: object) =>
+    page.evaluate(async (change) => {
+      const path = "/src/plugins/tasks/agentSessions.ts";
+      const loaded =
+        performance
+          .getEntriesByType("resource")
+          .map((e) => e.name)
+          .find((url) => new URL(url).pathname === path) ?? path;
+      Object.assign((window as any).__sessions[0], change);
+      await (await import(loaded)).refreshAgentSessions();
+    }, change);
+  const error = "git push failed: the remote hung up\n".repeat(30);
+  await setDelta({
+    state: "publish_failed",
+    messages: [{ role: "system", text: error }],
+  });
+  const note = work.locator(".task-agent-note");
+  await expect(note.locator("summary")).toBeVisible();
+  expect(await terminal.boundingBox()).toEqual(before);
+  await note.locator("summary").click();
+  await expect(note.locator("p")).toBeVisible();
+  expect(await terminal.boundingBox()).toEqual(before);
+  await page.screenshot({ path: "test-results/task-session-error.png" });
+  await setDelta({ state: "running", messages: [] });
+  await expect(note).toHaveCount(0);
   // A failed action is the window's notice, not a line in the details.
   const toasts = page.locator(".toast:not(.leaving)");
   await work.getByRole("button", { name: "Stop agent" }).click();
