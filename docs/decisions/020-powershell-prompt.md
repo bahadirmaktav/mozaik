@@ -31,9 +31,14 @@ are left for a later decision.
   starts with its own prompt and the terminal shows a yellow line saying why.
 - **An example in the repository.** `examples/powershell/path-venv-git-prompt.ps1` gives the
   folder (`~` or the root, `..`, the current folder), the active venv or Conda environment and
-  `git(branch)` with the colors of the terminal palette.
-  - It reads the branch from `.git/HEAD`, including worktrees and submodules, so it starts no
-    `git` process.
+  `git(branch +2 -1 *3)` with the colors of the terminal palette: commits to push, commits to
+  pull (as of the last fetch, never a network call), changed files, or `no-upstream`.
+  - It reads the branch from `.git/HEAD`, including worktrees and submodules. Outside a
+    repository it starts no process; inside one, a single `git status --porcelain=v2 --branch`.
+  - It completes branch names after `git checkout`, `switch`, `merge` and similar with Tab
+    (a menu, as in bash); `checkout` and `switch` also offer branches only a remote has.
+  - `ls` lists in compact columns with plain blue folders (objects when piped); `ll` is the
+    long listing with hidden files. The file stays under the 8 KiB limit above.
   - It sets `VIRTUAL_ENV_DISABLE_PROMPT` so `Activate.ps1` adds no second `(name)`.
   - It is ASCII only, so Windows PowerShell 5.1 reads it correctly without a BOM.
   - It also works in other terminals when dot-sourced from `$PROFILE`.

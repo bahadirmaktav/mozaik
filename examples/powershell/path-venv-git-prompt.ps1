@@ -1,10 +1,12 @@
 # A PowerShell prompt with the folder, the active Python environment and the Git branch:
 #
-#    ~\..\mozaik (.venv) git(main) >>
+#    ~\..\mozaik (.venv) git(main +2 -1 *3) >>
 #
-# No modules or programs are needed: Git's branch is read from .git/HEAD, never by running
-# git, so the prompt stays fast in large repositories. Works in Windows PowerShell 5.1 and
-# PowerShell 7. The file is ASCII only; special characters are built with [char].
+# +2 commits to push, -1 to pull, *3 changed files, no-upstream when the branch is not
+# published. The numbers are as of the last fetch: the prompt never touches the network.
+# git runs once per prompt, only inside a repository.
+# Also: Tab completes git branches, and ls is compact.
+# PowerShell 7 and 5.1 (no ls colors there). ASCII only.
 #
 # Mozaik: Workspace Settings -> Terminal -> PowerShell prompt -> choose this file (or a copy
 # you changed). New PowerShell terminals run it after your profile.
@@ -23,10 +25,16 @@ $PromptColors = @{
     Git    = Get-PromptColor '#E8CC97'
     Branch = Get-PromptColor '#56B6C2'
     Mark   = Get-PromptColor '#FFE082'
+    Ahead  = Get-PromptColor '#98C379'
+    Behind = Get-PromptColor '#E06C75'
+    Dirty  = Get-PromptColor '#E5C07B'
+    Dir    = Get-PromptColor '#61AFEF'
     Reset  = "$PromptEscape[0m"
 }
 # U+276F twice; replace with '>>' if your font lacks it.
 $PromptMark = [string][char]0x276F * 2
+
+$PromptHasGit = [bool](Get-Command git -CommandType Application -ErrorAction SilentlyContinue)
 
 # The environment is shown here, so venv's Activate.ps1 should not add its own "(name)".
 $env:VIRTUAL_ENV_DISABLE_PROMPT = '1'
@@ -85,6 +93,26 @@ function Get-PromptBranch {
     }
 }
 
+# " +2 -1 *3": to push, to pull, changed files (one git process).
+function Get-PromptGitDetail {
+    if (-not $PromptHasGit) { return }
+    $lines = git --no-optional-locks status --porcelain=v2 --branch 2>$null
+    if ($LASTEXITCODE -ne 0) { return }
+    $c = $PromptColors
+    $out = ''; $tracked = $false; $detached = $false; $changed = 0
+    foreach ($line in $lines) {
+        if ($line -match '^# branch\.ab \+(\d+) -(\d+)') {
+            if ($Matches[1] -ne '0') { $out += " $($c.Ahead)+$($Matches[1])" }
+            if ($Matches[2] -ne '0') { $out += " $($c.Behind)-$($Matches[2])" }
+        } elseif ($line -match '^# branch\.upstream') { $tracked = $true
+        } elseif ($line -match '^# branch\.head \(detached\)') { $detached = $true
+        } elseif ($line -notmatch '^#') { $changed++ }
+    }
+    if (-not $tracked -and -not $detached) { $out += " $($c.Behind)no-upstream" }
+    if ($changed) { $out += " $($c.Dirty)*$changed" }
+    $out
+}
+
 function global:prompt {
     $exitCode = $global:LASTEXITCODE
     $c = $PromptColors
@@ -92,8 +120,53 @@ function global:prompt {
     $venv = Get-PromptVenv
     if ($venv) { $text += "$($c.Venv)($venv) " }
     $branch = Get-PromptBranch
-    if ($branch) { $text += "$($c.Git)git($($c.Branch)$branch$($c.Git)) " }
+    if ($branch) { $text += "$($c.Git)git($($c.Branch)$branch$(Get-PromptGitDetail)$($c.Git)) " }
     $text += "$($c.Mark)$PromptMark$($c.Reset) "
     $global:LASTEXITCODE = $exitCode
     $text
 }
+
+# Tab after git checkout/merge/... lists branches (checkout and switch add remote-only
+# ones; git then creates the local branch) in a menu, like bash.
+Register-ArgumentCompleter -Native -CommandName git -ScriptBlock {
+    param($word, $ast, $cursor)
+    $words = @($ast.CommandElements | Select-Object -Skip 1 | ForEach-Object { "$_" })
+    if ($word -and $words.Count -and $words[-1] -eq $word) {
+        $words = if ($words.Count -gt 1) { @($words[0..($words.Count - 2)]) } else { @() }
+    }
+    $sub = $words | Where-Object { $_ -notlike '-*' } | Select-Object -First 1
+    if ($words.Count -and $words[-1] -in '-b', '-B', '-c', '-C') { return }
+    if ($word -like '-*') { return }
+    if (-not $sub) {
+        $names = 'add branch checkout commit diff fetch log merge pull push rebase reset show stash status switch' -split ' '
+    } elseif ($sub -in 'checkout', 'switch', 'merge', 'rebase', 'branch', 'diff', 'log', 'show', 'reset', 'cherry-pick') {
+        $remotes = @(git remote 2>$null)
+        $local = @(git for-each-ref --format='%(refname:short)' refs/heads 2>$null)
+        $remote = @(git for-each-ref --format='%(refname:short)' refs/remotes 2>$null |
+            Where-Object { $remotes -notcontains $_ -and $_ -notmatch '/HEAD$' })
+        if ($sub -in 'checkout', 'switch') {
+            $remote = @($remote | ForEach-Object { $_ -replace '^[^/]+/' } | Where-Object { $local -notcontains $_ })
+        }
+        $names = @($local) + @($remote) | Sort-Object -Unique
+    } else { return }
+    foreach ($name in $names) {
+        if ($name.StartsWith($word, [StringComparison]::OrdinalIgnoreCase)) {
+            [System.Management.Automation.CompletionResult]::new($name, $name, 'ParameterValue', $name)
+        }
+    }
+}
+if (Get-Command Set-PSReadLineKeyHandler -ErrorAction SilentlyContinue) {
+    Set-PSReadLineKeyHandler -Key Tab -Function MenuComplete
+}
+
+# ls in compact columns (objects when piped). ll: long listing with hidden files.
+if ($PSStyle) { $PSStyle.FileInfo.Directory = $PromptColors.Dir }
+function global:Get-PromptList {
+    $items = Get-ChildItem @args
+    if ($MyInvocation.PipelinePosition -lt $MyInvocation.PipelineLength) { return $items }
+    $items | Format-Wide -AutoSize -Property {
+        if ($_.PSIsContainer) { "$($PromptColors.Dir)$($_.Name)$($PromptColors.Reset)" } else { $_.Name }
+    }
+}
+function global:ll { Get-ChildItem -Force @args }
+Set-Alias -Name ls -Value Get-PromptList -Option AllScope -Force
