@@ -335,8 +335,8 @@ test("a color theme shows under the pointer and with the arrow keys before Save"
     themes.getByRole("radio", { checked: true }),
   ).toHaveAccessibleName(/^Mozaik Dark/);
   // Under the pointer a theme shows; leaving puts the chosen one back.
-  await themes.getByRole("radio", { name: /^Paper/ }).hover();
-  await expect.poll(canvas).toBe("#e4ddcd");
+  await themes.getByRole("radio", { name: /^Nord/ }).hover();
+  await expect.poll(canvas).toBe("#242933");
   await settings.getByRole("tab", { name: "General" }).hover();
   await expect.poll(canvas).toBe(original);
   // The arrow keys choose, and the window shows the choice at once.
@@ -344,8 +344,8 @@ test("a color theme shows under the pointer and with the arrow keys before Save"
   await page.keyboard.press("ArrowDown");
   await expect(
     themes.getByRole("radio", { checked: true }),
-  ).toHaveAccessibleName(/^Mozaik Dim/);
-  await expect.poll(canvas).toBe("#202329");
+  ).toHaveAccessibleName(/^Catppuccin Mocha/);
+  await expect.poll(canvas).toBe("#11111b");
   // Leaving without saving puts the saved theme back.
   await settings.getByRole("button", { name: "Cancel", exact: true }).click();
   await page

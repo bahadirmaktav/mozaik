@@ -12,10 +12,10 @@ Ctrl+Shift+-).
   selection…) and the code highlighting colors (`--syntax-*`) on the page root, and
   `color-scheme`. CodeMirror's theme and highlight style use these variables, so editors
   follow a change without being rebuilt; terminals get new xterm.js colors (a darker ANSI
-  palette on light themes). Five calm palettes ship (2026-12-05: the user found the twenty-six
-  themes too many and asked for a few that are easy on the eyes): Mozaik Dark (the default),
-  Mozaik Dim (lower contrast) and Warm Dark (no bright blue), Mozaik Light and Paper (warm,
-  soft contrast). The themes after VS Code's and other editors'
+  palette on light themes). Five palettes ship: Mozaik Dark (the default) and, since 2026-12-18,
+  four well-known dark ones the user chose over Mozaik's own Dim, Warm Dark, Light and Paper:
+  Catppuccin Mocha, Gruvbox Dark, Nord and GitHub Dark. No light theme ships; the code for one
+  stays. The themes after VS Code's and other editors'
   ([029](029-markdown-links-and-themes.md)) and Night Blue were removed; a saved ID of one of
   them shows the default. No theme files are loaded or downloaded.
 - **Choosing.** Workspace Settings → General → Window → Theme, a radio group of swatches: the

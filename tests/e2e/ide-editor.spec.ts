@@ -771,13 +771,13 @@ test("the C++ highlight theme colors C++ apart from the color theme and follows 
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await closeSettings(page);
   expect(await variable()).toBe("#dcdcaa");
-  // A light color theme takes the same theme's light colors.
+  // Another color theme keeps the chosen C++ colors.
   await page.keyboard.press("Control+Shift+Comma");
   await page.getByRole("tab", { name: "General" }).click();
-  await page.getByRole("radio", { name: /^Mozaik Light/ }).click();
+  await page.getByRole("radio", { name: /^Nord/ }).click();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await closeSettings(page);
-  expect(await variable()).toBe("#795e26");
+  expect(await variable()).toBe("#dcdcaa");
   await tree(page).getByRole("treeitem", { name: /^src/ }).click();
   await tree(page)
     .getByRole("treeitem", { name: /^main.cpp/ })
@@ -785,5 +785,5 @@ test("the C++ highlight theme colors C++ apart from the color theme and follows 
   const keyword = code(page, "main.cpp").locator("span", {
     hasText: /^int$/,
   });
-  await expect(keyword.first()).toHaveCSS("color", "rgb(0, 0, 255)");
+  await expect(keyword.first()).toHaveCSS("color", "rgb(86, 156, 214)");
 });
