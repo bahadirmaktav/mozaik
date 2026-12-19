@@ -1,10 +1,11 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useState, useSyncExternalStore } from "react";
 import type { ViewProps } from "../contract";
 import { CloseIcon } from "../../components/Icons";
 import { InlineName } from "../../components/InlineName";
 import { Menu } from "../../components/Menu";
 import {
   addAgentSession,
+  agentCount,
   AGENTS,
   closeAgentSession,
   renameAgentSession,
@@ -14,6 +15,7 @@ import {
   sessionName,
   sessionsOf,
   showAgent,
+  subscribe,
   useAgentPanel,
   type AgentSession,
 } from "./agents";
@@ -60,32 +62,45 @@ export function AgentIcon({ agent }: { agent: AgentName }) {
   );
 }
 
-/** An agent's icon with how many of its sessions are open at its lower right. */
+/**
+ * An agent's icon with how many sessions of it the project has at its lower right; dimmed while
+ * they only wait to be opened.
+ */
 export function AgentButton({
   agent,
   label,
-  count,
+  project,
   pressed,
   onClick,
 }: {
   agent: AgentName;
   label: string;
-  count: number;
+  project: string | null;
   pressed: boolean;
   onClick: () => void;
 }) {
+  // Also read again when the list arrives after the project opened.
+  const key = useSyncExternalStore(subscribe, () => {
+    const { count, waiting } = agentCount(project, agent);
+    return `${count} ${waiting ? "waiting" : ""}`;
+  });
+  const [count, waiting] = key.split(" ");
+  const text = waiting ? `${label} (${count} saved)` : label;
   return (
     <button
       type="button"
       className={`agent-toggle${pressed ? " on" : ""}`}
-      title={label}
-      aria-label={label}
+      title={text}
+      aria-label={text}
       aria-pressed={pressed}
       onClick={onClick}
     >
       <AgentIcon agent={agent} />
-      {count > 0 && (
-        <span className="agent-count" data-testid={`${agent}-sessions`}>
+      {count !== "0" && (
+        <span
+          className={`agent-count${waiting ? " waiting" : ""}`}
+          data-testid={`${agent}-sessions`}
+        >
           {count}
         </span>
       )}
@@ -124,7 +139,7 @@ export default function AgentPanel({ instanceId, focused }: ViewProps) {
                 key={id}
                 agent={id}
                 label={current ? `New ${name} Session` : `Show ${name}`}
-                count={count}
+                project={panel.project}
                 pressed={current}
                 onClick={() =>
                   current
@@ -216,6 +231,11 @@ export default function AgentPanel({ instanceId, focused }: ViewProps) {
         </div>
       </div>
       <div className="agent-body">
+        {panel.restoring && !shown && (
+          <p className="agent-restoring muted" role="status">
+            Opening the sessions this project was left with…
+          </p>
+        )}
         {shown && (
           <Suspense fallback={null}>
             <TerminalView

@@ -8,8 +8,7 @@ import {
 import {
   ensureAgentPanel,
   agentPanelOf,
-  addAgentSession,
-  showAgent,
+  openAgentSessions,
   sessionsOf,
   rememberCodeShare,
 } from "../../plugins/ide/agents";
@@ -119,8 +118,7 @@ export function createIdePanels({
       if (!beside || !((remembered && opens(remembered)) || opens(0.6)))
         return report("There is no room beside the code for a coding agent");
     }
-    if (fresh) addAgentSession(id, agent);
-    else showAgent(id, agent);
+    void openAgentSessions(id, agent, fresh).catch(report);
   }
   function currentAgents() {
     const project = currentProject();
@@ -130,10 +128,6 @@ export function createIdePanels({
   function agentsShown() {
     const known = currentAgents();
     return !!known && !!panelWith(known.id);
-  }
-  function agentSessions(agent: AgentName) {
-    const known = currentAgents();
-    return known ? sessionsOf(known, agent).length : 0;
   }
   /** A command's toggle: the agent shown minimizes the panel, any other opens. */
   function toggleAgent(agent: AgentName) {
@@ -384,6 +378,5 @@ export function createIdePanels({
     hideAgents,
     showSidebar,
     agentsShown,
-    agentSessions,
   };
 }

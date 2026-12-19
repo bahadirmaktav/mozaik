@@ -171,6 +171,8 @@ fn release_window(app: &tauri::AppHandle, label: &str) {
     app.state::<watching::Watches>().remove_window(label);
     app.state::<terminal::TerminalSessions>()
         .close_window(label);
+    app.state::<ide::agent_sessions::AgentSessions>()
+        .release_window(label);
     app.state::<ide::lsp::LanguageServers>().close_window(label);
     app.state::<ide::cmake::jobs::Jobs>().close_window(label);
     app.state::<ide::analysis::Analyses>().close_window(label);
@@ -220,6 +222,9 @@ pub fn run() {
                 watching::Watches::new(app.handle().clone()).map_err(std::io::Error::other)?,
             );
             app.manage(terminal::TerminalSessions::default());
+            app.manage(ide::agent_sessions::AgentSessions::new(
+                app.path().app_data_dir()?.join("agent-sessions"),
+            ));
             app.manage(ide::lsp::LanguageServers::default());
             app.manage(ide::cmake::jobs::Jobs::default());
             app.manage(ide::analysis::Analyses::default());
@@ -405,6 +410,11 @@ pub fn run() {
             terminal::resize_terminal,
             terminal::ack_terminal,
             terminal::close_terminal,
+            ide::agent_sessions::agent_sessions_list,
+            ide::agent_sessions::agent_sessions_put,
+            ide::agent_sessions::agent_sessions_remove,
+            ide::agent_sessions::agent_sessions_release,
+            ide::agent_sessions::agent_sessions_take,
             ide::project::project_open,
             ide::project::project_files,
             ide::project::project_search,

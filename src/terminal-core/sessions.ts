@@ -5,6 +5,14 @@ import { native } from "../services/native";
 export type TerminalStatus = "starting" | "running" | "exited" | "failed";
 /** A coding agent Rust knows by name; its shell runs it first (see `terminal.rs`). */
 export type AgentName = "claude" | "codex" | "opencode";
+/** The agent's conversation in it, which the IDE keeps (`agentSaved.ts`). */
+export interface Conversation {
+  /** The kept session's ID. */
+  entry: string;
+  /** The agent's own ID of the conversation, when it is known. */
+  id: string | null;
+  resume: boolean;
+}
 export interface TerminalSession {
   id: string;
   status: TerminalStatus;
@@ -23,6 +31,7 @@ export interface TerminalSession {
   request: string | null;
   /** The coding agent the shell starts with. */
   agent: AgentName | null;
+  conversation?: Conversation | null;
   /**
    * No process: the owner writes text into it (a debugged program's output). It takes no
    * input.
@@ -77,6 +86,7 @@ export function createSession(
   request: string | null = null,
   output: string | null = null,
   agent: AgentName | null = null,
+  conversation: Conversation | null = null,
 ) {
   const id = crypto.randomUUID();
   sessions.set(id, {
@@ -91,6 +101,7 @@ export function createSession(
     run,
     request,
     agent,
+    conversation,
     output: output !== null,
   });
   emit();

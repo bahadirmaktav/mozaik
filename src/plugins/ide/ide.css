@@ -485,6 +485,15 @@ button.ide-status-analysis:hover,
   line-height: calc(11px * var(--ide-zoom));
   text-align: center;
 }
+/* Left from before and not open yet. */
+.agent-count.waiting {
+  background: var(--muted);
+  opacity: 0.75;
+}
+.agent-restoring {
+  margin: 0;
+  padding: 10px 12px;
+}
 .agent-sessions {
   display: flex;
   flex: 1;

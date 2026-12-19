@@ -671,7 +671,6 @@ export default function App() {
     hideAgents,
     showSidebar,
     agentsShown,
-    agentSessions,
   } = createIdePanels({
     attach,
     blank,
@@ -2086,7 +2085,7 @@ export default function App() {
                       key={agent.id}
                       agent={agent.id}
                       label={`Open ${agent.name}`}
-                      count={agentSessions(agent.id)}
+                      project={currentProject()}
                       pressed={false}
                       onClick={() => openAgent(agent.id)}
                     />

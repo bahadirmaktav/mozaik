@@ -71,7 +71,9 @@ These invariants must remain true:
   the IDE bottom panel's Terminal view (the same sessions, started in the project folder
   the first time that view is shown) and the IDE's coding agent panels, where the user's press
   makes the user's shell run `claude`, `codex` or `opencode` in the project folder, names Rust checks
-  (`docs/decisions/027-ide-as-a-whole.md`).
+  (`docs/decisions/027-ide-as-a-whole.md`). The press that opens the panel also continues the
+  Claude Code and Codex conversations the project was left with (`--resume`, `resume`, IDs checked as
+  UUIDs); opening a project starts none (`docs/decisions/057-agent-sessions-return.md`).
   The File Manager starts the programs the user opens in it (decision 045).
   The only other processes are language servers Rust knows by name (clangd, rust-analyzer),
   found on `PATH` (rust-analyzer also through rustup's `rustup which`, never another app's copy)

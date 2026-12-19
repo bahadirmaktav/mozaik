@@ -267,6 +267,7 @@ export async function start(id: string, shell: string | null = null) {
       directory: getSession(id).directory,
       run: getSession(id).run,
       agent: getSession(id).agent,
+      conversation: getSession(id).conversation ?? null,
       cols: runtime.term.cols,
       rows: runtime.term.rows,
       events,
@@ -292,6 +293,14 @@ export async function start(id: string, shell: string | null = null) {
       error: String(error).replace(/^Error: /, ""),
     });
   }
+}
+/** Starts a session no view shows yet, as large as `like`; its view later fits it. */
+export async function startHidden(id: string, like: string | null) {
+  if (!hasSession(id)) return;
+  const runtime = runtimes.get(id) ?? create(id);
+  const shown = like ? runtimes.get(like)?.term : null;
+  if (shown && !runtime.started) runtime.term.resize(shown.cols, shown.rows);
+  await start(id, getSession(id).request);
 }
 // A font chosen in Workspace Settings applies to running terminals at once.
 onTerminalFont((font) => {

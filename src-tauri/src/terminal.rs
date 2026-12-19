@@ -163,6 +163,8 @@ struct Session {
     pid: Option<u32>,
     exited: Arc<(Mutex<bool>, Condvar)>,
     flow: Arc<Flow>,
+    /// Enter was pressed in it.
+    asked: AtomicBool,
 }
 impl Session {
     fn wait_exit(&self, timeout: Duration) -> bool {
@@ -273,6 +275,7 @@ impl TerminalSessions {
             pid: child.process_id(),
             exited: exited.clone(),
             flow: flow.clone(),
+            asked: AtomicBool::new(false),
         });
         lock(&self.sessions).insert(id.to_owned(), session);
 
@@ -356,6 +359,9 @@ impl TerminalSessions {
     }
     pub fn write(&self, window: &str, id: &str, data: &str) -> Result<(), String> {
         let session = self.get(window, id)?;
+        if data.contains('\r') {
+            session.asked.store(true, Ordering::SeqCst);
+        }
         if let Some(input) = &*lock(&session.input) {
             // A send error means the shell has exited; the renderer shows that state separately.
             let _ = input.send(data.as_bytes().to_vec());
@@ -405,6 +411,15 @@ impl TerminalSessions {
     /// The window that owns a session.
     pub fn window_of(&self, id: &str) -> Option<String> {
         lock(&self.sessions).get(id).map(|s| s.window.clone())
+    }
+    pub fn running(&self, id: &str) -> bool {
+        let session = lock(&self.sessions).get(id).cloned();
+        session.is_some_and(|session| !*lock(&session.exited.0))
+    }
+    /// Whether the user pressed Enter in it.
+    pub fn asked(&self, id: &str) -> bool {
+        let session = lock(&self.sessions).get(id).cloned();
+        session.is_some_and(|session| session.asked.load(Ordering::SeqCst))
     }
     pub fn close_window(&self, window: &str) {
         self.close_where(|session| session.window != window);
@@ -665,57 +680,6 @@ fn start_directory(app: &tauri::AppHandle, directory: Option<String>) -> Result<
     Ok(home)
 }
 
-/// A coding agent the user can start beside the code. Only these names exist: the renderer
-/// never passes a program.
-#[derive(serde::Deserialize, Clone, Copy, Debug, PartialEq)]
-#[serde(rename_all = "lowercase")]
-pub enum Agent {
-    Claude,
-    Codex,
-    Opencode,
-}
-impl Agent {
-    fn command(self) -> &'static str {
-        match self {
-            Agent::Claude => "claude",
-            Agent::Codex => "codex",
-            Agent::Opencode => "opencode",
-        }
-    }
-    fn name(self) -> &'static str {
-        match self {
-            Agent::Claude => "Claude Code",
-            Agent::Codex => "Codex",
-            Agent::Opencode => "OpenCode",
-        }
-    }
-}
-/// Arguments that make a shell run the agent first and stay open after it, so the user's
-/// `PATH` and profile apply and a missing program shows the shell's own message. PowerShell
-/// goes through `prompt_args`, which also carries the prompt script.
-fn agent_args(program: &str, agent: Agent) -> Vec<String> {
-    let command = agent.command();
-    match shell_stem(program).as_str() {
-        "cmd" => vec!["/k".into(), command.into()],
-        "fish" => vec!["-C".into(), command.into()],
-        _ => vec![
-            "-i".into(),
-            "-c".into(),
-            format!("{command}; exec \"$0\" -i"),
-        ],
-    }
-}
-/// Command Prompt looks for a program in the current folder before `PATH`, so a `claude.bat`
-/// at the top of the opened project would run instead of the installed agent. This variable
-/// turns that off for the agent's session (as PowerShell always does); `.\name` still works.
-fn agent_env(program: &str) -> Option<(String, String)> {
-    (shell_stem(program) == "cmd").then(|| {
-        (
-            "NoDefaultCurrentDirectoryInExePath".to_owned(),
-            "1".to_owned(),
-        )
-    })
-}
 fn shell_stem(program: &str) -> String {
     Path::new(program)
         .file_stem()
@@ -747,6 +711,7 @@ pub async fn create_terminal(
     directory: Option<String>,
     run: Option<RunTarget>,
     agent: Option<Agent>,
+    conversation: Option<Conversation>,
     cols: u16,
     rows: u16,
     events: Channel<TerminalEvent>,
@@ -777,6 +742,9 @@ pub async fn create_terminal(
         let mut shell = shell;
         let mut warning = None;
         let agent = agent.filter(|_| interactive);
+        let command = agent
+            .map(|agent| agent_command(agent, conversation.as_ref()))
+            .transpose()?;
         if interactive && powershell(&shell.id) {
             let prompt = match crate::preferences::powershell_prompt(&app) {
                 Ok(script) => script,
@@ -787,12 +755,12 @@ pub async fn create_terminal(
             };
             let mut script = prompt.map_or_else(String::new, |prompt| prompt + "\n");
             script.push_str(REPORT_FOLDER);
-            script.push_str(agent.map_or("", Agent::command));
+            script.push_str(&command.unwrap_or_default().join(" "));
             shell.args.extend(prompt_args(&script));
         } else if interactive {
             shell.env.extend(folder_env(&shell.id));
-            if let Some(agent) = agent {
-                shell.args.extend(agent_args(&shell.id, agent));
+            if let Some(command) = command {
+                shell.args.extend(agent_args(&shell.id, &command));
                 shell.env.extend(agent_env(&shell.id));
             }
         }
@@ -802,10 +770,16 @@ pub async fn create_terminal(
         // A canonical `\\?\C:\…` folder makes Command Prompt fall back to the Windows
         // folder and PowerShell show a provider path: shells get the plain one.
         let cwd = crate::ide::git::plain(&cwd);
+        let follower = agent
+            .zip(conversation)
+            .and_then(|(agent, conversation)| Follower::new(&app, &cwd, agent, &conversation));
         sessions.start(&label, &id, &shell, &cwd, cols, rows, move |event| {
             // The renderer may already be gone; the session is closed through its own path.
             let _ = events.send(event);
         })?;
+        if let Some(follower) = follower {
+            follower.start(app, sessions, id);
+        }
         Ok(Started {
             shell: shell.name,
             cwd: cwd.to_string_lossy().into_owned(),
@@ -848,7 +822,11 @@ pub fn close_terminal(window: WebviewWindow, sessions: State<TerminalSessions>, 
     sessions.close(window.label(), &id);
 }
 
+mod agents;
 mod prompt;
+use crate::ide::agent_sessions::Follower;
+pub use agents::{Agent, Conversation};
+use agents::{agent_args, agent_command, agent_env};
 use prompt::*;
 
 #[cfg(test)]

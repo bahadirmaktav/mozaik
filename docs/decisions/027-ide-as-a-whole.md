@@ -103,7 +103,8 @@ splitter gap and drops would each need an exception for something the user canno
 
 A session's tab shows "Session N" until its menu's **Rename** names it, as a terminal's tab; the
 name stays when the panel is minimized or the session restarts. Its × or middle click ends it, Restart appears when it has ended, and closing the last one
-minimizes the panel. Closing the IDE ends them all, minimized or not. Ctrl+Shift+C on the panel only
+minimizes the panel. Closing the IDE ends them all, minimized or not; since 2026-12-19 Claude Code's and Codex's
+return when the project is opened again ([057](057-agent-sessions-return.md)). Ctrl+Shift+C on the panel only
 minimizes it, since closing would end every session at once. **IDE: Toggle Claude Code** and **IDE:
 Toggle Codex** (and **IDE: Toggle OpenCode**) show the agent or, if it is already shown, minimize; **IDE: New Claude Code Session**
 and **IDE: New Codex Session** (and OpenCode's) add a session. Settings → IDE → Features can turn the feature off.
@@ -113,7 +114,8 @@ The renderer passes only the name `claude`, `codex` or `opencode`, which Rust ch
 `-EncodedCommand` for PowerShell, after the chosen prompt file, `/k` for Command Prompt, `-C` for
 fish, `-i -c` otherwise) and stays open afterwards, so the user's `PATH`, profile and login
 apply and a missing program shows the shell's own message. Mozaik installs nothing, has no
-knowledge of the agents' protocols and runs nothing without the user's press. Command Prompt
+knowledge of the agents' protocols (it knows only where Claude Code and Codex keep a
+conversation and how to continue it, 057) and runs nothing without the user's press. Command Prompt
 looks for a program in the current folder before `PATH`, so a `claude.bat` in the opened project
 would run instead of the agent: its agent sessions get `NoDefaultCurrentDirectoryInExePath=1`, as
 PowerShell behaves anyway (`.\name` still runs a program of the folder there). Found in the

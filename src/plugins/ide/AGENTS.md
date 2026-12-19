@@ -48,7 +48,8 @@ and network" there.
   project's bottom panel: view, output channel, terminals; its status bars), `Status.tsx`,
   `Sections.tsx`, `fileTabs.ts` and `FileTab.tsx` (images and other files that are not text),
   `agents.ts` and `AgentPanel.tsx` (Claude Code, Codex and OpenCode sessions; minimized, the panel
-  leaves the layout and the sessions go on), `quick.ts` (the palette's file and symbol modes),
+  leaves the layout and the sessions go on), `agentSaved.ts` (the sessions a project was left with;
+  nothing of it may hold or fail the IDE's opening), `quick.ts` (the palette's file and symbol modes),
   `channels.ts` and `Output.tsx`, `features.ts`, `IdeSettings.tsx`, pure `model.ts`.
 - `project/`: `projects.ts` (per-panel root, lazy tree, Git state, search), the sidebar
   `Project.tsx` with `Explorer.tsx`, `Search.tsx`, `SourceControl.tsx`, `Outline.tsx`;
@@ -100,6 +101,8 @@ and network" there.
   `src-tauri/src/ide/analysis.rs`: clang-tidy detection and settings (`analysis.json`), runs on
   `cmake::jobs` with `--export-fixes` read by a small LLVM-YAML reader, text fallback,
   protocol positions and SHA-256 checks before fixes apply.
+- `src-tauri/src/ide/agent_sessions.rs`: which agent conversations a project was left with, which
+  process shows them, and whether their files are still there (decision 057).
 - `src-tauri/src/ide/coverage.rs`: the coverage report chosen per project in a native dialog
   (path in app data `coverage.json`), read with a size limit, and source file times.
 

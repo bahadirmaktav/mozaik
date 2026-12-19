@@ -285,7 +285,7 @@ fn claude_file(home: &Path, conversation: &str) -> Option<PathBuf> {
 }
 
 /// Codex's conversation files, the newest days first (`sessions/<year>/<month>/<day>`).
-fn codex_files(home: &Path, days: usize) -> Vec<PathBuf> {
+pub(crate) fn codex_files(home: &Path, days: usize) -> Vec<PathBuf> {
     let mut folders = vec![home.join("sessions")];
     for _ in 0..3 {
         folders = folders.iter().flat_map(|folder| entries(folder)).collect();
@@ -308,7 +308,7 @@ fn codex_file(home: &Path, conversation: &str) -> Option<PathBuf> {
         .find(|file| file.to_string_lossy().ends_with(&end))
 }
 /// The conversation id of a Codex file that was started in `folder`.
-fn codex_started_in(file: &Path, folder: &str) -> Option<String> {
+pub(crate) fn codex_started_in(file: &Path, folder: &str) -> Option<String> {
     use std::io::BufRead;
     let mut first = String::new();
     std::io::BufReader::new(fs::File::open(file).ok()?)

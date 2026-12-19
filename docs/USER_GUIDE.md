@@ -354,6 +354,12 @@ The **Claude Code** and **Codex** icons in a code panel's header open a panel of
 the code. Each press runs `claude` or `codex` in your default shell, in the project folder; the shell
 stays open after it. Install the agents yourself: Mozaik downloads nothing.
 
+Claude Code and Codex sessions that closing the IDE or the window ended return with the project: after
+it opens, the icons show how many wait, dimmed, and a press on one opens the panel with all of them
+where their conversations were left. Work an agent was doing then is cut off; ask it to go on. Closing
+a session's own tab (✕) ends it for good. A notice names those whose conversation is gone, for example
+because Claude Code deleted it after a time. OpenCode sessions do not return.
+
 ## Rust
 
 Rust files (`.rs`) get rust-analyzer: completion, hover, problems while typing, inlay hints

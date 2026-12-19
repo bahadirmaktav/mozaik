@@ -75,6 +75,7 @@ topic. Add each new record here.
 - [024](024-ide-features.md): IDE features can be turned off
 - [026](026-ide-and-file-manager-requests.md): IDE and File Manager requests after v0.11.0
 - [027](027-ide-as-a-whole.md): The IDE as a whole, editor groups, file tabs and coding agents
+- [057](057-agent-sessions-return.md): The IDE's agent sessions return with their project
 - [028](028-sonarqube.md): SonarQube: the server's analysis in the IDE
 - [030](030-cmake-starter-and-command-line.md): A starter CMake project, a floating IDE in a new window, `mozaik -i` and `mozaik -t`
 - [032](032-explorer-syntax-motion-and-folders.md): Explorer refresh, Text Editor syntax, panel motion, typed folders, deletes without a Recycle Bin

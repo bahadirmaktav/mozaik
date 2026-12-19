@@ -334,3 +334,17 @@ inside a Git repository, plus one folder without Git. Note the clangd version.
    is Excalidraw's image export).
 3. Ctrl+Shift+W closes the window after its usual questions about unsaved documents;
    Ctrl+Shift+E no longer does.
+
+## Agent sessions return with their project (decision 057)
+
+1. With each shell as the default: start two Claude Code sessions and a Codex one, say something in each,
+   name one, close the window, start Mozaik and open the project. The IDE opens without the panel and the
+   icons show 2 and 1, dimmed. Press one: all three open on their own conversations, one after another.
+2. Close one with ✕ and leave a new one untouched; after closing the IDE and opening the project again
+   neither returns.
+3. End Mozaik from the Task Manager: the sessions return as well.
+4. Open the same project in a second Mozaik while the first shows the sessions: it counts and opens none.
+5. Delete one conversation's file under `~/.claude/projects`: the notice names that session, it leaves the
+   list and the others open.
+6. Start two new Codex sessions and send a message in both at once: they return on their own conversations
+   or on Codex's list, never on each other's.

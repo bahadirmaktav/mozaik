@@ -8,12 +8,13 @@ fn agents_are_known_names_run_by_the_shell_which_stays_open() {
         serde_json::from_str::<Agent>("\"opencode\"").unwrap(),
         Agent::Opencode
     );
-    assert_eq!(agent_args("cmd.exe", Agent::Opencode), ["/k", "opencode"]);
     assert!(serde_json::from_str::<Agent>("\"/bin/sh\"").is_err());
-    assert_eq!(agent_args("cmd.exe", Agent::Claude), ["/k", "claude"]);
-    assert_eq!(agent_args("/usr/bin/fish", Agent::Codex), ["-C", "codex"]);
+    let args = |program: &str, agent| agent_args(program, &agent_command(agent, None).unwrap());
+    assert_eq!(args("cmd.exe", Agent::Opencode), ["/k", "opencode"]);
+    assert_eq!(args("cmd.exe", Agent::Claude), ["/k", "claude"]);
+    assert_eq!(args("/usr/bin/fish", Agent::Codex), ["-C", "codex"]);
     assert_eq!(
-        agent_args("/bin/bash", Agent::Codex),
+        args("/bin/bash", Agent::Codex),
         ["-i", "-c", "codex; exec \"$0\" -i"]
     );
     // Command Prompt must not find a `claude.bat` in the project before `PATH`. Shell ids are
@@ -23,6 +24,40 @@ fn agents_are_known_names_run_by_the_shell_which_stays_open() {
     #[cfg(windows)]
     assert_eq!(agent_env(r"C:\Windows\System32\cmd.exe"), guard);
     assert_eq!(agent_env("/bin/bash"), None);
+}
+
+#[test]
+fn an_agent_starts_or_continues_a_conversation_only_by_its_uuid() {
+    let id = "0B7D5A0E-8c1f-4f6e-9a55-1d2c3b4a5f60";
+    let command = |agent, id: Option<&str>, resume| {
+        let conversation = Conversation {
+            entry: String::new(),
+            id: id.map(str::to_owned),
+            resume,
+        };
+        agent_command(agent, Some(&conversation)).map(|words| words.join(" "))
+    };
+    let plain = id.to_lowercase();
+    assert_eq!(
+        command(Agent::Claude, Some(id), false).unwrap(),
+        format!("claude --session-id {plain}")
+    );
+    assert_eq!(
+        command(Agent::Claude, Some(id), true).unwrap(),
+        format!("claude --resume {plain}")
+    );
+    assert_eq!(command(Agent::Codex, None, false).unwrap(), "codex");
+    assert_eq!(
+        command(Agent::Codex, Some(id), true).unwrap(),
+        format!("codex resume {plain}")
+    );
+    assert_eq!(command(Agent::Codex, None, true).unwrap(), "codex resume");
+    assert!(command(Agent::Claude, Some("x; calc"), true).is_err());
+    let words = ["claude".to_owned(), "--resume".into(), plain.clone()];
+    assert_eq!(
+        agent_args("cmd.exe", &words),
+        ["/k", "claude", "--resume", &plain]
+    );
 }
 
 /// Shows the variable does what `agent_env` relies on: with it, Command Prompt no longer
