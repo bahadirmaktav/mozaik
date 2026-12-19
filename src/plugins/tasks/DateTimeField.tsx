@@ -44,17 +44,6 @@ export function DateTimeField({
         <CalendarIcon />
         {picked && <span>{shortText(picked)}</span>}
       </button>
-      {picked && (
-        <button
-          type="button"
-          className="task-date-clear"
-          aria-label={`Clear ${label}`}
-          title="Clear"
-          onClick={() => onChange("")}
-        >
-          ×
-        </button>
-      )}
       {open && (
         <DatePopup
           anchor={field.current!}

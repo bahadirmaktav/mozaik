@@ -179,7 +179,7 @@ test("task details edit fields, render Markdown safely and confirm deletion", as
   task = (await fake(page)).tasks.find((t: any) => t.title === "Alpha 2");
   expect(task.descriptionMarkdown).toContain("**bold**");
   // Preview stays until Edit is chosen explicitly.
-  await page.getByRole("button", { name: "Close task details" }).click();
+  await page.getByRole("tab", { name: "Task", exact: true }).press("Escape");
   await expect(section(page, "Done")).toBeVisible();
   await page.getByRole("button", { name: /^Done \d+$/ }).click();
   await section(page, "Done")
@@ -193,7 +193,7 @@ test("task details edit fields, render Markdown safely and confirm deletion", as
   );
   await page.getByRole("button", { name: "Cancel" }).click();
   expect((await fake(page)).tasks).toHaveLength(4);
-  await page.getByRole("button", { name: "Close task details" }).click();
+  await page.getByRole("tab", { name: "Task", exact: true }).press("Escape");
   // Closing returns the focus to the card on the next frame; wait so it is not taken back.
   await expect(
     section(page, "Done").getByRole("button", { name: /^Alpha 2/ }),
@@ -349,7 +349,7 @@ test("reopening resets the view, keeps the label, and unsaved edits block a sile
     .fill("notes");
   await expect(page.getByRole("status")).toHaveText("Not saved");
   await expect(page.getByRole("alert")).toContainText("disk full");
-  await page.getByRole("button", { name: "Close task details" }).click();
+  await page.getByRole("tab", { name: "Task", exact: true }).press("Escape");
   await expect(page.locator(".task-detail")).toBeVisible();
   await page.keyboard.press("Control+w");
   await expect(
@@ -447,6 +447,16 @@ test("a card opens its details in a side panel beside the board", async ({
   await expect(details).toBeVisible();
   const box = (await section(page, "To Do").boundingBox())!;
   await page.mouse.click(box.x + 20, box.y + box.height - 10);
+  await expect(details).toHaveCount(0);
+  // Over a narrow panel no board is left to press: there the details have a close button.
+  await section(page, "To Do")
+    .getByRole("button", { name: /^Gamma/ })
+    .click();
+  const close = page.getByRole("button", { name: "Close task details" });
+  await expect(details).toBeVisible();
+  await expect(close).toHaveCount(0);
+  await page.setViewportSize({ width: 560, height: 700 });
+  await close.click();
   await expect(details).toHaveCount(0);
 });
 

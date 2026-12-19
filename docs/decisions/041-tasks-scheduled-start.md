@@ -6,7 +6,9 @@ task's agent work starts, and to have it start then.
 > Since 2026-12-19 the time is a calendar icon and Start / Schedule a play icon in the details'
 > header, on every tab while the task has no agent work, instead of the form's action row with
 > **Run at**. Start first saves what is being typed. Delete is an icon there too, and the header
-> says only what is not saved.
+> says only what is not saved. The calendar is colored
+> while a time is chosen, and its Clear goes back to now. The details have a close button only
+> where they cover the whole panel (under 620 px).
 
 ## Decision
 

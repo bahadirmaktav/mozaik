@@ -272,7 +272,7 @@ test("a task keeps its Start work choices and a move to In Progress starts the a
       projectId: 1,
       targetBranch: "develop",
     });
-  await page.getByRole("button", { name: "Close task details" }).click();
+  await page.getByRole("tab", { name: "Task", exact: true }).press("Escape");
   await expect(page.locator(".task-detail")).toHaveCount(0);
   // Dragged from To Do to In Progress, the card starts its agent with those choices.
   const card = page.locator(".task-row", { hasText: "Alpha" });
@@ -432,7 +432,8 @@ test("Start work with a time schedules the start instead of starting it", async 
   // The chosen local time, sent as milliseconds since the epoch.
   expect(seen.scheduled.at).toBe(chosen);
   // Cleared, the button starts at once again.
-  await page.getByRole("button", { name: "Clear Start time" }).click();
+  await when.click();
+  await picker.getByRole("button", { name: "Clear" }).click();
   await expect(when).toHaveAccessibleName("Start time: now");
   await expect(
     page.getByRole("button", { name: "Start", exact: true }),
@@ -620,7 +621,7 @@ test("a task without a repository starts in its own folder, with a saved prompt 
   };
   await save("Turkish", "Answer in Turkish.");
   await save("Tests", "Run the tests.");
-  await page.getByRole("button", { name: "Close task details" }).click();
+  await page.getByRole("tab", { name: "Task", exact: true }).press("Escape");
 
   // Another task picks them beside its own text, which stays as written.
   await open("Beta");

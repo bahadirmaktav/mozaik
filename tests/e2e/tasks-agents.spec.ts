@@ -156,7 +156,7 @@ test("a started task shows its settings read only, its session, and resizes", as
   await expect.poll(width).toBeGreaterThan(before + 100);
   const wider = await width();
   // The width stays for the next card opened.
-  await details.getByRole("button", { name: "Close task details" }).click();
+  await details.getByRole("tab", { name: "Task", exact: true }).press("Escape");
   await card.click();
   await expect.poll(width).toBeCloseTo(wider, -1);
   await handle.dblclick();
@@ -391,7 +391,7 @@ test("a card's dot and the details say where its agent session stands, and a sto
   await expect.poll(done).toContainEqual(["complete", "Issue"]);
 
   // Back to To Do ends the session, for a finished task too.
-  await details.getByRole("button", { name: "Close task details" }).click();
+  await details.getByRole("tab", { name: "Task", exact: true }).press("Escape");
   await page.getByRole("button", { name: "Show 1 task" }).click();
   await row("Finished").locator(".task-open").click();
   await expect(status.locator("option:disabled")).toHaveCount(2);

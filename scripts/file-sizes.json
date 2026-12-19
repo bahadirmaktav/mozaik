@@ -17,7 +17,7 @@
   "src/plugins/ide/editor/lsp.ts": 1079,
   "src/plugins/ide/project/Explorer.tsx": 809,
   "src/plugins/tasks/StartWorkForm.tsx": 944,
-  "src/plugins/tasks/tasks.css": 1248,
+  "src/plugins/tasks/tasks.css": 1239,
   "src/workspace/WorkspaceView.tsx": 843,
   "src/workspace/keybindings.ts": 811,
   "tests/e2e/file-manager.spec.ts": 1348,
