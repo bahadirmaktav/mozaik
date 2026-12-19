@@ -202,6 +202,12 @@ export const DebugIcon = () => (
   </Icon>
 );
 
+export const CalendarIcon = () => (
+  <Icon>
+    <path d="M1 2h8v7h-8zM1 4.5h8M3 .7v2M7 .7v2" />
+  </Icon>
+);
+
 export const PlayIcon = () => (
   <Icon>
     <path d="M2.5 1.2l6 3.8-6 3.8z" />

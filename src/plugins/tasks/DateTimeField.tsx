@@ -5,6 +5,7 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
+import { CalendarIcon } from "../../components/Icons";
 import { Select } from "./Select";
 
 /**
@@ -34,7 +35,6 @@ export function DateTimeField({
       <button
         ref={field}
         type="button"
-        className={picked ? "" : "unset"}
         aria-label={`${label}: ${picked ? longText(picked) : empty}`}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -324,26 +324,3 @@ const shortText = (date: Date) =>
   date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 const longText = (date: Date) =>
   date.toLocaleString(undefined, { dateStyle: "full", timeStyle: "short" });
-
-function CalendarIcon() {
-  return (
-    <svg
-      className="icon"
-      width="14"
-      height="14"
-      viewBox="0 0 16 16"
-      aria-hidden="true"
-    >
-      <rect
-        x="2"
-        y="3"
-        width="12"
-        height="11"
-        rx="1.5"
-        fill="none"
-        stroke="currentColor"
-      />
-      <path d="M2 6.5h12M5 1.5v3M11 1.5v3" stroke="currentColor" />
-    </svg>
-  );
-}

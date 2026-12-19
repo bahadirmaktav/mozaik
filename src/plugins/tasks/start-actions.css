@@ -33,16 +33,9 @@
   background: var(--hover);
 }
 .task-date-field .icon {
+  color: var(--warning);
   width: calc(12px * var(--ide-zoom));
   height: calc(12px * var(--ide-zoom));
-}
-/* Colored while a time is chosen: the agent waits for it. */
-.task-date-field .icon {
-  color: var(--warning);
-}
-.task-date-field > button.unset,
-.task-date-field > button.unset .icon {
-  color: var(--muted);
 }
 .task-date-popup {
   display: grid;
