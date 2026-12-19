@@ -20,6 +20,8 @@ export interface Folder {
   children: ReadonlyMap<string, Entry[]>;
   errors: ReadonlyMap<string, string>;
   selected: string | null;
+  /** The tab of the file opened from the folder last; the next one replaces it. */
+  shown: string | null;
   width: number;
 }
 export const FOLDER_WIDTH = { min: 120, initial: 220, max: 480 };
@@ -153,6 +155,7 @@ export async function openFolder(panel: string, path?: string) {
     children: new Map(),
     errors: new Map(),
     selected: null,
+    shown: folders.get(panel)?.shown ?? null,
     width: folders.get(panel)?.width ?? FOLDER_WIDTH.initial,
   });
   emit();
@@ -195,6 +198,9 @@ export async function reload(panel: string) {
 }
 export function select(panel: string, path: string | null) {
   update(panel, { selected: path });
+}
+export function setShown(panel: string, shown: string) {
+  update(panel, { shown });
 }
 export function setWidth(panel: string, width: number) {
   update(panel, {

@@ -5,3 +5,8 @@
 1. Open File and Open Folder in a Text Editor list Browse… and what the Text Editor opened last,
    newest first, also after a restart and from another window; the IDE's projects are not among them.
 2. A deleted file or folder is no longer listed. Files opened as code in an IDE are not added.
+
+## Text Editor: a folder's files
+
+1. Clicking through a folder's files keeps one tab, named after the last file; closing it leaves a
+   tab named after the folder. A file with unsaved changes keeps its tab when another is clicked.

@@ -61,8 +61,8 @@ terminals in the IDE bottom panel; and Kanban-like task dragging.
   The folder shows at the left of that panel while its active tab is a Text Editor: a lazy,
   watched tree (the File Manager's listing, the IDE explorer's rows; no Git, search or file
   operations), folders first, resized at its right edge, closed with its ✕. A click or Enter
-  opens a file as a tab of that panel (an open file is only activated); the tab moves on like
-  any other. The folder belongs to the panel (`src/plugins/text-editor/folders.ts`), is
+  opens a file in that panel (an open file is only activated; since 2026-12-19 in one shared
+  tab, see below); the tab moves on like any other. The folder belongs to the panel (`src/plugins/text-editor/folders.ts`), is
   dropped with it and is never restored at startup. A page to write on with a folder beside
   it shows a tab named after the folder (WorkspaceView's `label`), without a close button, so
   the panel says what it holds; typing turns it into the Untitled tab as before.
@@ -103,3 +103,12 @@ The folder beside a Text Editor creates, renames, moves (by dragging) and trashe
 right click menu, F2 and Delete, and from buttons shown while it is hovered. It uses the File
 Manager's commands and undo history, asks before the Trash and never replaces an item: a taken
 name is an error. Open tabs follow a renamed or moved file.
+
+## The folder's files share one tab (2026-12-19)
+
+A file opened from the folder beside a Text Editor takes the place of the one opened from it
+before, so going through a folder does not collect tabs (user's request; before, every file got a
+tab of its own). The tab is named after the file, and after the folder while nothing is open. A
+file with unsaved changes keeps its tab and the next one opens beside it. Files opened another way
+(Open File, a drop) keep their tabs, and a file that is already open is only activated. The
+folder remembers its tab (`shown` in `folders.ts`); `openFromFolder` in `texts.ts` replaces it.

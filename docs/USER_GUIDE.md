@@ -36,7 +36,9 @@ focused). Both are picked in the palette: they offer **Browse…** (to type or b
 file starts in the panel's folder) and the ten files or folders the Text Editor opened last,
 which are kept apart from the IDE's recent projects. As in Sublime
 Text, an opened folder shows at the left of that
-panel and its files open as tabs there (✕ closes the folder). As in Sublime Text, a new Text
+panel (✕ closes the folder). Its files open in one tab, named after the file: the next file
+takes the place of the one before, unless that has unsaved changes. With no file open the tab
+is named after the folder. As in Sublime Text, a new Text
 Editor is a page without a tab: start typing and it becomes an **Untitled** tab; closing the
 last tab leaves the page (and the folder), and its ✕ in the panel bar or **Ctrl+Shift+C**
 closes the panel. The Text

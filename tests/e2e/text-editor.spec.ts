@@ -198,12 +198,24 @@ test("a Text Editor panel opens files and a folder from its + menu, as in Sublim
   await tree.getByRole("treeitem", { name: "todo.txt" }).focus();
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");
-  await expect(tabs).toHaveCount(3);
+  // The folder's files share one tab; a file opened another way keeps its own.
+  await expect(tabs).toHaveText([/picked\.txt/, /readme\.md/]);
   await expect(page.locator(".cm-content")).toHaveText("# Read me");
+  // A file with unsaved changes keeps its tab.
   await tree.getByRole("treeitem", { name: "todo.txt" }).click();
-  await expect(tabs).toHaveCount(3);
+  await expect(tabs).toHaveText([/picked\.txt/, /todo\.txt/]);
+  await page.locator(".cm-content").click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("!");
+  await tree.getByRole("treeitem", { name: "readme.md" }).click();
+  await expect(tabs).toHaveText([/picked\.txt/, /todo\.txt/, /readme\.md/]);
   // A file is never opened twice.
+  await tree.getByRole("treeitem", { name: "todo.txt" }).click();
   await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect(tabs).toHaveCount(3);
+  await expect(page.locator(".cm-content")).toHaveText("buy milk!");
+  await page.keyboard.press("Control+z");
+  await expect(page.locator(".cm-content")).toHaveText("buy milk");
   // With a folder, Open File starts in it: its folders, then its files.
   await plus.click();
   await adds.getByRole("menuitem", { name: /Open File…/ }).click();
@@ -348,9 +360,12 @@ test("a Text Editor file shows where it was left, also with wrapped lines and af
     .toBe(true);
   expect(left).not.toBe("line 1");
 
+  // The next file takes its tab; opened again, it is where it was left.
   await open("b.txt");
+  await expect(page.getByRole("tab")).toHaveText([/b\.txt/]);
   await expect.poll(topLine).toBe("line 1");
-  await page.getByRole("tab", { name: "a.txt" }).click();
+  await open("a.txt");
+  await expect(page.getByRole("tab")).toHaveText([/a\.txt/]);
   await expect.poll(topLine).toBe(left);
   await expect(page.locator(".editor-status")).toContainText("Ln 200, Col 1");
 

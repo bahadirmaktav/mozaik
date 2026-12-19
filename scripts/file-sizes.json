@@ -9,7 +9,7 @@
   "src-tauri/src/tasks/agents.rs": 815,
   "src-tauri/src/tasks/mod.rs": 1039,
   "src-tauri/src/terminal.rs": 855,
-  "src/App.tsx": 2267,
+  "src/App.tsx": 2235,
   "src/plugins/file-manager/FileManager.tsx": 1173,
   "src/plugins/ide/debug/RunAndDebug.tsx": 880,
   "src/plugins/ide/debug/debug.ts": 1279,

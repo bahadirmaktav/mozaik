@@ -24,7 +24,7 @@ type Naming =
 
 /**
  * A Text Editor panel's folder, as in Sublime Text's sidebar: a lazy tree whose files open
- * as tabs of the panel. A right click, or the buttons shown over the sidebar, create, rename
+ * in one tab of the panel, each in place of the one before. A right click, or the buttons shown over the sidebar, create, rename
  * and trash; dragging a row moves it. Its right edge resizes it.
  */
 export function FolderSidebar({

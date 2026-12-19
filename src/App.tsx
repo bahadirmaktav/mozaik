@@ -577,6 +577,7 @@ export default function App() {
   });
   const {
     openFolderIn,
+    openFromFolder,
     browseTextFile,
     rememberText,
     openText,
@@ -589,18 +590,20 @@ export default function App() {
     attach,
     browseFolder,
     choose,
+    dispatch,
     dropEmptyArea,
     guests,
     hasIde: (...args) => hasIde(...args),
     hidden: (...args) => hidden(...args),
     keyLabel: (...args) => keyLabel(...args),
+    isCode: (...args) => isCode(...args),
     lastTerminal,
     lastText,
     openAt: (...args) => openAt(...args),
-    openIn,
     panelWith: (...args) => panelWith(...args),
     pluginOf: (...args) => pluginOf(...args),
     report,
+    snapshotQueue,
     state,
     textPanel: (...args) => textPanel(...args),
   });
@@ -1070,41 +1073,6 @@ export default function App() {
         dispatch({ type: "close", tabId: tab.id });
         pluginOf(tab.id).dispose(tab.id);
       }
-  }
-  /**
-   * From a panel's + menu or folder: the file (without `path`, the one chosen in the
-   * dialog) opens as a tab of that panel, as text or code like the panel.
-   */
-  async function openIn(panelId: string, path?: string) {
-    try {
-      const panel = allPanels(state.current).find((p) => p.id === panelId);
-      const plugin = panel && isCode(panel) ? codeEditor : textEditor;
-      // A Text Editor's file is chosen in the palette; a code panel's in the system dialog.
-      if (!path && plugin === textEditor) {
-        path = (await browseTextFile(panelId)) ?? undefined;
-        if (!path) return;
-      }
-      const id = await openFile(path);
-      if (!id) return;
-      if (plugin === textEditor) rememberText(id);
-      if (panelWith(id)) return void attach(id, "tab", plugin);
-      const fresh = allPanels(state.current).find((p) => p.id === panelId);
-      if (
-        !fresh ||
-        !openAt(panelId, {
-          tab: { id, plugin: plugin.id },
-          panelId: crypto.randomUUID(),
-          splitId: crypto.randomUUID(),
-          mode: "tab",
-        })
-      ) {
-        if (!attach(id, "tab", plugin) && hidden(id)) plugin.dispose(id);
-        return;
-      }
-      dropEmptyArea(fresh);
-    } catch (e) {
-      report(e);
-    }
   }
   // A panel's folder goes with the panel.
   useEffect(
@@ -2136,7 +2104,7 @@ export default function App() {
               pluginOf(tabId) === textEditor && (
                 <FolderSidebar
                   panel={panelId}
-                  onOpen={(path) => void openIn(panelId, path)}
+                  onOpen={(path) => openFromFolder(panelId, path)}
                 />
               )
             }

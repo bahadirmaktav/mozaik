@@ -1,6 +1,12 @@
 import type { RefObject } from "react";
-import { allPanels, type Panel as PanelNode, type Workspace } from "../model";
-import { terminal, textEditor } from "../../plugins/registry";
+import { isTauri } from "@tauri-apps/api/core";
+import {
+  allPanels,
+  type Action,
+  type Panel as PanelNode,
+  type Workspace,
+} from "../model";
+import { codeEditor, terminal, textEditor } from "../../plugins/registry";
 import { type MenuItem } from "../../components/Menu";
 import { loadShells } from "../../terminal-core/ShellSetting";
 import { createSession } from "../../terminal-core/sessions";
@@ -10,10 +16,11 @@ import { plainPath, baseName, parent } from "../../lib/paths";
 import {
   openFolder as openPanelFolder,
   folderOf,
+  setShown,
 } from "../../plugins/text-editor/folders";
 import { fileSystem } from "../../services/filesystem";
 import { textLike, notText } from "../../documents/textLike";
-import { openFile } from "../../services/native";
+import { native, openFile } from "../../services/native";
 import { type PluginDefinition } from "../../plugins/contract";
 import { type PickItem } from "../../plugins/ide/editor/editors";
 import { type PickOptions, type OpenAction } from "./parts";
@@ -35,18 +42,20 @@ interface TextsContext {
     items: PickItem[],
     options?: PickOptions,
   ) => Promise<string | null>;
+  dispatch: (action: Action) => boolean;
   dropEmptyArea: (panel: PanelNode | undefined) => void;
   guests: RefObject<Set<string>>;
   hasIde: () => boolean;
   hidden: (id: string) => boolean;
+  isCode: (p: PanelNode) => boolean;
   keyLabel: (id: string) => string;
   lastTerminal: RefObject<string | null>;
   lastText: RefObject<string | null>;
   openAt: (target: string, action: Omit<OpenAction, "type">) => boolean;
-  openIn: (panelId: string, path?: string) => Promise<undefined>;
   panelWith: (tabId: string) => PanelNode | undefined;
   pluginOf: (id: string) => PluginDefinition;
   report: (error: unknown) => void;
+  snapshotQueue: RefObject<Promise<unknown>>;
   state: RefObject<Workspace>;
   textPanel: (panelId: string) => boolean;
 }
@@ -57,18 +66,20 @@ export function createTexts({
   attach,
   browseFolder,
   choose,
+  dispatch,
   dropEmptyArea,
   guests,
   hasIde,
   hidden,
+  isCode,
   keyLabel,
   lastTerminal,
   lastText,
   openAt,
-  openIn,
   panelWith,
   pluginOf,
   report,
+  snapshotQueue,
   state,
   textPanel,
 }: TextsContext) {
@@ -164,6 +175,82 @@ export function createTexts({
     return chooseRecent("Open File", "files", () =>
       browseFolder("Open File", { files: true, start }),
     );
+  }
+  /**
+   * From a panel's + menu or folder: the file (without `path`, the one chosen in the
+   * dialog) opens as a tab of that panel, as text or code like the panel. Returns the tab it
+   * added there; null when the file was open already or did not open.
+   */
+  async function openIn(panelId: string, path?: string) {
+    try {
+      const panel = allPanels(state.current).find((p) => p.id === panelId);
+      const plugin = panel && isCode(panel) ? codeEditor : textEditor;
+      // A Text Editor's file is chosen in the palette; a code panel's in the system dialog.
+      if (!path && plugin === textEditor) {
+        path = (await browseTextFile(panelId)) ?? undefined;
+        if (!path) return null;
+      }
+      const id = await openFile(path);
+      if (!id) return null;
+      if (plugin === textEditor) rememberText(id);
+      if (panelWith(id)) {
+        attach(id, "tab", plugin);
+        return null;
+      }
+      const fresh = allPanels(state.current).find((p) => p.id === panelId);
+      if (
+        !fresh ||
+        !openAt(panelId, {
+          tab: { id, plugin: plugin.id },
+          panelId: crypto.randomUUID(),
+          splitId: crypto.randomUUID(),
+          mode: "tab",
+        })
+      ) {
+        if (!attach(id, "tab", plugin) && hidden(id)) plugin.dispose(id);
+        return null;
+      }
+      dropEmptyArea(fresh);
+      return id;
+    } catch (e) {
+      report(e);
+      return null;
+    }
+  }
+  // Files clicked quickly open one after another, so each replaces the one before it.
+  let folderOpens: Promise<unknown> = Promise.resolve();
+  /**
+   * A file of the panel's folder takes the place of the one opened from it before, so going
+   * through a folder keeps one tab. A file with unsaved changes keeps its tab.
+   */
+  function openFromFolder(panelId: string, path: string) {
+    folderOpens = folderOpens
+      .then(async () => {
+        const id = await openIn(panelId, path);
+        if (!id) return;
+        const before = folderOf(panelId)?.shown;
+        setShown(panelId, id);
+        if (
+          !before ||
+          panelWith(before)?.id !== panelId ||
+          !textEditor.beforeClose(before)
+        )
+          return;
+        // The new tab stands where the old one was.
+        dispatch({
+          type: "swapTabs",
+          first: { id: before, plugin: textEditor.id },
+          second: { id, plugin: textEditor.id },
+        });
+        dispatch({ type: "activate", panelId, tabId: id });
+        dispatch({ type: "close", tabId: before });
+        textEditor.dispose(before);
+        if (!isTauri()) return;
+        await snapshotQueue.current;
+        await native("remove_snapshot", { id: before });
+        await native("watch_document", { id: before, path: null });
+      })
+      .catch(report);
   }
   /** A folder shown at the left of a Text Editor panel, picked in the palette. */
   function openFolderIn(panelId: string) {
@@ -299,6 +386,7 @@ export function createTexts({
   }
   return {
     openFolderIn,
+    openFromFolder,
     browseTextFile,
     rememberText,
     openText,
