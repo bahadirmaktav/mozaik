@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Selection, Task, TasksDocument } from "../../services/tasks";
 import {
+  addedPrompt,
   agentPrompt,
   extraPrompt,
   allLabels,
@@ -276,5 +277,18 @@ describe("label agent settings", () => {
       },
     } as Task;
     expect(branchSlug(jira)).toBe("MOZ-42-cagri-isigi-icin-olcum");
+  });
+});
+
+describe("saved prompts", () => {
+  it("adds the picked ones as they read now, before the task's own text", () => {
+    const picked = task("a", [], 1) as Task;
+    picked.agentPrompts = ["Tests", "Gone"];
+    picked.agentPrompt = "Be brief.";
+    const saved = [
+      { name: "Other", text: "No." },
+      { name: "Tests", text: "Run them." },
+    ];
+    expect(addedPrompt(picked, saved)).toBe("Run them.\n\nBe brief.");
   });
 });

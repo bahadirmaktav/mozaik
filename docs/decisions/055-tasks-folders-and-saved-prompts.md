@@ -17,9 +17,12 @@ to the prompts of many tasks.
 
 ## Saved prompts
 
-- **Saved Prompts** above the additional prompt lists them: a press adds the text after what the
-  task has, the field below saves the task's text under a name, and the bin deletes one after a
-  question. A name in use is written over only after a question too.
+- The field under the additional prompt saves its text under a name; a name in use is written over
+  only after a question. The saved prompts are listed above it, each with a checkbox for the task
+  and a bin that deletes it after a question.
+- The agent is given the task, the picked prompts in the list's order, then the additional prompt.
 - They live in `tasks.json` (`preferences.prompts`), written by Rust under the same lock and atomic
   save; at most 100, 32 KiB each. The field is optional, so the schema keeps its version. A task
-  gets a copy: changing or deleting a saved prompt changes no task.
+  keeps the names it picked (`agentPrompts`) and is given their text as it reads at the start:
+  deleting one removes it from the tasks; a started or scheduled agent keeps what it was given.
+  (Until 2026-12-19 a press copied the text into the additional prompt.)

@@ -1,13 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { type AgentDefaults, type Task } from "../../services/tasks";
-import {
-  branchSlug,
-  branchTemplate,
-  fillBranch,
-  agentPrompt,
-  extraPrompt,
-} from "./model";
-import { PromptBox } from "./PromptBox";
+import { branchSlug, branchTemplate, fillBranch, extraPrompt } from "./model";
+import { PromptBox, useGivenPrompt } from "./PromptBox";
 import { Select } from "./Select";
 import { DateTimeField } from "./DateTimeField";
 import { failureText } from "./SessionView";
@@ -182,7 +176,7 @@ export function StartWorkForm({
    * How it works (on its own, without asking) is Rust's instruction to every agent. */
   const promptDraft = draftOf(task.id, "agentPrompt");
   const extra = promptDraft?.value ?? extraPrompt(task);
-  const prompt = agentPrompt(task, extra);
+  const { added, prompt } = useGivenPrompt(task, extra);
   /** Empty: Start runs now; otherwise the local date and time it runs at (Schedule). */
   const [runAt, setRunAt] = useState(() =>
     cancelled ? scheduleInputTime(cancelled.at) : "",
@@ -412,7 +406,7 @@ export function StartWorkForm({
       branch: branch.trim(),
       existingBranch,
       prompt,
-      extraPrompt: extra,
+      extraPrompt: added,
       ...picked,
     };
     const remote: StartRemoteRequest = {
@@ -422,14 +416,14 @@ export function StartWorkForm({
       targetBranch,
       sourceBranch,
       prompt,
-      extraPrompt: extra,
+      extraPrompt: added,
       ...picked,
     };
     const folder: StartFolderRequest = {
       taskId: task.id,
       provider,
       prompt,
-      extraPrompt: extra,
+      extraPrompt: added,
       ...picked,
     };
     // The next tasks with one of these labels start the same way (the branch named for them).

@@ -3,40 +3,29 @@ import { TrashIcon } from "../../components/Icons";
 import { Markdown } from "../../components/Markdown";
 import type { SavedPrompt, Task } from "../../services/tasks";
 import { confirmAction, report } from "../contract/workspace";
+import { addedPrompt, agentPrompt } from "./model";
 import { commit, setDraft, tasks, useTasks } from "./store";
 
+/** What the agent is given: all of it, and the part added to the task itself. */
+export function useGivenPrompt(task: Task, extra: string) {
+  const saved = useTasks("").document?.preferences.prompts;
+  const added = addedPrompt(task, saved, extra);
+  return { added, prompt: agentPrompt(task, added) };
+}
+
 /**
- * What the user adds to a task's prompt: Markdown, with Edit and Preview in its box as the
- * description has, and the prompts saved to be added to other tasks too (decision 055).
+ * What the user adds to a task's prompt: the saved prompts picked for it, and its own Markdown
+ * with Edit and Preview in its box as the description has (decision 055).
  */
 export function PromptBox({ task, extra }: { task: Task; extra: string }) {
   const [mode, setMode] = useState<"edit" | "preview">(
     extra.trim() ? "preview" : "edit",
   );
-  const [listed, setListed] = useState(false);
   const change = (text: string) => setDraft(task.id, "agentPrompt", text);
   return (
     <div className="task-start-field">
-      <span className="saved-prompts-title">
-        Additional prompt
-        <button
-          type="button"
-          aria-expanded={listed}
-          onClick={() => setListed(!listed)}
-        >
-          Saved Prompts
-        </button>
-      </span>
-      {listed && (
-        <SavedPrompts
-          text={extra}
-          onAdd={(prompt) => {
-            const own = extra.trimEnd();
-            change(own ? `${own}\n\n${prompt.text}` : prompt.text);
-            void commit(task.id, "agentPrompt");
-          }}
-        />
-      )}
+      <SavedPrompts task={task} />
+      <span>Additional prompt</span>
       <div className="task-description-box">
         <div className="task-modes" role="group" aria-label="Prompt">
           <button
@@ -73,18 +62,65 @@ export function PromptBox({ task, extra }: { task: Task; extra: string }) {
           />
         )}
       </div>
+      <SavePrompt text={extra} />
     </div>
   );
 }
 
-/** A press adds a saved prompt to the text; the field below saves the text under a name. */
-function SavedPrompts({
-  text,
-  onAdd,
-}: {
-  text: string;
-  onAdd: (prompt: SavedPrompt) => void;
-}) {
+/** The saved prompts, each picked for this task or not. */
+function SavedPrompts({ task }: { task: Task }) {
+  const { document } = useTasks("");
+  const prompts = document?.preferences.prompts ?? [];
+  const picked = task.agentPrompts ?? [];
+  async function remove(prompt: SavedPrompt) {
+    const sure = await confirmAction(
+      "Delete saved prompt",
+      `Delete the saved prompt “${prompt.name}”? Tasks that have it picked lose it; started agents keep their text.`,
+      "Delete",
+    );
+    if (!sure) return;
+    const error = await tasks.deletePrompt(prompt.name);
+    if (error !== null) report(error);
+  }
+  if (!prompts.length) return null;
+  return (
+    <>
+      <span>Saved prompts</span>
+      <div className="saved-prompts" role="group" aria-label="Saved prompts">
+        {prompts.map((prompt) => (
+          <div key={prompt.name} className="saved-prompt">
+            <label className="saved-prompt-pick" title={prompt.text}>
+              <input
+                type="checkbox"
+                checked={picked.includes(prompt.name)}
+                onChange={(event) =>
+                  void tasks.update(task.id, {
+                    agentPrompts: event.target.checked
+                      ? [...picked, prompt.name]
+                      : picked.filter((name) => name !== prompt.name),
+                  })
+                }
+              />
+              <span>{prompt.name}</span>
+            </label>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={`Delete saved prompt ${prompt.name}`}
+              title="Delete"
+              onClick={() => void remove(prompt)}
+            >
+              <TrashIcon />
+            </button>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** Saves the task's additional prompt under a name, to be picked for any task. */
+function SavePrompt({ text }: { text: string }) {
   const { document } = useTasks("");
   const prompts = document?.preferences.prompts ?? [];
   const [name, setName] = useState("");
@@ -105,59 +141,28 @@ function SavedPrompts({
     if (error === null) setName("");
     else report(error);
   }
-  async function remove(prompt: SavedPrompt) {
-    const sure = await confirmAction(
-      "Delete saved prompt",
-      `Delete the saved prompt “${prompt.name}”? Tasks it was added to keep their text.`,
-      "Delete",
-    );
-    if (!sure) return;
-    const error = await tasks.deletePrompt(prompt.name);
-    if (error !== null) report(error);
-  }
   return (
-    <div className="saved-prompts" role="group" aria-label="Saved prompts">
-      {prompts.map((prompt) => (
-        <div key={prompt.name} className="saved-prompt">
-          <button
-            type="button"
-            className="saved-prompt-add"
-            title={prompt.text}
-            onClick={() => onAdd(prompt)}
-          >
-            {prompt.name}
-          </button>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={`Delete saved prompt ${prompt.name}`}
-            title="Delete"
-            onClick={() => void remove(prompt)}
-          >
-            <TrashIcon />
-          </button>
-        </div>
-      ))}
-      <form
-        className="saved-prompt"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (name.trim() && text.trim()) void save();
-        }}
-      >
-        <input
-          aria-label="Name of the saved prompt"
-          placeholder={
-            text.trim()
-              ? "Name to save the text below"
-              : "Write a prompt below to save it"
-          }
-          maxLength={80}
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-        />
-        <button disabled={!name.trim() || !text.trim()}>Save</button>
-      </form>
-    </div>
+    <form
+      className="saved-prompt"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (name.trim() && text.trim()) void save();
+      }}
+    >
+      <input
+        aria-label="Name of the saved prompt"
+        placeholder={
+          text.trim()
+            ? "Name to save the text above"
+            : "Write a prompt above to save it"
+        }
+        maxLength={80}
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+      />
+      <button aria-label="Save prompt" disabled={!name.trim() || !text.trim()}>
+        Save
+      </button>
+    </form>
   );
 }

@@ -49,6 +49,8 @@ export interface Task {
   jira?: JiraIssue;
   /** The prompt Start work gives the agent, once the user changed it. */
   agentPrompt?: string;
+  /** The saved prompts given to the agent with this task, by name. */
+  agentPrompts?: string[];
   /** The Start work choices made in the details, the branch as named there: a move from To
    * Do to In Progress starts the agent with them. */
   agentStart?: AgentDefaults;
@@ -88,6 +90,7 @@ export type TaskPatch = Partial<
 > & {
   /** `null` goes back to the prompt made from the task. */
   agentPrompt?: string | null;
+  agentPrompts?: string[];
   /** `null` forgets the task's Start work choices. */
   agentStart?: AgentDefaults | null;
 };

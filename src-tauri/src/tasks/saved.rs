@@ -101,6 +101,10 @@ impl Document {
 
     pub fn delete_prompt(&mut self, name: &str) {
         self.preferences.prompts.retain(|p| p.name != name);
+        // A later prompt of the same name is not picked by the tasks that had this one.
+        for task in &mut self.tasks {
+            task.agent_prompts.retain(|picked| picked != name);
+        }
     }
 }
 
@@ -130,6 +134,23 @@ pub async fn tasks_delete_prompt(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_task_picks_only_saved_prompts_and_loses_deleted_ones() {
+        let mut document =
+            serde_json::from_str::<Document>(r#"{"schemaVersion":3,"tasks":[],"preferences":{}}"#)
+                .unwrap();
+        document.save_prompt("Tests", "Run them.", false).unwrap();
+        document.save_prompt("Brief", "Be brief.", false).unwrap();
+        let id = document.create_task(&[], Status::Todo, "Task").unwrap();
+        let patch: TaskPatch =
+            serde_json::from_str(r#"{"agentPrompts":["Tests","Unknown","Brief","Tests"]}"#)
+                .unwrap();
+        document.update_task(&id, patch).unwrap();
+        assert_eq!(document.tasks[0].agent_prompts, ["Brief", "Tests"]);
+        document.delete_prompt("Brief");
+        assert_eq!(document.tasks[0].agent_prompts, ["Tests"]);
+    }
 
     #[test]
     fn a_saved_prompt_is_replaced_only_when_asked() {

@@ -622,7 +622,7 @@ fn tools() -> Value {
         {"name":"tasks_start","description":"Start a coding agent on a task now, or schedule it with at, in a local Git repository (a worktree) or a project of the GitLab group set in Mozaik (a clone that pushes and opens one merge request). A new schedule replaces the task's earlier one.","inputSchema":{"type":"object","properties":{
             "taskId":{"type":"string"},
             "provider":{"type":"string","enum":["codex","claude","opencode"]},
-            "prompt":{"type":"string","description":"What the agent does: the task's title and description, followed by its saved agentPrompt (additional instructions) when it has one"},
+            "prompt":{"type":"string","description":"What the agent does: the task's title and description, followed by the texts of the saved prompts its agentPrompts names (preferences.prompts) and its agentPrompt (additional instructions), when it has them"},
             "model":{"type":"string","description":"Omit for the provider's default"},
             "effort":{"type":"string","description":"Omit for the default"},
             "at":{"type":"string","description":"Omit to start now; otherwise RFC 3339 with an offset, for example 2026-12-10T09:30:00+03:00, within a year. Mozaik must be running then."},

@@ -7,10 +7,12 @@ pub mod agents;
 pub mod gitlab;
 pub mod jira;
 mod jira_markup;
+mod labels;
 pub mod mcp;
 pub mod mcp_clients;
 pub mod saved;
 pub mod schedules;
+use labels::{check_label, check_labels};
 use saved::MAX_AGENT_DEFAULTS;
 pub use saved::{AgentDefaults, SavedPrompt};
 
@@ -117,6 +119,9 @@ pub struct Task {
     /// offers one made from the task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_prompt: Option<String>,
+    /// The saved prompts given to the agent with this task, by name (decision 055).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agent_prompts: Vec<String>,
     /// The Start work choices the user made in the task's details, its branch as named
     /// there: a move from To Do to In Progress starts the agent with them (decision 047).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -166,6 +171,7 @@ pub struct TaskPatch {
     /// `null` forgets the user's prompt; absent leaves it.
     #[serde(default, deserialize_with = "present")]
     agent_prompt: Option<Option<String>>,
+    agent_prompts: Option<Vec<String>>,
     /// `null` forgets the task's Start work choices; absent leaves them.
     #[serde(default, deserialize_with = "present")]
     agent_start: Option<Option<AgentDefaults>>,
@@ -177,33 +183,6 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     Option::<T>::deserialize(deserializer).map(Some)
 }
 
-fn check_label(label: &str) -> Result<String, String> {
-    let label = label.trim();
-    if label.is_empty() {
-        return Err("A label needs a name".into());
-    }
-    if label.chars().count() > MAX_LABEL {
-        return Err(format!("Labels can have at most {MAX_LABEL} characters"));
-    }
-    if label.chars().any(char::is_control) {
-        return Err("Labels cannot contain control characters".into());
-    }
-    Ok(label.into())
-}
-/// The user's labels: each valid, the first of equal names kept.
-fn check_labels(labels: &[String]) -> Result<Vec<String>, String> {
-    let mut checked: Vec<String> = Vec::new();
-    for label in labels {
-        let label = check_label(label)?;
-        if !checked.contains(&label) {
-            checked.push(label);
-        }
-    }
-    if checked.len() > MAX_LABELS {
-        return Err(format!("A task can have at most {MAX_LABELS} labels"));
-    }
-    Ok(checked)
-}
 /// Labels read from a file or JIRA: invalid ones are left out rather than refused.
 fn fit_labels(labels: Vec<String>) -> Vec<String> {
     let mut fitted: Vec<String> = Vec::new();
@@ -428,6 +407,7 @@ impl Document {
             updated_at: now,
             jira: None,
             agent_prompt: None,
+            agent_prompts: Vec::new(),
             agent_start: None,
         });
         Ok(id)
@@ -468,6 +448,7 @@ impl Document {
             updated_at: now,
             jira: None,
             agent_prompt: None,
+            agent_prompts: Vec::new(),
             agent_start: None,
         });
         put_issue(self.tasks.last_mut().expect("pushed"), issue);
@@ -538,6 +519,11 @@ impl Document {
         if let Some(Some(start)) = &patch.agent_start {
             start.validate()?;
         }
+        // Only saved prompts can be picked, each once, in the saved list's order.
+        let picked = patch.agent_prompts.map(|names| {
+            let saved = self.preferences.prompts.iter().map(|p| &p.name);
+            saved.filter(|name| names.contains(name)).cloned().collect()
+        });
         let key = patch.status.map(|s| self.next_key(s));
         let task = self.task(id)?;
         if let Some(title) = title {
@@ -548,6 +534,9 @@ impl Document {
         }
         if let Some(prompt) = patch.agent_prompt {
             task.agent_prompt = prompt;
+        }
+        if let Some(names) = picked {
+            task.agent_prompts = names;
         }
         if let Some(start) = patch.agent_start {
             task.agent_start = start;

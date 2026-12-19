@@ -8,8 +8,8 @@ import {
   branchSlug,
   fillBranch,
   labelAgentDefaults,
+  addedPrompt,
   agentPrompt,
-  extraPrompt,
 } from "./model";
 import { agentScheduleFor, agentSessionFor, agentMove } from "./agentSessions";
 import { askDiscard, failureText, finishWork } from "./SessionView";
@@ -94,7 +94,7 @@ async function startKept(
   try {
     if (draftOf(task.id, "agentPrompt")) await commit(task.id, "agentPrompt");
     const current = doc.tasks.find((item) => item.id === task.id) ?? task;
-    const extra = extraPrompt(current);
+    const extra = addedPrompt(current, doc.preferences.prompts);
     const prompt = agentPrompt(current, extra);
     const replaceSchedule = async () => {
       if (agentScheduleFor(task.id)) await taskSchedulesBackend.cancel(task.id);

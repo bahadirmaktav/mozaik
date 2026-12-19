@@ -1,5 +1,6 @@
 import {
   statuses,
+  type SavedPrompt,
   type Selection,
   type Status,
   type Task,
@@ -132,7 +133,20 @@ export function extraPrompt(task: Task) {
     : stored;
 }
 
-/** What Start work gives the agent: the prompt made from the task, then the user's text. */
+/** What the task's agent is given after the task itself: the saved prompts picked for it, as
+ * they read now, then the user's text. */
+export function addedPrompt(
+  task: Task,
+  saved: SavedPrompt[] = [],
+  own = extraPrompt(task),
+) {
+  const picked = saved.filter((p) => task.agentPrompts?.includes(p.name));
+  return [...picked.map((p) => p.text), own.trim()]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** What Start work gives the agent: the prompt made from the task, then what is added. */
 export function agentPrompt(task: Task, extra = extraPrompt(task)) {
   const made = taskPrompt(task);
   return extra.trim() ? `${made}\n\n${extra.trim()}` : made;
