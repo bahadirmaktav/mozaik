@@ -1115,7 +1115,7 @@ test("the Text Editor previews Markdown files, drawing Mermaid and SVG blocks", 
   await expect(preview.getByRole("img", { name: "SVG picture" })).toHaveCount(
     2,
   );
-  await expect(preview.locator("svg, script")).toHaveCount(0);
+  await expect(preview.locator("svg:not(.icon), script")).toHaveCount(0);
   await expect(preview.locator(".md-diagram-error")).toContainText("Mermaid:");
   await expect(preview.locator("pre").last()).toHaveText("const x = 1;");
   expect(await page.evaluate(() => (window as any).__hacked)).toBeUndefined();

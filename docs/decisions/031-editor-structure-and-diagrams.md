@@ -39,6 +39,10 @@ nodes holding their source; Tasks and Notes, which pass no renderer, still show 
   shows its code with Mermaid's message.
 - A diagram's picture is kept by its source while the preview is shown (the newest 64), so
   typing elsewhere redraws none.
+- **Enlarging** (2026-12-19): a large diagram is drawn at the text's width, too small to read. A
+  click on it, or its Enlarge button, shows it over the window (`PictureZoom.tsx`) in the shared
+  `PanZoom`. Moving it with the pointer while Ctrl is held was tried and dropped (user's request):
+  dragging is enough. Zooming inside the text was left out: the wheel scrolls the text there.
 
 ## Markdown opens as its preview
 

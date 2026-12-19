@@ -10,3 +10,9 @@
 
 1. Clicking through a folder's files keeps one tab, named after the last file; closing it leaves a
    tab named after the folder. A file with unsaved changes keeps its tab when another is clicked.
+
+## Markdown previews: enlarged diagrams
+
+1. In the Text Editor, the Code Editor and Notes, a click on a large Mermaid or PlantUML diagram
+   shows it over the window. Ctrl+wheel zooms and its text stays sharp, dragging
+   moves it, also at 150% display scaling, and Escape returns to the same place.

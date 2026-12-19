@@ -177,11 +177,35 @@
   margin: 0.8em 0;
   overflow-x: auto;
 }
+.md-diagram-picture {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+}
 .md-diagram img {
   display: block;
   max-width: 100%;
   height: auto;
   border-radius: 4px;
+  cursor: zoom-in;
+}
+.md-diagram-expand {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 4px 6px;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  opacity: 0;
+}
+.md-diagram-picture:hover .md-diagram-expand,
+.md-diagram-expand:focus-visible {
+  opacity: 1;
+}
+.md-diagram-expand:hover {
+  color: var(--text);
 }
 .md-diagram.pending pre {
   opacity: 0.6;

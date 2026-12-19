@@ -301,6 +301,8 @@ export function MarkdownView({
       tabIndex={-1}
       onKeyDown={(event) => {
         if (!matches(event.nativeEvent, "editor.find")) return;
+        // An enlarged diagram lies over the text.
+        if ((event.target as Element).closest("dialog")) return;
         event.preventDefault();
         event.stopPropagation();
         finder.current?.open();

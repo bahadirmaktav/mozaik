@@ -106,7 +106,7 @@ test("PlantUML blocks of a preview are pictures, and typing in one starts Java o
   await expect(preview.locator(".md-diagram-error")).toHaveText(
     "PlantUML: Syntax Error?",
   );
-  await expect(preview.locator("svg, script")).toHaveCount(0);
+  await expect(preview.locator("svg:not(.icon), script")).toHaveCount(0);
   const drawn = () => page.evaluate(() => (window as any).__drawn);
   // A block without @startuml gets it; one that has it goes as it is.
   expect(await drawn()).toEqual([
@@ -128,6 +128,44 @@ test("PlantUML blocks of a preview are pictures, and typing in one starts Java o
   await expect.poll(drawn).toEqual(["@startuml\nA -> BCDE\n@enduml\n"]);
   await expect(picture).toBeVisible();
   expect(await page.evaluate(() => (window as any).__ran)).toBeUndefined();
+
+  // A click shows it over the window: Ctrl+wheel zooms, a drag moves it.
+  await picture.click();
+  const large = page.getByRole("dialog", { name: "PlantUML diagram" });
+  const content = large.locator(".pan-zoom-content");
+  await expect(large.getByRole("img")).toBeVisible();
+  expect(Math.round((await content.boundingBox())!.width)).toBe(80);
+  const box = (await large.boundingBox())!;
+  const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.move(middle.x, middle.y);
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -300);
+  await expect(large.locator(".pan-zoom-level")).not.toHaveText("100%");
+  const zoomed = (await content.boundingBox())!;
+  expect(zoomed.width).toBeGreaterThan(80);
+  await page.keyboard.up("Control");
+  await page.mouse.down();
+  await page.mouse.move(middle.x + 50, middle.y + 30, { steps: 5 });
+  await page.mouse.up();
+  const moved = async () => {
+    const now = (await content.boundingBox())!;
+    return [Math.round(now.x - zoomed.x), Math.round(now.y - zoomed.y)];
+  };
+  await expect.poll(moved).toEqual([50, 30]);
+  await page.screenshot({ path: "test-results/markdown-enlarged.png" });
+  // The text's Find does not open behind it.
+  await page.keyboard.press("Control+f");
+  await expect(page.locator(".md-find")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(large).toHaveCount(0);
+  const enlarge = preview.getByRole("button", {
+    name: "Enlarge PlantUML diagram",
+  });
+  await expect(enlarge).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(large).toBeVisible();
+  await large.getByRole("button", { name: "Close" }).click();
+  await expect(large).toHaveCount(0);
 });
 
 test("a Markdown preview shows a README's local pictures and opens the files it links to", async ({
