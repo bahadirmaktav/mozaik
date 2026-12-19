@@ -3,6 +3,11 @@
 The user asked on 2026-12-05 to choose, in a card's Agent section, a date and time at which the
 task's agent work starts, and to have it start then.
 
+> Since 2026-12-19 the time is a calendar icon and Start / Schedule a play icon in the details'
+> header, on every tab while the task has no agent work, instead of the form's action row with
+> **Run at**. Start first saves what is being typed. Delete is an icon there too, and the header
+> says only what is not saved.
+
 ## Decision
 
 - **Where:** Start work's action row has **Run at**, a field beside the button that opens

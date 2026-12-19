@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CloseIcon } from "../../components/Icons";
+import { CloseIcon, TrashIcon } from "../../components/Icons";
 import {
   priorities,
   priorityLabel,
@@ -79,6 +79,8 @@ export function TaskDetail({
   const titleField = useRef<HTMLInputElement>(null);
   const statusField = useRef<HTMLSelectElement>(null);
   const [tab, setTab] = useState<DetailTab>("task");
+  /** Where Start work puts its actions. */
+  const [startSlot, setStartSlot] = useState<HTMLElement | null>(null);
   // Work that starts while the card is open shows its session.
   const hadSession = useRef(!!agentSession);
   useEffect(() => {
@@ -122,13 +124,14 @@ export function TaskDetail({
       : null;
   const refusal = moved?.kind === "refused" ? moved.why : null;
   const saving = !!(title?.saving || description?.saving);
+  // Saved is the rule and says nothing; only what is not saved shows.
   const state = saving
     ? "Saving…"
     : description?.error
       ? "Not saved"
       : title || description
         ? "Unsaved changes"
-        : "Saved";
+        : "";
   // The header takes the color of a JIRA task's project, as its key on the card; a local
   // task's is the accent.
   const sourceColor =
@@ -226,16 +229,18 @@ export function TaskDetail({
             Retry
           </button>
         )}
+        <span ref={setStartSlot} className="task-start-slot" />
         <button
-          className="danger"
+          className="task-icon-action danger"
+          aria-label={task.jira ? "Remove" : "Delete"}
           title={
             task.jira
               ? "Remove from the board; the issue stays in JIRA"
-              : undefined
+              : "Delete task"
           }
           onClick={remove}
         >
-          {task.jira ? "Remove" : "Delete"}
+          <TrashIcon />
         </button>
         <button
           className="task-close"
@@ -491,6 +496,7 @@ export function TaskDetail({
           <StartWorkForm
             key={task.id}
             task={task}
+            header={startSlot}
             kept={task.agentStart ? null : labelAgentDefaults(doc, task)}
           />
         )}

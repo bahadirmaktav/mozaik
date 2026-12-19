@@ -18,7 +18,13 @@ import {
   taskAgentsBackend,
   taskSchedulesBackend,
 } from "../../services/taskAgents";
-import { commit, discardDraft, draftOf, tasks } from "./store";
+import {
+  commit,
+  current as savedDocument,
+  discardDraft,
+  draftOf,
+  tasks,
+} from "./store";
 
 /**
  * A task moved to another column by hand, on the board or with its Status (decision 047).
@@ -93,8 +99,9 @@ async function startKept(
   };
   try {
     if (draftOf(task.id, "agentPrompt")) await commit(task.id, "agentPrompt");
-    const current = doc.tasks.find((item) => item.id === task.id) ?? task;
-    const extra = addedPrompt(current, doc.preferences.prompts);
+    const latest = savedDocument() ?? doc;
+    const current = latest.tasks.find((item) => item.id === task.id) ?? task;
+    const extra = addedPrompt(current, latest.preferences.prompts);
     const prompt = agentPrompt(current, extra);
     const replaceSchedule = async () => {
       if (agentScheduleFor(task.id)) await taskSchedulesBackend.cancel(task.id);

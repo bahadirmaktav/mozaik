@@ -1,37 +1,73 @@
-/* The prompts saved to be added to any task, picked per task, and the field
-   that saves the additional prompt (`PromptBox.tsx`). */
+/* The prompts saved to be added to any task (`PromptBox.tsx`): a field as Tasks' selects that
+   opens a list of checkboxes, and the row that saves the additional prompt. */
 .saved-prompts {
+  position: relative;
+}
+.saved-prompts-field {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-height: 220px;
-  padding: 4px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+}
+.saved-prompts-field > span:first-child {
+  flex: 1;
+}
+.saved-prompts-arrow {
+  color: var(--muted);
+}
+.saved-prompts-field > span:first-child,
+.saved-prompt-pick span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The field is the form's last: its list opens over what is above it. */
+.saved-prompts-list {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 2px);
+  left: 0;
+  z-index: 5;
+  max-height: calc(220px * var(--ide-zoom));
+  padding: calc(4px * var(--ide-zoom));
   overflow-y: auto;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: 6px;
+  background: var(--popup);
+  box-shadow: 0 10px 30px #0008;
 }
 .saved-prompt {
   display: flex;
   align-items: center;
   gap: 4px;
 }
+.saved-prompts-list .saved-prompt {
+  border-radius: 4px;
+}
+.saved-prompts-list .saved-prompt:hover {
+  background: var(--hover);
+}
 .saved-prompt-pick {
   display: flex;
   flex: 1;
-  flex-direction: row;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
-  padding: 2px 4px;
-  border-radius: 4px;
+  padding: calc(4px * var(--ide-zoom)) calc(6px * var(--ide-zoom));
 }
-.saved-prompt-pick:hover {
-  background: var(--hover);
+.saved-prompt-pick input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
 }
-.saved-prompt-pick span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.saved-prompts-list .task-icon-action {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.saved-prompts-list .task-icon-action:hover {
+  color: var(--danger);
 }
 .saved-prompt input:not([type="checkbox"]) {
   flex: 1;

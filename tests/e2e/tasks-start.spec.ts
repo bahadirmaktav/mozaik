@@ -72,7 +72,9 @@ test("a long prompt scrolls in its own box and never widens the details", async 
   expect((await size(preview.locator("pre"))).wide).toBeGreaterThan(0);
   expect((await size(page.getByRole("tabpanel"))).wide).toBe(0);
   const body = (await page.getByRole("tabpanel").boundingBox())!;
-  const actions = (await form.locator(".task-start-actions").boundingBox())!;
+  const actions = (await form
+    .getByRole("button", { name: /^Saved prompts/ })
+    .boundingBox())!;
   expect(actions.x + actions.width).toBeLessThanOrEqual(body.x + body.width);
 });
 
@@ -106,7 +108,9 @@ test("Start work refuses a new branch outside the branch name rule", async ({
   await expect(refusal).toContainText(
     "does not follow the branch name rule of Settings → Tasks",
   );
-  await expect(form.getByRole("button", { name: "Start" })).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "Start", exact: true }),
+  ).toBeDisabled();
   await form.getByLabel("Branch", { exact: true }).fill("feature/ABC-12-alpha");
   await expect(refusal).toHaveCount(0);
   // A remote task's source branch follows the same rule.
@@ -222,7 +226,7 @@ test("a local task's repository is typed or browsed to in the palette", async ({
   await expect(hint).toContainText("Existing branch");
   await expect(form.getByLabel("Base branch")).toBeDisabled();
   // A task never works on a branch checked out in a worktree, nor on the one it starts from.
-  const startButton = form.getByRole("button", { name: "Start", exact: true });
+  const startButton = page.getByRole("button", { name: "Start", exact: true });
   const refused = form.getByRole("alert");
   await branch.fill("develop");
   await expect(refused).toHaveText(
@@ -354,7 +358,7 @@ test("Start work offers Claude's other profiles and starts with the picked one",
     .toMatchObject({ provider: "claude", profile: ".claude2" });
   await form.getByLabel("Workspace").selectOption("remote");
   await expect(form.getByLabel("Target branch")).toHaveValue("develop");
-  await form.getByRole("button", { name: "Start", exact: true }).click();
+  await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect
     .poll(() => page.evaluate(() => (window as any).__integrations.started))
     .toMatchObject({ provider: "claude", profile: ".claude2" });
@@ -397,10 +401,10 @@ test("Start work with a time schedules the start instead of starting it", async 
   );
   await expect(form.getByLabel("Target branch")).toHaveValue("develop");
   // Mozaik's own picker: a day of a later month, then the hour and minute.
-  const when = form.getByRole("button", { name: /^Run at/ });
-  await expect(when).toHaveText("Now");
+  const when = page.getByRole("button", { name: /^Start time/ });
+  await expect(when).toHaveAccessibleName("Start time: now");
   await when.click();
-  const picker = page.getByRole("dialog", { name: "Run at" });
+  const picker = page.getByRole("dialog", { name: "Start time" });
   await expect(
     picker.getByRole("button", { name: "Previous month" }),
   ).toBeDisabled();
@@ -417,7 +421,7 @@ test("Start work with a time schedules the start instead of starting it", async 
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth() + 1, 2, 3, 4).getTime();
   });
-  await form.getByRole("button", { name: "Schedule", exact: true }).click();
+  await page.getByRole("button", { name: "Schedule", exact: true }).click();
   const seen = await page.evaluate(() => (window as any).__integrations);
   expect(seen.started).toBeNull();
   expect(seen.scheduled.request).toMatchObject({
@@ -428,10 +432,10 @@ test("Start work with a time schedules the start instead of starting it", async 
   // The chosen local time, sent as milliseconds since the epoch.
   expect(seen.scheduled.at).toBe(chosen);
   // Cleared, the button starts at once again.
-  await form.getByRole("button", { name: "Clear Run at" }).click();
-  await expect(when).toHaveText("Now");
+  await page.getByRole("button", { name: "Clear Start time" }).click();
+  await expect(when).toHaveAccessibleName("Start time: now");
   await expect(
-    form.getByRole("button", { name: "Start", exact: true }),
+    page.getByRole("button", { name: "Start", exact: true }),
   ).toBeVisible();
 });
 
@@ -509,7 +513,7 @@ test("the toolbar shows the connections and Start work picks model, effort and a
   await expect(chooser).toHaveCount(0);
   await expect(project).toHaveValue("team/web");
   await expect(target.locator("option")).toHaveText(["main"]);
-  await form.getByRole("button", { name: "Start", exact: true }).click();
+  await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect(form).toHaveCount(0);
   expect(
     await page.evaluate(() => (window as any).__integrations.started),
@@ -548,10 +552,10 @@ test("a label keeps Start work's settings for its next tasks", async ({
     "The source branch must differ from the target branch; give the task a new branch.",
   );
   await expect(
-    form.getByRole("button", { name: "Start", exact: true }),
+    page.getByRole("button", { name: "Start", exact: true }),
   ).toBeDisabled();
   await form.getByLabel("Source branch").fill("feature/beta");
-  await form.getByRole("button", { name: "Start", exact: true }).click();
+  await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect(form).toHaveCount(0);
   expect((await fake(page)).preferences.agentDefaults.Work).toMatchObject({
     mode: "remote",
@@ -605,11 +609,14 @@ test("a task without a repository starts in its own folder, with a saved prompt 
     await expect(form.getByLabel(label, { exact: true })).toHaveCount(0);
 
   // The text written for this task is saved under a name.
+  const picker = form.getByRole("button", { name: /^Saved prompts/ });
+  await expect(picker).toBeDisabled();
   const save = async (name: string, text: string) => {
     await form.getByLabel("Prompt (Markdown)").fill(text);
     await form.getByLabel("Name of the saved prompt").fill(name);
     await form.getByRole("button", { name: "Save prompt" }).click();
-    await expect(form.getByRole("checkbox", { name })).not.toBeChecked();
+    await expect(form.getByLabel("Name of the saved prompt")).toHaveValue("");
+    await expect(picker).toHaveAccessibleName("Saved prompts: None selected");
   };
   await save("Turkish", "Answer in Turkish.");
   await save("Tests", "Run the tests.");
@@ -619,22 +626,32 @@ test("a task without a repository starts in its own folder, with a saved prompt 
   await open("Beta");
   await form.getByLabel("Workspace").selectOption("folder");
   await form.getByLabel("Prompt (Markdown)").fill("Be brief.");
+  await picker.click();
   await form.getByRole("checkbox", { name: "Turkish" }).check();
   await form.getByRole("checkbox", { name: "Tests" }).check();
   await expect(form.getByLabel("Prompt (Markdown)")).toHaveValue("Be brief.");
+  await expect(picker).toHaveAccessibleName("Saved prompts: Tests, Turkish");
+  // Escape closes the list only, not the details.
+  await page.keyboard.press("Escape");
+  await expect(form.getByRole("checkbox")).toHaveCount(0);
+  await picker.click();
   // Deleting a saved prompt asks first.
   await form.getByRole("button", { name: "Delete saved prompt Tests" }).click();
   await page
     .getByRole("group", { name: "Delete saved prompt" })
     .getByRole("button", { name: "Delete", exact: true })
     .click();
-  await expect(form.getByRole("checkbox", { name: "Tests" })).toHaveCount(0);
+  await expect(picker).toHaveAccessibleName("Saved prompts: Turkish");
 
-  await form.getByRole("button", { name: "Start", exact: true }).click();
+  // Start is there on the Task tab too, and gives the agent what was just typed.
+  await page.getByRole("tab", { name: "Task", exact: true }).click();
+  await page.getByLabel("Task title").fill("Beta renamed");
+  await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect
     .poll(() => page.evaluate(() => (window as any).__integrations.started))
     .toMatchObject({
       taskId: "Beta",
+      prompt: expect.stringMatching(/^Task: Beta renamed\n/),
       extraPrompt: "Answer in Turkish.\n\nBe brief.",
     });
   const started = await page.evaluate(

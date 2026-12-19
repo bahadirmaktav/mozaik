@@ -9,6 +9,7 @@
 @import "../plugins/tasks/tasks.css";
 @import "../plugins/tasks/session.css";
 @import "../plugins/tasks/saved-prompts.css";
+@import "../plugins/tasks/start-actions.css";
 @import "../plugins/notes/notes.css";
 @import "../plugins/ide/git/diff.css";
 @import "../editor-core/markdown.css";

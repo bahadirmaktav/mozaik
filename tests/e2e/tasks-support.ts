@@ -231,7 +231,9 @@ export async function installFakeBackend(
         );
         if (!replace && rest.length !== (doc.preferences.prompts ?? []).length)
           throw new Error(`A prompt named ${name} is saved already`);
-        doc.preferences.prompts = [...rest, { name, text }];
+        doc.preferences.prompts = [...rest, { name, text }].sort((x, y) =>
+          x.name.localeCompare(y.name),
+        );
       });
     b.deletePrompt = (name: string) =>
       save("deletePrompt", () => {

@@ -202,6 +202,12 @@ export const DebugIcon = () => (
   </Icon>
 );
 
+export const PlayIcon = () => (
+  <Icon>
+    <path d="M2.5 1.2l6 3.8-6 3.8z" />
+  </Icon>
+);
+
 export const ContinueIcon = () => (
   <Icon>
     <path d="M1.5 1v8M4 1.2l5 3.8-5 3.8z" />

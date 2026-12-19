@@ -143,7 +143,7 @@ test("task details edit fields, render Markdown safely and confirm deletion", as
   await expect(page.getByRole("alert")).toHaveText("A task needs a title");
   await title.fill("Alpha 2");
   await title.press("Enter");
-  await expect(page.getByRole("status")).toHaveText("Saved");
+  await expect(page.locator(".task-save-state")).toBeEmpty();
   await page.getByRole("combobox", { name: "Priority" }).selectOption("high");
   // The select shows the chosen level's icon, as the card does.
   await expect(
@@ -175,7 +175,7 @@ test("task details edit fields, render Markdown safely and confirm deletion", as
   await expect(preview).toContainText("<script>window.__hacked = 1</script>");
   await expect(preview.locator("a, script")).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__hacked)).toBeUndefined();
-  await expect(page.getByRole("status")).toHaveText("Saved");
+  await expect(page.locator(".task-save-state")).toBeEmpty();
   task = (await fake(page)).tasks.find((t: any) => t.title === "Alpha 2");
   expect(task.descriptionMarkdown).toContain("**bold**");
   // Preview stays until Edit is chosen explicitly.
@@ -361,7 +361,7 @@ test("reopening resets the view, keeps the label, and unsaved edits block a sile
   ).toHaveValue("notes");
   await page.evaluate(() => ((window as any).__tasks.fail = null));
   await page.getByRole("button", { name: "Retry" }).click();
-  await expect(page.getByRole("status")).toHaveText("Saved");
+  await expect(page.locator(".task-save-state")).toBeEmpty();
   expect(
     (await fake(page)).tasks.find((t: any) => t.id === "Beta")
       .descriptionMarkdown,

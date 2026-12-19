@@ -8,8 +8,8 @@ import {
 import { Select } from "./Select";
 
 /**
- * A date and time in Mozaik's colors instead of the WebView's own picker: a field that opens a
- * month to pick a day from and the hour and minute under it. The value is a `datetime-local`
+ * A date and time in Mozaik's colors instead of the WebView's own picker: an icon (with the
+ * time once chosen) that opens a month to pick a day from and the hour and minute under it. The value is a `datetime-local`
  * string (local time, to the minute), empty for none.
  */
 export function DateTimeField({
@@ -22,7 +22,7 @@ export function DateTimeField({
   value: string;
   onChange: (value: string) => void;
   label: string;
-  /** What the field shows without a value. */
+  /** What the field is called without a value, when it shows its icon alone. */
   empty: string;
   title?: string;
 }) {
@@ -42,7 +42,7 @@ export function DateTimeField({
         onClick={() => setOpen((shown) => !shown)}
       >
         <CalendarIcon />
-        <span>{picked ? shortText(picked) : empty}</span>
+        {picked && <span>{shortText(picked)}</span>}
       </button>
       {picked && (
         <button

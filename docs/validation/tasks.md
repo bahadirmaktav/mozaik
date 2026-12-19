@@ -98,8 +98,8 @@ Run on Windows and on Linux Wayland, with Git's credential helper or SSH agent s
     Review and send a follow-up at once: the follow-up's turn reaches Review, not Interrupted.
     End an agent's process from Task Manager: Interrupted, with the exit status noted.
 14. Tokens never appear in logs, clone URLs, `tasks-gitlab.json` or the renderer's state.
-15. Scheduled start ([041](../decisions/041-tasks-scheduled-start.md)): pick Run at two minutes
-    ahead in Mozaik's date picker (WebView2, WebKitGTK) and Schedule, local and remote:
+15. Scheduled start ([041](../decisions/041-tasks-scheduled-start.md)): pick a start time two minutes
+    ahead with the calendar icon of the details' header (WebView2, WebKitGTK) and Schedule, local and remote:
     the card shows Scheduled and the detail the time; at that time the agent starts as with
     Start, in every window. Cancel Schedule brings the form back.
 16. Schedule a start, close Mozaik past its time and start it again: the agent starts then.

@@ -1,9 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { type AgentDefaults, type Task } from "../../services/tasks";
-import { branchSlug, branchTemplate, fillBranch, extraPrompt } from "./model";
-import { PromptBox, useGivenPrompt } from "./PromptBox";
+import {
+  addedPrompt,
+  agentPrompt,
+  branchSlug,
+  branchTemplate,
+  extraPrompt,
+  fillBranch,
+} from "./model";
+import { PromptBox } from "./PromptBox";
+import { saveDrafts } from "./moves";
+import { StartActions } from "./StartActions";
 import { Select } from "./Select";
-import { DateTimeField } from "./DateTimeField";
 import { failureText } from "./SessionView";
 import { browseFolder, pick, report } from "../contract/workspace";
 import { baseName, plainPath } from "../../lib/paths";
@@ -26,7 +34,7 @@ import {
   type GitLabProject,
 } from "../../services/taskGitlab";
 import { gitlabConnected, useIntegrations } from "./integrations";
-import { commit, draftOf, tasks } from "./store";
+import { commit, current, draftOf, tasks } from "./store";
 import { scheduleInputTime } from "./AgentSetup";
 
 /** Models per provider, asked once per session: listing Codex's starts its app-server. */
@@ -83,8 +91,11 @@ function followsRule(rule: string, branch: string) {
 export function StartWorkForm({
   task,
   kept,
+  header,
 }: {
   task: Task;
+  /** Where Start and its time go: the details' header. */
+  header: HTMLElement | null;
   /** The settings one of the task's labels kept from an earlier start, offered here. */
   kept: { label: string; defaults: AgentDefaults } | null;
 }) {
@@ -176,7 +187,6 @@ export function StartWorkForm({
    * How it works (on its own, without asking) is Rust's instruction to every agent. */
   const promptDraft = draftOf(task.id, "agentPrompt");
   const extra = promptDraft?.value ?? extraPrompt(task);
-  const { added, prompt } = useGivenPrompt(task, extra);
   /** Empty: Start runs now; otherwise the local date and time it runs at (Schedule). */
   const [runAt, setRunAt] = useState(() =>
     cancelled ? scheduleInputTime(cancelled.at) : "",
@@ -396,8 +406,14 @@ export function StartWorkForm({
       effort: effort || null,
       profile: pickedProfile || null,
     };
-    // The prompt the agent starts with stays the task's.
-    await commit(task.id, "agentPrompt");
+    // Start is in the header of every tab: what is still being typed is saved first, and the
+    // agent is given the task as saved. A failed save was reported and starts nothing.
+    const saves = [saveDrafts(task.id), commit(task.id, "agentPrompt")];
+    if (!(await Promise.all(saves)).every(Boolean)) return setBusy(false);
+    const doc = current();
+    const latest = doc?.tasks.find((item) => item.id === task.id) ?? task;
+    const added = addedPrompt(latest, doc?.preferences.prompts);
+    const prompt = agentPrompt(latest, added);
     const local: StartLocalRequest = {
       taskId: task.id,
       provider,
@@ -532,6 +548,17 @@ export function StartWorkForm({
     otherProfiles.push(pickedProfile);
   const defaultModel = models?.find((item) => item.isDefault);
   const defaultEffort = model ? undefined : effortModel?.defaultEffort;
+  const incomplete =
+    mode === "local"
+      ? !repository ||
+        !branch.trim() ||
+        !branches ||
+        (!existingBranch && !baseRef)
+      : mode === "remote" && (!projectId || !targetBranch || !sourceBranch);
+  const blocked = ruleRefuses
+    ? "The branch name does not follow the branch name rule"
+    : (branchConflict ??
+      (incomplete ? "Complete the choices in the Agent tab first" : null));
   // Started: the form waits for the session that replaces it, and cannot start twice.
   if (started) {
     return (
@@ -788,41 +815,14 @@ export function StartWorkForm({
           {branchConflict}
         </p>
       )}
-      <div className="task-start-actions">
-        <div className="task-start-when">
-          <span aria-hidden="true">Run at</span>
-          <DateTimeField
-            label="Run at"
-            empty="Now"
-            title="Now: Start runs at once. A date and time: Schedule runs it then, while Mozaik runs."
-            value={runAt}
-            onChange={setRunAt}
-          />
-        </div>
-        <button
-          disabled={
-            busy ||
-            ruleRefuses ||
-            !!branchConflict ||
-            (mode === "local"
-              ? !repository ||
-                !branch.trim() ||
-                !branches ||
-                (!existingBranch && !baseRef)
-              : mode === "remote" &&
-                (!projectId || !targetBranch || !sourceBranch))
-          }
-          onClick={() => void start()}
-        >
-          {runAt
-            ? busy
-              ? "Scheduling…"
-              : "Schedule"
-            : busy
-              ? "Starting…"
-              : "Start"}
-        </button>
-      </div>
+      <StartActions
+        header={header}
+        runAt={runAt}
+        setRunAt={setRunAt}
+        busy={busy}
+        blocked={blocked}
+        start={() => void start()}
+      />
     </div>
   );
 }

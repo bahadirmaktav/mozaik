@@ -33,6 +33,7 @@ files of this folder.
   the side panel; `QuickAdd.tsx`; `moves.ts`: what a move between columns does; `parts.tsx`: small
   shared pieces.
 - `StartWorkForm.tsx` and `AgentSetup.tsx`: starting an agent and its choices once started;
+  `StartActions.tsx`: Start and its time, in the details' header;
   `PromptBox.tsx`: the additional prompt and the saved ones;
   `SessionView.tsx`: the agent's session, whose terminal always reaches the details' bottom edge:
   nothing but the details' own size may change its size (`session.css`); `agentSessions.ts`: the sessions from Rust events and
