@@ -31,8 +31,8 @@ panel's width under their indentation, keeping one line number (Settings → Tex
 wrap). The Text Editor's own bar shows the active file's path at its left, then the cursor, line
 ending, encoding and unsaved state;
 a drawing's bar its autosave state. A Text Editor panel's **+** offers **New File**, **Open
-File…** and **Open Folder…** (both also commands of the palette while a Text Editor is
-focused). Both are picked in the palette: they offer **Browse…** (to type or browse to one; a
+File…** and **Open Folder…** (both also commands of the palette; without a Text Editor
+in the window they open one. Beside an IDE, Open Folder needs a focused Text Editor). Both are picked in the palette: they offer **Browse…** (to type or browse to one; a
 file starts in the panel's folder) and the ten files or folders the Text Editor opened last,
 which are kept apart from the IDE's recent projects. As in Sublime
 Text, an opened folder shows at the left of that

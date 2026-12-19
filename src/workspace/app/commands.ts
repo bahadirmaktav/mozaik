@@ -7,6 +7,7 @@ import {
   type FileModule,
 } from "../../plugins/registry";
 import {
+  allPanels,
   isFloating,
   type Action,
   type Panel as PanelNode,
@@ -60,7 +61,7 @@ interface CommandsContext {
   open: (path?: string) => Promise<undefined>;
   openAgent: (agent: AgentName, fresh?: boolean) => void;
   openBound: (module: FileModule, path?: string | null) => Promise<void>;
-  openFolderIn: (panelId: string) => void;
+  openFolderIn: (panelId?: string) => void;
   openLauncher: () => void;
   openTemplate: () => Promise<void>;
   palette: string | null;
@@ -124,6 +125,10 @@ export function appCommands({
   workspace,
   zoomIde,
 }: CommandsContext) {
+  const inText = !!focused && textPanel(focused.id);
+  const ideShown = allPanels(workspace).some((p) =>
+    p.tabs.some((t) => t.plugin === ideProject.id),
+  );
   const commands: Command[] = [
     {
       id: "launcher",
@@ -150,12 +155,13 @@ export function appCommands({
       shortcut: keyLabel("open"),
       run: () => void (bound ? openBound(bound.module) : open()),
     },
-    ...(focused && textPanel(focused.id)
+    // Without a Text Editor it opens one; beside an IDE, whose folder is its project, it does not.
+    ...(inText || !ideShown
       ? [
           {
             id: "open.folder",
             label: "Open Folder…",
-            run: () => openFolderIn(focused.id),
+            run: () => openFolderIn(inText ? focused.id : undefined),
           },
         ]
       : []),

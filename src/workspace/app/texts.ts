@@ -252,12 +252,24 @@ export function createTexts({
       })
       .catch(report);
   }
-  /** A folder shown at the left of a Text Editor panel, picked in the palette. */
-  function openFolderIn(panelId: string) {
+  /** The Text Editor panel focused last, else any. */
+  const knownTextPanel = () =>
+    lastText.current && textPanel(lastText.current)
+      ? lastText.current
+      : allPanels(state.current).find((p) => textPanel(p.id))?.id;
+  /**
+   * A folder shown at the left of a Text Editor panel, picked in the palette. Without
+   * `panelId` it is the one focused last, or a new one when the window has none.
+   */
+  function openFolderIn(panelId?: string) {
     void chooseRecent("Open Folder", "folders", () =>
       browseFolder("Open Folder"),
     )
-      .then((folder) => (folder ? showFolder(panelId, folder) : undefined))
+      .then((folder) => {
+        if (!folder) return;
+        const target = panelId ?? knownTextPanel();
+        return target ? showFolder(target, folder) : openTextFolder(folder);
+      })
       .catch(report);
   }
   /**
@@ -309,8 +321,7 @@ export function createTexts({
       const target =
         (into && allPanels(state.current).some((p) => p.id === into) && into) ||
         (panelId && textPanel(panelId) && panelId) ||
-        (lastText.current && textPanel(lastText.current) && lastText.current) ||
-        panels.find((p) => textPanel(p.id))?.id ||
+        knownTextPanel() ||
         // Without a Text Editor, beside the notes; else a new panel beside the File Manager
         // rather than a tab among its folders.
         panels.find((p) => p.tabs.some((t) => t.plugin === "notes"))?.id;
@@ -341,7 +352,8 @@ export function createTexts({
     }
   }
   /**
-   * The File Manager's Open in Text Editor on a folder: a new Text Editor panel beside it (a
+   * The File Manager's Open in Text Editor on a folder, and Open Folder without a Text
+   * Editor: a new Text Editor panel beside it (a
    * floating one beside an IDE), a page to write on with the folder at its left, as Sublime
    * Text opens a folder in a window of its own.
    */

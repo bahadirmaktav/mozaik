@@ -104,6 +104,10 @@ right click menu, F2 and Delete, and from buttons shown while it is hovered. It 
 Manager's commands and undo history, asks before the Trash and never replaces an item: a taken
 name is an error. Open tabs follow a renamed or moved file.
 
+The palette's **Open Folder…** needs no focused Text Editor (user's request, 2026-12-19), as Open
+File: it uses the Text Editor focused last, or opens one with the folder. Beside an IDE it still
+shows only while a Text Editor is focused, since the IDE's folder is its project.
+
 ## The folder's files share one tab (2026-12-19)
 
 A file opened from the folder beside a Text Editor takes the place of the one opened from it
