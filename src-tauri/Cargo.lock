@@ -2349,6 +2349,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mozaik-remote"
+version = "0.30.0"
+dependencies = [
+ "files-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "muda"
 version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1,0 +1,98 @@
+// Builds the remote agent (decision 058) for Linux in a Rust Alpine container, so a Windows or
+// Linux machine needs only Docker: Alpine's Rust links against musl, a static binary that runs
+// on any Linux target. Output: src-tauri/target/remote-agent/<arch>/mozaik-remote
+//
+//   node scripts/remote-agent.mjs [x86_64|aarch64]
+//
+// Development only: Docker pulls the image on the first run. Releases build the agent in CI.
+import { spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { delimiter, dirname, join, resolve } from "node:path";
+
+const arch = process.argv[2] ?? "x86_64";
+const platforms = { x86_64: "linux/amd64", aarch64: "linux/arm64" };
+if (!platforms[arch]) {
+  console.error(`Unknown architecture ${arch}; use x86_64 or aarch64`);
+  process.exit(2);
+}
+
+// Docker Desktop may be installed per user without being on PATH yet.
+const candidates = [
+  "docker",
+  process.env.LOCALAPPDATA &&
+    join(
+      process.env.LOCALAPPDATA,
+      "Programs",
+      "DockerDesktop",
+      "resources",
+      "bin",
+      "docker.exe",
+    ),
+  "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker.exe",
+].filter(Boolean);
+const docker = candidates.find(
+  (candidate) =>
+    spawnSync(candidate, ["version"], { stdio: "ignore" }).status === 0,
+);
+if (!docker) {
+  console.error(
+    "Docker was not found; start Docker Desktop or add docker to PATH",
+  );
+  process.exit(1);
+}
+
+// Its credential helper sits beside it and must be found too.
+const env =
+  docker === "docker"
+    ? process.env
+    : {
+        ...process.env,
+        PATH: `${dirname(docker)}${delimiter}${process.env.PATH}`,
+      };
+
+const root = resolve(import.meta.dirname, "..", "src-tauri");
+const target = `/src/target/remote-agent/build-${arch}`;
+const run = spawnSync(
+  docker,
+  [
+    "run",
+    "--rm",
+    "--platform",
+    platforms[arch],
+    "-v",
+    `${root}:/src`,
+    // The registry cache survives between runs; the image itself stays unchanged.
+    "-v",
+    "mozaik-remote-cargo:/usr/local/cargo/registry",
+    "-w",
+    "/src",
+    "rust:1-alpine",
+    "cargo",
+    "build",
+    "--locked",
+    "--release",
+    "-p",
+    "mozaik-remote",
+    "--target-dir",
+    target,
+  ],
+  { stdio: "inherit", env },
+);
+if (run.status !== 0) process.exit(run.status ?? 1);
+
+const built = join(
+  root,
+  "target",
+  "remote-agent",
+  `build-${arch}`,
+  "release",
+  "mozaik-remote",
+);
+if (!existsSync(built)) {
+  console.error(`The build finished without ${built}`);
+  process.exit(1);
+}
+const out = join(root, "target", "remote-agent", arch);
+mkdirSync(out, { recursive: true });
+copyFileSync(built, join(out, "mozaik-remote"));
+console.log(join(out, "mozaik-remote"));

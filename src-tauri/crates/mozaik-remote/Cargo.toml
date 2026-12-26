@@ -1,0 +1,17 @@
+[package]
+name = "mozaik-remote"
+version = "0.30.0"
+description = "Mozaik's remote agent (decision 058) and the client that talks to it"
+license = "GPL-3.0-or-later"
+edition = "2024"
+publish = false
+
+# No Tauri: the binary runs in a Linux container or on an SSH host, built for linux-musl.
+# Its identity is its SHA-256, so the crate version is not checked anywhere.
+[dependencies]
+files-core = { path = "../files-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"

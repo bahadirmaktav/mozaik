@@ -108,6 +108,9 @@ files included, in `src/plugins/<module>/AGENTS.md`.
 - `src-tauri/src/files.rs`: validated reads, encoding, BOM and line-ending fidelity, on top of
   `src-tauri/crates/files-core` (no Tauri): bounded reads, revisions, cross-process Mozaik locks
   and revision-checked atomic replacement, shared with the remote agent of decision 058.
+- `src-tauri/crates/mozaik-remote`: that agent (decision 058) and Mozaik's client for it: framed
+  stdio, a closed list of requests, absolute paths only. `node scripts/remote-agent.mjs` builds
+  its Linux (musl) binary in Docker; `--example probe` checks it on a real container or host.
 - `src-tauri/src/recovery.rs`: local crash snapshots and live-session exclusion. Recovery data
   is separate from user files and layout state.
 - `src-tauri/src/rename.rs`: copies the data of the former name (Tessera) once at start
