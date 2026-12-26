@@ -80,3 +80,4 @@ topic. Add each new record here.
 - [030](030-cmake-starter-and-command-line.md): A starter CMake project, a floating IDE in a new window, `mozaik -i` and `mozaik -t`
 - [032](032-explorer-syntax-motion-and-folders.md): Explorer refresh, Text Editor syntax, panel motion, typed folders, deletes without a Recycle Bin
 - [033](033-rust.md): Rust in the IDE
+- [058](058-remote-targets.md): Remote targets: Dev Containers and Remote - SSH (accepted, not implemented)

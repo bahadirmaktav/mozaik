@@ -1,0 +1,58 @@
+# 058: Remote targets: Dev Containers and Remote - SSH
+
+Status: accepted, not implemented (user's request, 2026-12-26). Specification:
+`.plans/tessera-v0.9-remote-plan.md`. Until it ships, the IDE runs on local folders only.
+
+The user asked for what VS Code's Dev Containers and Remote - SSH extensions do, built into the
+IDE. This lifts three items of the former "do not add" list in `docs/agents/boundaries.md`:
+SSH management, remote or container builds, and remote or container debugging, for the IDE only.
+
+## Decisions
+
+- **A remote agent, as VS Code Server.** A small static Rust program, `mozaik-remote`
+  (`x86_64`/`aarch64-unknown-linux-musl`), runs on the target and speaks a versioned,
+  multiplexed protocol over stdio. A target differs only in the command that starts it:
+  `docker exec -i` (or `podman exec -i`) for a container, `ssh <host>` for a host. Other options
+  were rejected: a bind mount with path mapping does not reach SSH and leaves a second code path
+  for ever; one remote shell command per operation (`cat`, `stat`, `mv`) cannot keep the save,
+  revision and encoding guarantees and is slow for walks and search.
+- **Two features.** Settings → IDE → Features gets **Dev Containers** (`devContainers`) and
+  **Remote - SSH** (`remoteSsh`), switched separately (024). The agent and protocol are their
+  shared base, not a feature. A feature cannot be turned off while one of its connections is
+  open, so turning it off never drops a dirty remote document.
+- **Only the IDE goes remote.** The workspace's Terminal, Text Editor, File Manager, Tasks and
+  Notes stay local. The IDE's coding agent panels and Tasks agents do not run on a remote
+  target. One window may hold local and remote IDE projects; the target belongs to the project.
+- **The agent runs no free commands.** It accepts the protocol's fixed file operations and
+  starts only the programs the "Processes" list allows locally (language servers, the fixed Git
+  commands, CMake/CTest, Cargo's queries and steps, the debug adapters, clang-tidy, a built
+  target, the user's login shell), with argument vectors Rust builds. It checks the program
+  kind against its own closed list again.
+- **VS Code's behaviour.** Flows follow VS Code's Dev Containers and Remote - SSH unless this
+  record or the plan says otherwise.
+- **Network, only on the user's action.** Mozaik's Rust starts `ssh` when the user connects;
+  nothing reconnects at startup or polls. Authentication is the user's OpenSSH (`ssh_config`,
+  keys, agent, ProxyJump). As in VS Code, `ssh`'s prompts (host key, password, passphrase,
+  one-time code) are asked in the palette's input box through `SSH_ASKPASS` (`mozaik --askpass`,
+  answering only its own connection); Mozaik keeps no password, passphrase or token. Docker pulls or builds
+  images only on the user's Reopen in Container or Rebuild.
+- **Shipped, never downloaded.** The agent comes with the installer and is copied to
+  `~/.mozaik-server/<version>/` (or into the container) after the user's confirmation, checked
+  by SHA-256; its version must match the application's exactly. The release workflow builds it on
+  Linux for both architectures and puts it in the Windows and Linux packages alike.
+- **Same file safety.** A shared crate holds revision checks, the same-directory temporary file,
+  fsync and atomic rename, and the ignore-aware walk, used by Mozaik and the agent. Decoding
+  (encodings, BOM, line endings) stays local; the agent moves bytes and revisions. Recovery
+  snapshots, project settings and debug state stay in local app data, keyed by target and path;
+  `.mozaik/debug.json` stays the one file in the project. A remote target has no Trash: as in
+  VS Code, every remote delete, Source Control's discard included, confirms a permanent delete.
+- **Connection loss loses nothing.** Remote processes end; documents stay open, saving fails
+  with a clear error, recovery snapshots continue locally, and Reconnect compares revisions
+  under the normal conflict rules.
+- **`devcontainer.json`, a subset.** `image`, `build.*`, workspace mount and folder, `mounts`,
+  `containerEnv`/`remoteEnv`, users and a validated `runArgs` subset. Privileged or host-wide
+  options need a separate confirmation. `postCreateCommand`/`postStartCommand` run only after the
+  user sees and confirms the exact text, visibly in a remote terminal. `features` (an OCI
+  download), Compose and port forwarding are out of V0.9.
+- **Targets.** Linux only, from Windows and Linux Wayland. Docker by default, Podman (same
+  command line) as a Settings choice. WSL and Windows containers are not in V0.9.

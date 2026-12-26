@@ -58,6 +58,10 @@ These invariants must remain true:
   Tasks settings, an agent start may transition its JIRA issue and Done may have the same
   session's agent write a report of the work, added as a comment, and then move the issue to
   a chosen status (`docs/decisions/046-tasks-workflow-and-mcp.md`, `047`); nothing polls.
+  The IDE's remote targets (`docs/decisions/058-remote-targets.md`, accepted, not implemented)
+  add Rust's `ssh` connection to a host the user connects to, authenticated by the user's
+  OpenSSH with nothing stored by Mozaik, and Docker's image pulls and builds on the user's
+  Reopen in Container or Rebuild; nothing reconnects at startup.
 
 - A click on an http(s) address opens it in the system's default browser (`links.rs`,
   `docs/decisions/053-web-addresses.md`). Mozaik sends no request itself, and no other scheme opens.
@@ -128,12 +132,19 @@ These invariants must remain true:
   `--version` and their fixed `mcp get/add/remove mozaik` commands, or edit OpenCode's global
   config, only to register that server on the user's press (`tasks/mcp_clients.rs`). Do not add background command runners, shell integration
   (except the folder report that names a terminal's tab, `docs/decisions/054-terminal-tab-names.md`),
-  terminal path/Git indicators, session persistence, SSH management, custom drawing tools,
-  PlantUML or other external renderers, MSVC debugging, attach-to-process, remote or container
-  debugging, several debug sessions, debugger downloads, test frameworks other than CTest's tests,
-  coverage collection or merging, remote or container builds, other Git write operations (commit, push, branches outside the task folders above), language server
+  terminal path/Git indicators, session persistence, SSH management or remote and container
+  builds and debugging beyond decision 058's IDE targets, custom drawing tools,
+  PlantUML or other external renderers, MSVC debugging, attach-to-process, several debug sessions, debugger downloads, test frameworks other than CTest's tests,
+  coverage collection or merging, other Git write operations (commit, push, branches outside the task folders above), language server
   downloads, or other post-V0.8 modules (the Calculator is the one added since, by
   `docs/decisions/035-calculator.md`: Scientific and Programmer modes, session-only, no Rust).
+
+- Decision 058 (accepted, not implemented) lets the IDE run on a Linux container or SSH host
+  through Mozaik's shipped `mozaik-remote` agent, started by `docker exec -i`/`podman exec -i`
+  or `ssh` with argument vectors Rust builds from validated names. On the target the agent
+  starts only the processes this list allows locally, never the coding agents or Tasks
+  agents, and runs no free command; `devcontainer.json`'s post-create commands run only after
+  the user confirms their exact text.
 
 ## Modules
 

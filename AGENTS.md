@@ -13,7 +13,9 @@ the whole repository. Keep it tool-agnostic so it works with Codex, Claude, and 
    `.plans/Tessera_v0.5_Excalidraw_Plan.md` as the V0.5 Excalidraw specification,
    `.plans/Tessera_v0.6_Plan.md` as the V0.6 Mermaid, Notes and workspace key specification,
    `.plans/tessera-v0.7-plan.md` as the V0.7 IDE specification,
-   `.plans/tessera-v0.8-plan.md` as the V0.8 debugging specification and
+   `.plans/tessera-v0.8-plan.md` as the V0.8 debugging specification,
+   `.plans/tessera-v0.9-remote-plan.md` as the V0.9 remote development (Dev Containers,
+   Remote - SSH) specification and
    `.plans/Mozaik_Code_Quality_Integration_Plan.md` as the code analysis (clang-tidy,
    SonarLint) specification. V0.1
    `[KESİN]` decisions are requirements; `[ÖNERİ]` items may change with a documented reason;
@@ -61,7 +63,8 @@ These invariants must remain true; their exact terms and exceptions are in
   or new module.
 - The application is offline: no accounts, sync, telemetry, updater, remote assets or implicit
   requests. Only Rust makes requests, only for the IDE's SonarQube view and the Tasks agent
-  board (GitLab, JIRA, Git remotes), and only on the user's action. Nothing polls.
+  board (GitLab, JIRA, Git remotes) and the IDE's SSH remote target (decision 058, not yet
+  implemented), and only on the user's action. Nothing polls.
 - Only the processes listed under "Processes" may run, started as described there. Rust builds
   every command line from validated choices; the renderer never supplies a program. Add no
   background command runner, tool download or shell integration beyond the folder report that

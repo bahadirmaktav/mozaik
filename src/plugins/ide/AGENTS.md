@@ -42,6 +42,13 @@ and network" there.
   of its panel (a plain tree that opens, creates, renames, moves and trashes files), but no
   language features or Git there.
 
+- Remote targets (`docs/decisions/058-remote-targets.md`, accepted, not implemented): the
+  Dev Containers and Remote - SSH features open an IDE project on a Linux container or SSH
+  host through the `mozaik-remote` agent. The target belongs to the project; the coding agent
+  panels are unavailable in a remote project. Remote files keep every save, revision,
+  encoding and recovery rule; recovery and settings stay local. A feature cannot be turned off
+  while one of its connections is open.
+
 ## Files
 
 - The root holds the IDE as a whole: `definition.ts` (its panels), `panels.ts` and `Panel.tsx` (a
