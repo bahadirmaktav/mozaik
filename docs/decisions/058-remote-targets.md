@@ -89,6 +89,16 @@ SSH management, remote or container builds, and remote or container debugging, f
 - **Connection loss loses nothing.** Remote processes end; documents stay open, saving fails
   with a clear error, recovery snapshots continue locally, and Reconnect compares revisions
   under the normal conflict rules.
+- **Open Folder in Container.** "Dev Containers: Open Folder in Container" and "Rebuild and
+  Open Folder in Container" build and start the active local project's container and open its
+  workspace folder as a new IDE beside the local one: unlike VS Code's Reopen, the local IDE
+  stays, so no unsaved document is at stake. The container carries labels with the local
+  folder, the config's digest and its `remoteUser` (the agent runs as that user), so it is
+  found again; a changed config is used only by Rebuild, which removes the old container after
+  a confirmation. It keeps running `/bin/sh` with a wait loop, as VS Code's does. Lifecycle
+  commands run with `docker exec`, not through the agent, as `remoteUser` in the workspace
+  folder, after the user read and confirmed them; the renderer sends the confirmed digest and
+  a config changed since is refused.
 - **`devcontainer.json`, a subset.** `image`, `build.*`, workspace mount and folder, `mounts`,
   `containerEnv`/`remoteEnv`, users and a validated `runArgs` subset. Privileged or host-wide
   options need a separate confirmation. `postCreateCommand`/`postStartCommand` run only after the

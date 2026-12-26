@@ -116,6 +116,8 @@ pub struct Info {
     pub name: String,
     pub arch: String,
     pub working_dir: String,
+    /// A dev container's `remoteUser`, kept in its label by Mozaik.
+    pub remote_user: Option<String>,
 }
 
 pub fn inspect(container: &str) -> Result<Info, String> {
@@ -125,11 +127,11 @@ pub fn inspect(container: &str) -> Result<Info, String> {
         "--type",
         "container",
         "--format",
-        "{{.Id}}\t{{.Name}}\t{{.State.Running}}\t{{.Image}}\t{{.Config.WorkingDir}}",
+        "{{.Id}}\t{{.Name}}\t{{.State.Running}}\t{{.Image}}\t{{.Config.WorkingDir}}\t{{index .Config.Labels \"mozaik.remote_user\"}}",
         id,
     ]))?;
     let fields: Vec<&str> = text.trim_end_matches(['\r', '\n']).split('\t').collect();
-    let [full, name, running, image, working_dir] = fields[..] else {
+    let [full, name, running, image, working_dir, remote_user] = fields[..] else {
         return Err("Docker described the container in an unexpected way".into());
     };
     if running != "true" {
@@ -158,6 +160,7 @@ pub fn inspect(container: &str) -> Result<Info, String> {
         name: name.trim_start_matches('/').to_owned(),
         arch: arch.into(),
         working_dir: working_dir.to_owned(),
+        remote_user: Some(remote_user.to_owned()).filter(|u| !u.is_empty() && u != "<no value>"),
     })
 }
 
@@ -168,10 +171,16 @@ pub fn ident(agent: &[u8]) -> String {
 
 /// Starts the agent in the container on stdio; a missing agent makes `docker exec` exit with
 /// 126 or 127.
-pub fn start(container: &str, ident: &str) -> Result<Child, String> {
+pub fn start(container: &str, ident: &str, user: Option<&str>) -> Result<Child, String> {
     let agent = format!("{HOME}/{ident}/mozaik-remote");
-    docker()?
-        .args(["exec", "-i", container_id(container)?, &agent, "--stdio"])
+    let mut command = docker()?;
+    command.args(["exec", "-i"]);
+    // A dev container's remoteUser owns what the IDE creates there.
+    if let Some(user) = user.filter(|u| !u.is_empty() && !u.starts_with('-')) {
+        command.args(["-u", user]);
+    }
+    command
+        .args([container_id(container)?, &agent, "--stdio"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -216,6 +225,79 @@ pub fn install(container: &str, agent: &[u8]) -> Result<(), String> {
             String::from_utf8_lossy(&result.stderr).trim()
         ))
     }
+}
+
+/// Runs a Docker command to its end, its output lines going to `say`; its exit code.
+pub fn stream(args: &[String], say: &(dyn Fn(String) + Sync)) -> Result<Option<i32>, String> {
+    use std::io::{BufRead, BufReader};
+    let mut child = docker()?
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Docker could not be started: {e}"))?;
+    let (out, err) = (child.stdout.take(), child.stderr.take());
+    std::thread::scope(|scope| {
+        if let Some(err) = err {
+            scope.spawn(|| {
+                for line in BufReader::new(err).lines().map_while(Result::ok) {
+                    say(line);
+                }
+            });
+        }
+        if let Some(out) = out {
+            for line in BufReader::new(out).lines().map_while(Result::ok) {
+                say(line);
+            }
+        }
+    });
+    child.wait().map(|s| s.code()).map_err(|e| e.to_string())
+}
+
+/// A container Mozaik made for a local folder: its id, whether it runs, its config's digest.
+pub struct Made {
+    pub id: String,
+    pub running: bool,
+    pub config: String,
+}
+
+pub fn made_for(local: &str) -> Result<Option<Made>, String> {
+    let text = output(docker()?.args([
+        "ps",
+        "-a",
+        "--no-trunc",
+        "--filter",
+        &format!("label=mozaik.local_folder={local}"),
+        "--format",
+        "{{.ID}}\t{{.State}}\t{{.Label \"mozaik.config\"}}",
+    ]))?;
+    Ok(text.lines().find_map(|line| {
+        let mut fields = line.split('\t');
+        let id = container_id(fields.next()?).ok()?.to_owned();
+        let running = fields.next()? == "running";
+        let config = fields.next().unwrap_or_default().to_owned();
+        Some(Made {
+            id,
+            running,
+            config,
+        })
+    }))
+}
+
+/// Starts a stopped container.
+pub fn start_container(id: &str) -> Result<(), String> {
+    output(docker()?.args(["start", container_id(id)?])).map(|_| ())
+}
+
+/// Removes a container Mozaik made, for a rebuild the user asked for.
+pub fn remove(id: &str) -> Result<(), String> {
+    output(docker()?.args(["rm", "-f", container_id(id)?])).map(|_| ())
+}
+
+/// `docker run -d` with the plan's options; the new container's id.
+pub fn run(args: &[String]) -> Result<String, String> {
+    let text = output(docker()?.args(args))?;
+    container_id(text.trim()).map(str::to_owned)
 }
 
 #[cfg(test)]

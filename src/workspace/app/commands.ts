@@ -16,7 +16,7 @@ import {
 import type { SettingsTab } from "../settingsParts";
 import { windowBackend } from "../../services/windows";
 import { enabled } from "../../plugins/ide/features";
-import { attachContainer } from "../../plugins/ide/remote";
+import { attachContainer, openInContainer } from "../../plugins/ide/remote";
 import { AGENTS } from "../../plugins/ide/agents";
 import { moduleCommands } from "../commands";
 import { commands as cmakeCommands } from "../../plugins/ide/build/cmake";
@@ -348,6 +348,18 @@ export function appCommands({
                 root ? addIde("auto", root) : undefined,
               ),
           },
+          ...(ide
+            ? [false, true].map((rebuild) => ({
+                id: rebuild ? "remote.rebuild" : "remote.open",
+                label: rebuild
+                  ? "Dev Containers: Rebuild and Open Folder in Container"
+                  : "Dev Containers: Open Folder in Container",
+                run: () =>
+                  void openInContainer(rebuild).then((root) =>
+                    root ? addIde("auto", root) : undefined,
+                  ),
+              }))
+            : []),
         ]
       : []),
     ...((ide && enabled("debugging")) || (palette !== null && isDebugging())

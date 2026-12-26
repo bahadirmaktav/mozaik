@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { start, fake, tree, code, openFile } from "./ide-support";
+import { start, fake, tree, code, openFile, openProject } from "./ide-support";
 
 // Dev Containers (decision 058) with a fake container: the palette flow, the agent's copy
 // after confirmation, the folder walk and a remote file opened through the same document
@@ -117,4 +117,72 @@ test("a cancelled folder choice closes the container's connection", async ({
     .poll(() => fake(page).then((f) => f.remoteCalls))
     .toContain("disconnect container-0123456789ab");
   await expect(tree(page)).toHaveCount(0);
+});
+
+test("Open Folder in Container confirms risky options and postCreateCommand", async ({
+  page,
+}) => {
+  await start(page);
+  await openProject(page);
+  await fakeContainer(page);
+  await page.evaluate(async () => {
+    const loaded = (path: string) =>
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find((url) => new URL(url).pathname === path) ?? path;
+    const remote = (await import(loaded("/src/services/remote.ts")))
+      .remoteBackend;
+    const calls = (window as any).__ide.remoteCalls as string[];
+    remote.devPlan = async () => ({
+      name: "App",
+      config: "/proj/.devcontainer/devcontainer.json",
+      digest: "d1",
+      risky: ["--privileged"],
+      ignored: [],
+      postCreate: "make setup",
+      postStart: null,
+      existing: null,
+    });
+    remote.devUp = async (_root: string, digest: string) => {
+      calls.push(`up ${digest}`);
+      return {
+        container: "0123456789abcdef",
+        created: true,
+        started: true,
+        workspace: "/work",
+      };
+    };
+    remote.devCommand = async (
+      _root: string,
+      _digest: string,
+      _container: string,
+      which: string,
+    ) => {
+      calls.push(`run ${which}`);
+      return 0;
+    };
+  });
+  await palette(page, "Dev Containers: Open Folder in Container");
+  await expect(page.getByText("--privileged")).toBeVisible();
+  await page.getByRole("button", { name: "Start Container" }).click();
+  await expect(page.getByText("make setup")).toBeVisible();
+  await page
+    .getByRole("dialog")
+    .filter({ hasText: "make setup" })
+    .getByRole("button", { name: "Run", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Copy Agent" }).click();
+  await expect(
+    page
+      .getByRole("tree", { name: "Project files" })
+      .getByRole("treeitem", { name: /^src/ }),
+  ).toHaveCount(2);
+  expect(await fake(page).then((f) => f.remoteCalls)).toEqual([
+    "up d1",
+    "run postCreate",
+    "attach 0123456789abcdef",
+    "install 0123456789abcdef",
+    "attach 0123456789abcdef",
+  ]);
 });

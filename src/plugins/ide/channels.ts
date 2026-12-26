@@ -15,6 +15,7 @@ export const CHANNELS = [
   "Tests",
   "Analysis",
   "SonarQube",
+  "Dev Containers",
 ] as const;
 export type ChannelName = (typeof CHANNELS)[number];
 // Long builds keep the latest lines; the measured cost is in rendering, which is virtual.

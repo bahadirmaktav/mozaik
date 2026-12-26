@@ -9,6 +9,8 @@ import { fileSystem } from "../../services/filesystem";
 import { isRemote, REMOTE, remoteTarget } from "../../lib/paths";
 import { allProjects, subscribe } from "./project/projects";
 import { host, message } from "./editor/editors";
+import { appendOutput } from "./channels";
+import { activeProject } from "./build/cmake";
 import { busy } from "./features";
 
 /** Labels of the connected targets (`Container: app-dev`), by target id. */
@@ -136,6 +138,88 @@ export async function attachContainer() {
     host().report(`Dev Containers: ${message(error)}`);
     for (const target of labels.keys())
       if (!usedTargets().has(target)) attaching.delete(target);
+    return null;
+  } finally {
+    release();
+  }
+}
+
+/**
+ * Dev Containers: (Rebuild and) Open Folder in Container: the active local project's
+ * `devcontainer.json` becomes a container (risky options and lifecycle commands confirmed),
+ * then its workspace folder is answered to open as a new IDE beside the local one.
+ */
+export async function openInContainer(rebuild: boolean) {
+  const root = activeProject()?.root ?? null;
+  if (!root || isRemote(root)) {
+    host().report("Open a local project with a devcontainer.json first.");
+    return null;
+  }
+  const say = (text: string) => appendOutput("Dev Containers", text);
+  try {
+    const plan = await remoteBackend.devPlan(root);
+    if (plan.existing && !plan.existing.current && !rebuild)
+      host().report(
+        "The container was made from an earlier devcontainer.json; Rebuild uses the current one.",
+      );
+    if (
+      plan.risky.length &&
+      (await host().ask(
+        "Dev Containers",
+        `${plan.config} gives the container power over this computer:\n\n${plan.risky.join("\n")}\n\nStart it with these options?`,
+        ["Start Container", "Cancel"],
+      )) !== "Start Container"
+    )
+      return null;
+    if (
+      rebuild &&
+      plan.existing &&
+      (await host().ask(
+        "Rebuild Container",
+        `Remove the container of ${plan.name} and create it again? The project folder is kept; changes made elsewhere in the container are lost.`,
+        ["Rebuild", "Cancel"],
+      )) !== "Rebuild"
+    )
+      return null;
+    host().showPanel(root, "output", "Dev Containers");
+    const up = await remoteBackend.devUp(root, plan.digest, rebuild, say);
+    const lifecycle = [
+      ...(up.created ? (["postCreate"] as const) : []),
+      ...(up.started ? (["postStart"] as const) : []),
+    ];
+    for (const which of lifecycle) {
+      const text = which === "postCreate" ? plan.postCreate : plan.postStart;
+      if (!text) continue;
+      const answer = await host().ask(
+        `Run ${which}Command`,
+        `devcontainer.json asks to run this in the container:\n\n${text}`,
+        ["Run", "Skip"],
+      );
+      if (answer === "Run")
+        await remoteBackend.devCommand(
+          root,
+          plan.digest,
+          up.container,
+          which,
+          say,
+        );
+    }
+    const attached = await connect({
+      id: up.container,
+      name: plan.name,
+      image: "",
+      status: "",
+    });
+    if (!attached) return null;
+    if (usedTargets().has(attached.target)) {
+      host().report(`Reconnected to ${attached.label}`);
+      return null;
+    }
+    // Kept until the new IDE uses it (or `abandon`).
+    attaching.add(attached.target);
+    return `${REMOTE}${attached.target}${up.workspace}`;
+  } catch (error) {
+    host().report(`Dev Containers: ${message(error)}`);
     return null;
   } finally {
     release();

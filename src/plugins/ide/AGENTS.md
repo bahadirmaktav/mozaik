@@ -123,7 +123,9 @@ and network" there.
   adapters and the request filter both use), `lsp.rs` (the target's clangd, URIs swapped),
   `framed.rs` (the framed stdio bridge both share), `git.rs` (the target's `git` for
   `ide/git.rs`'s `Top`), `search.rs` (quick open, search and replace), `watching.rs` (folder
-  watches on the target, reported as `disk-change`). Local IDE
+  watches on the target, reported as `disk-change`), `devcontainer.rs` (the supported
+  `devcontainer.json` subset as Docker options) and `up.rs` (Open Folder in Container: build,
+  run, labels, confirmed lifecycle commands). Local IDE
   commands refuse remote roots with `NOT_REMOTE` (`ide/project.rs`), as does `directory::resolve`.
 - `src-tauri/src/ide/coverage.rs`: the coverage report chosen per project in a native dialog
   (path in app data `coverage.json`), read with a size limit, and source file times.

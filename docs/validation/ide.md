@@ -380,6 +380,13 @@ Run on Windows 11 with Docker Desktop 29.10.2 (linux/amd64), 2026-12-26, outside
   remote path, two matches), a replace with the searched revision, and a stale replace refused;
   a watched folder reported a file written by `docker exec` outside Mozaik.
 
+- Dev containers (2026-12-27): `remote::tests::dev_container_is_made_found_again_and_rebuilt`
+  passed with Docker Desktop: an `alpine:3` config with comments and a trailing comma made a
+  container with the project mounted at `/workspaces/<name>` (a folder name with a space), a
+  second open found the same container, the confirmed `postCreateCommand` ran, a changed config
+  was refused on the old confirmation, and Rebuild with a Dockerfile made a new container from
+  the built image.
+
 The user attached to a container in the app (2026-12-26). Not yet run in the app: opening and
 saving a remote file in a code editor, the IDE's Terminal view in a remote project, the Settings switch held while a remote project is open, Linux
 Wayland with Docker or Podman.
@@ -409,5 +416,9 @@ Wayland with Docker or Podman.
    File, Search (with Replace All on closed and open files) and the TODOs view find its files.
    A file changed in the container (`docker exec`) reloads in a clean editor and offers the
    conflict choice in a dirty one; a file added there appears in the Explorer.
-6. Settings → IDE → Features: Dev Containers cannot be turned off while the IDE is open; close it,
+6. In a local project with `.devcontainer/devcontainer.json`, run Dev Containers: Open Folder in
+   Container: risky options and the post-create command are shown before they run, Output →
+   Dev Containers shows the build, and the container's folder opens as a new IDE. Run it again:
+   the same container opens; Rebuild asks first and makes a new one.
+7. Settings → IDE → Features: Dev Containers cannot be turned off while the IDE is open; close it,
    the agent process ends, and the switch works.
