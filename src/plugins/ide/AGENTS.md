@@ -121,7 +121,8 @@ and network" there.
   roots to it), `ctest.rs` (the target's `ctest`, with the local parser), `debug.rs` (the
   target's GDB over the agent, DAP paths translated; `ide/debug/adapters.rs` holds the local
   adapters and the request filter both use), `lsp.rs` (the target's clangd, URIs swapped),
-  `framed.rs` (the framed stdio bridge both share). Local IDE
+  `framed.rs` (the framed stdio bridge both share), `git.rs` (the target's `git` for
+  `ide/git.rs`'s `Top`). Local IDE
   commands refuse remote roots with `NOT_REMOTE` (`ide/project.rs`), as does `directory::resolve`.
 - `src-tauri/src/ide/coverage.rs`: the coverage report chosen per project in a native dialog
   (path in app data `coverage.json`), read with a size limit, and source file times.

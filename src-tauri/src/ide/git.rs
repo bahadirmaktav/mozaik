@@ -2,6 +2,7 @@ use serde::Serialize;
 use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::Arc,
 };
 
 /// Git awareness: the branch, file states and the committed and staged text of a file,
@@ -15,14 +16,16 @@ pub fn plain(path: &Path) -> PathBuf {
         _ => path.to_path_buf(),
     }
 }
+/// Settings of every Git command, here and on a remote target. A repository's fsmonitor hook
+/// is a program; status must not start it.
+pub const SETTINGS: [&str; 4] = ["-c", "core.fsmonitor=false", "-c", "core.quotepath=false"];
 fn git(directory: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let directory = plain(directory);
     let mut command = Command::new("git");
     command
         .arg("-C")
         .arg(&directory)
-        // A repository's fsmonitor hook is a program; status must not start it.
-        .args(["-c", "core.fsmonitor=false", "-c", "core.quotepath=false"])
+        .args(SETTINGS)
         .args(args)
         .current_dir(&directory)
         // Keep `status` from refreshing the index, so nothing in `.git` is written.
@@ -44,6 +47,100 @@ fn git(directory: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
     }
     Ok(output.stdout)
+}
+
+/// A repository's top folder: here, or on a remote target (decision 058), where the same
+/// commands run through the agent.
+enum Top {
+    Local(PathBuf),
+    Remote {
+        target: Arc<crate::remote::Target>,
+        id: String,
+        path: String,
+    },
+}
+impl Top {
+    fn run(&self, args: &[&str]) -> Result<Vec<u8>, String> {
+        match self {
+            Top::Local(top) => git(top, args),
+            Top::Remote { target, path, .. } => crate::remote::git::run(target, path, args),
+        }
+    }
+    fn display(&self) -> String {
+        match self {
+            Top::Local(top) => crate::directory::display(top),
+            Top::Remote { id, path, .. } => crate::remote::address(id, path),
+        }
+    }
+    /// A repository path (with `/`) as the IDE names the file.
+    fn file(&self, relative: &str) -> String {
+        match self {
+            Top::Local(top) => crate::directory::display(&top.join(relative)),
+            Top::Remote { id, path, .. } => {
+                crate::remote::address(id, &format!("{}/{relative}", path.trim_end_matches('/')))
+            }
+        }
+    }
+    /// A file's path in the repository, with `/`. Files may be deleted, so this is checked
+    /// lexically: no `..`, inside the top folder, not the folder itself.
+    fn relative(&self, file: &str) -> Result<String, String> {
+        let relative = match self {
+            Top::Local(top) => {
+                let path = plain(Path::new(file));
+                if path
+                    .components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir))
+                {
+                    return Err(format!("{} is not a plain path", path.display()));
+                }
+                path.strip_prefix(plain(top))
+                    .map_err(|_| format!("{} is outside the repository", path.display()))?
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            }
+            Top::Remote { id, path, .. } => {
+                let at = crate::remote::location(file)
+                    .unwrap_or_else(|| Err(format!("{file} is not a remote file")))?;
+                if at.target != id || at.path.split('/').any(|part| part == "..") {
+                    return Err(format!("{file} is not a plain path in the repository"));
+                }
+                let base = format!("{}/", path.trim_end_matches('/'));
+                at.path
+                    .strip_prefix(&base)
+                    .ok_or_else(|| format!("{file} is outside the repository"))?
+                    .to_owned()
+            }
+        };
+        if relative.is_empty() {
+            return Err("The repository itself is not a file".into());
+        }
+        Ok(relative)
+    }
+}
+/// The repository of a folder (a project, or a file's folder); `None` outside one.
+fn top_of(folder: &str) -> Result<Option<Top>, String> {
+    if let Some(at) = crate::remote::location(folder) {
+        let at = at?;
+        let target = crate::remote::target(at.target)?;
+        let top = crate::remote::git::toplevel(&target, at.path)?;
+        return Ok(top.map(|path| Top::Remote {
+            target,
+            id: at.target.to_owned(),
+            path,
+        }));
+    }
+    toplevel(&crate::ide::project::root(folder)?).map(|top| top.map(Top::Local))
+}
+/// The folder of a file, which may be gone.
+fn folder_of(file: &str) -> Result<String, String> {
+    if crate::remote::location(file).is_some() {
+        return file
+            .rsplit_once('/')
+            .map(|(folder, _)| folder.to_owned())
+            .ok_or_else(|| "Invalid path".into());
+    }
+    let parent = Path::new(file).parent().ok_or("Invalid path")?;
+    Ok(parent.to_string_lossy().into_owned())
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -100,14 +197,20 @@ fn state(xy: &str) -> char {
     }
 }
 /// Parses `git status --porcelain=v2 --branch -z`. Paths are relative to the repository root.
-pub fn parse(root: &Path, output: &[u8]) -> Status {
+/// A local repository's status, as `git_status` reads it.
+#[cfg(test)]
+fn parse(root: &Path, output: &[u8]) -> Status {
+    parse_with(crate::directory::display(root), output, |relative| {
+        crate::directory::display(&root.join(relative))
+    })
+}
+fn parse_with(root: String, output: &[u8], path: impl Fn(&str) -> String) -> Status {
     let text = String::from_utf8_lossy(output);
     let mut records = text.split('\0');
     let mut head = None;
     let mut oid = None;
     let mut changes = Vec::new();
     let mut ignored = Vec::new();
-    let path = |relative: &str| crate::directory::display(&root.join(relative));
     while let Some(record) = records.next() {
         if let Some(value) = record.strip_prefix("# branch.head ") {
             head = Some(value.to_owned());
@@ -155,7 +258,7 @@ pub fn parse(root: &Path, output: &[u8]) -> Status {
         Some(name) => name.to_owned(),
     };
     Status {
-        root: crate::directory::display(root),
+        root,
         branch,
         head: oid.filter(|oid| oid != "(initial)"),
         changes,
@@ -180,7 +283,7 @@ fn toplevel(directory: &Path) -> Result<Option<PathBuf>, String> {
 }
 
 /// `None` outside a repository. Untracked folders are reported as one entry.
-fn status_output(top: &Path) -> Result<Vec<u8>, String> {
+fn status_output(top: &Top) -> Result<Vec<u8>, String> {
     let overrides = status_filter_overrides(top)?;
     let mut args: Vec<&str> = overrides.iter().map(String::as_str).collect();
     args.extend([
@@ -192,7 +295,7 @@ fn status_output(top: &Path) -> Result<Vec<u8>, String> {
         "--ignored=traditional",
         "--ignore-submodules=dirty",
     ]);
-    git(top, &args)
+    top.run(&args)
 }
 /// `-c` arguments that turn off the clean filters a repository defines in its own config. They
 /// are programs, and `status` starts them for a file whose time changed: a folder from an archive
@@ -200,18 +303,15 @@ fn status_output(top: &Path) -> Result<Vec<u8>, String> {
 /// from the user's global or system config stay. A file with such a filter may show as changed
 /// until Git refreshes the index; `add` and `restore` keep the filters, because the user asked for
 /// them and git-crypt or LFS would otherwise store the wrong content.
-fn status_filter_overrides(top: &Path) -> Result<Vec<String>, String> {
-    let output = match git(
-        top,
-        &[
-            "config",
-            "--show-scope",
-            "--includes",
-            "-z",
-            "--get-regexp",
-            r"^filter\..*\.(clean|process)$",
-        ],
-    ) {
+fn status_filter_overrides(top: &Top) -> Result<Vec<String>, String> {
+    let output = match top.run(&[
+        "config",
+        "--show-scope",
+        "--includes",
+        "-z",
+        "--get-regexp",
+        r"^filter\..*\.(clean|process)$",
+    ]) {
         Ok(output) => output,
         // Exit code 1 with nothing to say: no filter anywhere.
         Err(error) if error.is_empty() => return Ok(Vec::new()),
@@ -255,11 +355,11 @@ fn status_filter_overrides(top: &Path) -> Result<Vec<String>, String> {
 #[tauri::command]
 pub async fn git_status(root: String) -> Result<Option<Status>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let root = crate::ide::project::root(&root)?;
-        let Some(top) = toplevel(&root)? else {
+        let Some(top) = top_of(&root)? else {
             return Ok(None);
         };
-        Ok(Some(parse(&top, &status_output(&top)?)))
+        let output = status_output(&top)?;
+        Ok(Some(parse_with(top.display(), &output, |r| top.file(r))))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -308,23 +408,19 @@ fn parse_log(output: &[u8]) -> Vec<Commit> {
 #[tauri::command]
 pub async fn git_log(root: String, skip: u32, limit: u32) -> Result<Option<Vec<Commit>>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let root = crate::ide::project::root(&root)?;
-        let Some(top) = toplevel(&root)? else {
+        let Some(top) = top_of(&root)? else {
             return Ok(None);
         };
-        let output = git(
-            &top,
-            &[
-                "log",
-                "--all",
-                "--topo-order",
-                "--no-show-signature",
-                "-z",
-                "--format=%H%x1f%P%x1f%an%x1f%at%x1f%D%x1f%s",
-                &format!("--skip={skip}"),
-                &format!("--max-count={}", limit.clamp(1, 1000)),
-            ],
-        )?;
+        let output = top.run(&[
+            "log",
+            "--all",
+            "--topo-order",
+            "--no-show-signature",
+            "-z",
+            "--format=%H%x1f%P%x1f%an%x1f%at%x1f%D%x1f%s",
+            &format!("--skip={skip}"),
+            &format!("--max-count={}", limit.clamp(1, 1000)),
+        ])?;
         Ok(Some(parse_log(&output)))
     })
     .await
@@ -347,27 +443,28 @@ pub async fn git_index_text(path: String) -> Result<Option<String>, String> {
         .map_err(|e| e.to_string())?
 }
 fn stored_text(path: &str, revision: &str) -> Result<Option<String>, String> {
-    let path = PathBuf::from(path);
-    let directory = path
-        .parent()
-        .ok_or("Invalid path")?
-        .canonicalize()
-        .map_err(|e| e.to_string())?;
-    let Some(top) = toplevel(&directory)? else {
+    let Some(top) = top_of(&folder_of(path)?)? else {
         return Err("The file is not in a Git repository".into());
     };
-    let file = directory.join(path.file_name().ok_or("Invalid path")?);
-    let relative = file
-        .strip_prefix(&top)
-        .map_err(|_| "The file is outside the repository")?
-        .to_string_lossy()
-        .replace('\\', "/");
+    let relative = match &top {
+        // A local file's folder is canonical in the repository's spelling.
+        Top::Local(_) => {
+            let folder = Path::new(path)
+                .parent()
+                .ok_or("Invalid path")?
+                .canonicalize()
+                .map_err(|e| e.to_string())?;
+            let name = Path::new(path).file_name().ok_or("Invalid path")?;
+            top.relative(&folder.join(name).to_string_lossy())?
+        }
+        Top::Remote { .. } => top.relative(path)?,
+    };
     let spec = format!("{revision}{relative}");
-    if git(&top, &["cat-file", "-e", &spec]).is_err() {
+    if top.run(&["cat-file", "-e", &spec]).is_err() {
         return Ok(None);
     }
-    let bytes = git(&top, &["cat-file", "blob", &spec])?;
-    crate::files::decode(&file, &bytes).map(|data| Some(data.text))
+    let bytes = top.run(&["cat-file", "blob", &spec])?;
+    crate::files::decode(Path::new(path), &bytes).map(|data| Some(data.text))
 }
 
 /// A full or abbreviated commit name, as SonarQube reports the analyzed commit; nothing that
@@ -382,11 +479,12 @@ fn commit_name(revision: &str) -> Result<&str, String> {
 pub async fn git_has_commit(root: String, revision: String) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let revision = commit_name(&revision)?;
-        let root = crate::ide::project::root(&root)?;
-        let Some(top) = toplevel(&root)? else {
+        let Some(top) = top_of(&root)? else {
             return Ok(false);
         };
-        Ok(git(&top, &["cat-file", "-e", &format!("{revision}^{{commit}}")]).is_ok())
+        Ok(top
+            .run(&["cat-file", "-e", &format!("{revision}^{{commit}}")])
+            .is_ok())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -413,7 +511,7 @@ pub struct CommitFile {
 }
 /// `git diff-tree -z --name-status` records: a status, then one path (two for a rename or
 /// copy).
-fn parse_name_status(top: &Path, output: &[u8]) -> Vec<CommitFile> {
+fn parse_name_status(output: &[u8], file: impl Fn(&str) -> String) -> Vec<CommitFile> {
     let text = String::from_utf8_lossy(output);
     let mut fields = text.split('\0').filter(|f| !f.is_empty());
     let mut files = Vec::new();
@@ -429,8 +527,8 @@ fn parse_name_status(top: &Path, output: &[u8]) -> Vec<CommitFile> {
             (None, first)
         };
         files.push(CommitFile {
-            path: crate::directory::display(&top.join(path)),
-            old_path: old_path.map(|p| crate::directory::display(&top.join(p))),
+            path: file(path),
+            old_path: old_path.map(&file),
             status,
         });
     }
@@ -442,8 +540,7 @@ fn parse_name_status(top: &Path, output: &[u8]) -> Vec<CommitFile> {
 pub async fn git_commit_files(root: String, revision: String) -> Result<Vec<CommitFile>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let revision = commit_name(&revision)?;
-        let root = crate::ide::project::root(&root)?;
-        let top = toplevel(&root)?.ok_or("The project is not in a Git repository")?;
+        let top = top_of(&root)?.ok_or("The project is not in a Git repository")?;
         let parent = format!("{revision}^1");
         let mut args = vec![
             "diff-tree",
@@ -454,12 +551,15 @@ pub async fn git_commit_files(root: String, revision: String) -> Result<Vec<Comm
             "--no-ext-diff",
             "--no-textconv",
         ];
-        if git(&top, &["cat-file", "-e", &format!("{parent}^{{commit}}")]).is_ok() {
+        if top
+            .run(&["cat-file", "-e", &format!("{parent}^{{commit}}")])
+            .is_ok()
+        {
             args.extend([parent.as_str(), revision]);
         } else {
             args.extend(["--root", revision]);
         }
-        Ok(parse_name_status(&top, &git(&top, &args)?))
+        Ok(parse_name_status(&top.run(&args)?, |p| top.file(p)))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -478,10 +578,10 @@ pub async fn git_commit_text(
         let (top, specs) = pathspecs(&root, std::slice::from_ref(&path))?;
         let relative = specs[0].trim_start_matches(":(literal)");
         let spec = format!("{revision}:{relative}");
-        if git(&top, &["cat-file", "-e", &spec]).is_err() {
+        if top.run(&["cat-file", "-e", &spec]).is_err() {
             return Ok(None);
         }
-        let bytes = git(&top, &["cat-file", "blob", &spec])?;
+        let bytes = top.run(&["cat-file", "blob", &spec])?;
         crate::files::decode(Path::new(&path), &bytes).map(|data| Some(data.text))
     })
     .await
@@ -494,8 +594,7 @@ pub async fn git_commit_text(
 pub async fn git_changed_since(root: String, revision: String) -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let revision = commit_name(&revision)?;
-        let root = crate::ide::project::root(&root)?;
-        let top = toplevel(&root)?.ok_or("The project is not in a Git repository")?;
+        let top = top_of(&root)?.ok_or("The project is not in a Git repository")?;
         let overrides = status_filter_overrides(&top)?;
         let mut args: Vec<&str> = overrides.iter().map(String::as_str).collect();
         args.extend([
@@ -508,11 +607,11 @@ pub async fn git_changed_since(root: String, revision: String) -> Result<Vec<Str
             revision,
             "--",
         ]);
-        let output = git(&top, &args)?;
+        let output = top.run(&args)?;
         Ok(String::from_utf8_lossy(&output)
             .split('\0')
             .filter(|p| !p.is_empty())
-            .map(|p| crate::directory::display(&top.join(p)))
+            .map(|p| top.file(p))
             .collect())
     })
     .await
@@ -521,33 +620,14 @@ pub async fn git_changed_since(root: String, revision: String) -> Result<Vec<Str
 
 /// The repository of a project and the given files in it as literal pathspecs (no globs).
 /// Files may be deleted, so they are checked lexically against the repository folder.
-fn pathspecs(root: &str, paths: &[String]) -> Result<(PathBuf, Vec<String>), String> {
-    let root = crate::ide::project::root(root)?;
-    let top = toplevel(&root)?.ok_or("The project is not in a Git repository")?;
-    let base = plain(&top);
+fn pathspecs(root: &str, paths: &[String]) -> Result<(Top, Vec<String>), String> {
+    let top = top_of(root)?.ok_or("The project is not in a Git repository")?;
     if paths.is_empty() {
         return Err("No files were given".into());
     }
     let specs = paths
         .iter()
-        .map(|path| {
-            let path = plain(Path::new(path));
-            if path
-                .components()
-                .any(|c| matches!(c, std::path::Component::ParentDir))
-            {
-                return Err(format!("{} is not a plain path", path.display()));
-            }
-            let relative = path
-                .strip_prefix(&base)
-                .map_err(|_| format!("{} is outside the repository", path.display()))?
-                .to_string_lossy()
-                .replace('\\', "/");
-            if relative.is_empty() {
-                return Err("The repository itself is not a file".into());
-            }
-            Ok(format!(":(literal){relative}"))
-        })
+        .map(|path| Ok(format!(":(literal){}", top.relative(path)?)))
         .collect::<Result<Vec<_>, String>>()?;
     Ok((top, specs))
 }
@@ -570,7 +650,7 @@ async fn blocking(
 pub async fn git_stage(root: String, paths: Vec<String>) -> Result<(), String> {
     blocking(move || {
         let (top, specs) = pathspecs(&root, &paths)?;
-        git(&top, &with_specs(&["add", "-A"], &specs)).map(|_| ())
+        top.run(&with_specs(&["add", "-A"], &specs)).map(|_| ())
     })
     .await
 }
@@ -580,12 +660,12 @@ pub async fn git_unstage(root: String, paths: Vec<String>) -> Result<(), String>
     blocking(move || {
         let (top, specs) = pathspecs(&root, &paths)?;
         // Before the first commit there is no HEAD to restore the index from.
-        let args: &[&str] = if git(&top, &["rev-parse", "--verify", "-q", "HEAD"]).is_ok() {
+        let args: &[&str] = if top.run(&["rev-parse", "--verify", "-q", "HEAD"]).is_ok() {
             &["restore", "--staged"]
         } else {
             &["rm", "--cached", "-r", "-q"]
         };
-        git(&top, &with_specs(args, &specs)).map(|_| ())
+        top.run(&with_specs(args, &specs)).map(|_| ())
     })
     .await
 }
@@ -595,7 +675,8 @@ pub async fn git_unstage(root: String, paths: Vec<String>) -> Result<(), String>
 pub async fn git_discard(root: String, paths: Vec<String>) -> Result<(), String> {
     blocking(move || {
         let (top, specs) = pathspecs(&root, &paths)?;
-        git(&top, &with_specs(&["restore", "--worktree"], &specs)).map(|_| ())
+        top.run(&with_specs(&["restore", "--worktree"], &specs))
+            .map(|_| ())
     })
     .await
 }

@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 /// Raised when a message changes meaning. Both sides come from one build, so a mismatch means
 /// an old agent was left on the target.
-pub const PROTOCOL: u32 = 7;
+pub const PROTOCOL: u32 = 8;
 
 /// A request or reply with the id that pairs them.
 #[derive(Debug, Serialize, Deserialize)]
@@ -86,6 +86,9 @@ pub enum Program {
     Gdb { args: Vec<String> },
     /// `clangd` on the target's `PATH`, the C and C++ language server.
     Clangd { args: Vec<String> },
+    /// `git` on the target's `PATH`, for the IDE's fixed Git commands; it never prompts and
+    /// takes no optional locks, as a local one.
+    Git { args: Vec<String> },
     /// A program the project built: its path is the CMake File API's artifact, which Mozaik
     /// checked to be inside the project or its build folder.
     Target { path: String, args: Vec<String> },

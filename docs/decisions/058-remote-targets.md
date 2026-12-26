@@ -3,8 +3,8 @@
 Status: accepted; first steps implemented (user's request, 2026-12-26): Dev Containers attach
 to a running container, its files read, saved and listed, the IDE's terminals run the
 user's shell there, CMake configures, builds, cleans and runs targets there, CTest lists and
-runs the tests, the target's GDB debugs them and its clangd serves the code editors. Debug
-configurations (`debug.json`), rust-analyzer, Git, language servers, search, Explorer changes, `devcontainer.json` and SSH come
+runs the tests, the target's GDB debugs them, its clangd serves the code editors and its Git
+backs Source Control. Debug configurations (`debug.json`), rust-analyzer, Git, language servers, search, Explorer changes, `devcontainer.json` and SSH come
 next.
 Specification: `.plans/tessera-v0.9-remote-plan.md`.
 
@@ -52,7 +52,7 @@ SSH management, remote or container builds, and remote or container debugging, f
   `.mozaik/debug.json` stays the one file in the project. A remote target has no Trash: as in
   VS Code, every remote delete, Source Control's discard included, confirms a permanent delete.
 - **Processes on the target.** The agent starts only the programs of its closed list
-  (`Program`: the user's shell, `cmake`, `ctest`, `gdb`, `clangd`, a built target), finds the others itself on the
+  (`Program`: the user's shell, `cmake`, `ctest`, `gdb`, `clangd`, `git`, a built target), finds the others itself on the
   target; a built target's path is the File API's artifact, which Rust checks to be inside the
   project or its build folder and the agent to be an executable file. Arguments are those Rust
   builds from the project's choices. A terminal's shell leads its own session on a terminal of its own; a tab's close
@@ -69,6 +69,9 @@ SSH management, remote or container builds, and remote or container debugging, f
 - **clangd on a target** gets the build folder's compilation database. A remote file's URI is
   `mozaik-remote://<target>/<encoded path>` in the renderer (`toUri`); Rust swaps that prefix
   for `file:///` on the way out and back on the way in, in strings and in edit keys.
+- **Git on a target** runs the same fixed commands with the same settings (`ide::git::Top`):
+  `core.fsmonitor` off, the repository's own clean filters off for status, no prompts or
+  optional locks, pathspecs checked lexically against the repository folder.
 - **One connection per container.** Attaching to a container already connected reuses its
   connection, so its terminals, builds and sessions go on.
 - **Connection loss loses nothing.** Remote processes end; documents stay open, saving fails

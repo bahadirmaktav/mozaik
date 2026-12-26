@@ -245,9 +245,8 @@ const gitRequests = new Map<string, number>();
 export async function refreshGit(id: string) {
   const root = projects.get(id)?.root;
   if (!root) return;
-  // Source Control turned off (Settings → IDE → Features), or a remote project, whose Git
-  // comes in a later step of decision 058: no Git command runs.
-  if (!enabled("sourceControl") || isRemote(root)) {
+  // Source Control turned off (Settings → IDE → Features): no Git command runs.
+  if (!enabled("sourceControl")) {
     if (projects.get(id)?.git) update(id, { git: null });
     return;
   }

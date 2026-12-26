@@ -11,6 +11,7 @@ pub mod debug;
 mod docker;
 pub mod files;
 mod framed;
+pub mod git;
 pub mod lsp;
 mod tar;
 pub mod terminal;
@@ -492,6 +493,7 @@ mod tests {
         assert!(output.lock().unwrap().contains("fails"));
         debug_session(&root, &program);
         language_server(&root, &place.build);
+        source_control(&root);
         remote_disconnect(target).unwrap();
     }
 
@@ -587,18 +589,62 @@ mod tests {
     /// The test's folder, empty: through a throwaway `docker exec`, since Mozaik itself
     /// creates no folders on a target yet.
     fn target_mkdir(_target: &str, path: &str) -> Result<(), String> {
+        container_sh(&format!("rm -rf {path} && mkdir -p {path}"))
+    }
+
+    /// A shell command in the test's container, outside Mozaik (setting up a repository).
+    fn container_sh(script: &str) -> Result<(), String> {
         let name = std::env::var("MOZAIK_TEST_CONTAINER").map_err(|e| e.to_string())?;
         let status = std::process::Command::new("docker")
-            .args([
-                "exec",
-                &name,
-                "sh",
-                "-c",
-                &format!("rm -rf {path} && mkdir -p {path}"),
-            ])
+            .args(["exec", &name, "sh", "-c", script])
             .status()
             .map_err(|e| e.to_string())?;
-        status.success().then_some(()).ok_or("mkdir failed".into())
+        status
+            .success()
+            .then_some(())
+            .ok_or(format!("{script} failed"))
+    }
+
+    /// Source Control on the project: states, the committed text, stage, unstage, discard and
+    /// the log, through the IDE's own Git commands.
+    fn source_control(root: &str) {
+        use crate::ide::git::*;
+        use serde_json::Value;
+        use tauri::async_runtime::block_on;
+        container_sh(
+            "cd /tmp/mozaik-cmake && git init -q && git add CMakeLists.txt main.cpp \
+             && git -c user.email=t@t -c user.name=t commit -qm first \
+             && echo '// changed' >> main.cpp",
+        )
+        .unwrap();
+        let file = format!("{root}/main.cpp");
+        let status = || serde_json::to_value(block_on(git_status(root.into())).unwrap()).unwrap();
+        let change = |status: &Value| {
+            status["changes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["path"] == file.as_str())
+                .cloned()
+        };
+        let first = status();
+        assert_eq!(first["root"], root, "{first}");
+        let changed = change(&first).expect("main.cpp changed");
+        assert_eq!(changed["unstaged"], "M", "{changed}");
+        assert_eq!(changed["staged"], Value::Null, "{changed}");
+        let head = block_on(git_head_text(file.clone())).unwrap().unwrap();
+        assert!(head.contains("puts") && !head.contains("changed"));
+        block_on(git_stage(root.into(), vec![file.clone()])).unwrap();
+        assert_eq!(change(&status()).unwrap()["staged"], "M");
+        block_on(git_unstage(root.into(), vec![file.clone()])).unwrap();
+        assert_eq!(change(&status()).unwrap()["staged"], Value::Null);
+        block_on(git_discard(root.into(), vec![file.clone()])).unwrap();
+        assert!(change(&status()).is_none());
+        // A path outside the repository or with `..` is never a pathspec.
+        let outside = format!("{root}/../etc/passwd");
+        assert!(block_on(git_stage(root.into(), vec![outside])).is_err());
+        let log = serde_json::to_value(block_on(git_log(root.into(), 0, 10)).unwrap()).unwrap();
+        assert_eq!(log.as_array().unwrap().len(), 1, "{log}");
     }
 
     #[test]

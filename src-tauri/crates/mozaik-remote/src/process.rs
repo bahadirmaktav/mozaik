@@ -195,16 +195,21 @@ impl Processes {
         use std::os::unix::process::CommandExt;
         use std::process::{Command, Stdio};
         use std::sync::mpsc;
+        let mut command_env: Vec<(&str, &str)> = Vec::new();
         let (path, args) = match program {
             Program::Shell => (shell(), Vec::new()),
             Program::Cmake { args } => (on_path("cmake")?, checked(args)?),
             Program::Ctest { args } => (on_path("ctest")?, checked(args)?),
             Program::Gdb { args } => (on_path("gdb")?, checked(args)?),
             Program::Clangd { args } => (on_path("clangd")?, checked(args)?),
+            Program::Git { args } => {
+                command_env.extend([("GIT_OPTIONAL_LOCKS", "0"), ("GIT_TERMINAL_PROMPT", "0")]);
+                (on_path("git")?, checked(args)?)
+            }
             Program::Target { path, args } => (built(path)?, checked(args)?),
         };
         let mut command = Command::new(&path);
-        command.args(&args);
+        command.args(&args).envs(command_env);
         command
             .current_dir(cwd)
             .env("TERM", "xterm-256color")

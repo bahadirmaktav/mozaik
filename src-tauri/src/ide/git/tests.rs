@@ -3,7 +3,9 @@ use super::*;
 #[test]
 fn name_status_records_become_commit_files() {
     let top = Path::new("/repo");
-    let files = parse_name_status(top, b"M\0src/a.cpp\0R087\0old.h\0new.h\0D\0gone.txt\0");
+    let files = parse_name_status(b"M\0src/a.cpp\0R087\0old.h\0new.h\0D\0gone.txt\0", |p| {
+        crate::directory::display(&top.join(p))
+    });
     let shown: Vec<(String, Option<String>, char)> = files
         .into_iter()
         .map(|f| {
@@ -99,7 +101,7 @@ fn status_starts_no_filter_of_the_repositorys_own_config() {
         .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600))
         .unwrap();
 
-    let status = parse(&top, &status_output(&top).unwrap());
+    let status = parse(&top, &status_output(&Top::Local(top.clone())).unwrap());
     assert!(!top.join("filter-ran").exists(), "the filter ran");
     assert_eq!(status.changes.len(), 1);
     // Matching a SonarQube analysis compares with a commit the same way.
@@ -117,7 +119,7 @@ fn status_starts_no_filter_of_the_repositorys_own_config() {
     assert!(top.join("filter-ran").exists());
 
     run(&["config", "filter.a=b.clean", "x"]);
-    assert!(status_output(&top).is_err());
+    assert!(status_output(&Top::Local(top.clone())).is_err());
 }
 
 #[test]
