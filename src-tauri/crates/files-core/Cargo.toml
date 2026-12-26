@@ -1,0 +1,13 @@
+[package]
+name = "files-core"
+version = "0.30.0"
+description = "Mozaik's byte-level file safety: bounded reads, revisions, atomic replace and save locks"
+license = "GPL-3.0-or-later"
+edition = "2024"
+publish = false
+
+# No Tauri here: Mozaik and its remote agent (decision 058) share these rules.
+[dependencies]
+tempfile = "3"
+sha2 = "0.10"
+fs2 = "0.4"

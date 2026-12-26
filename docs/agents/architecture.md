@@ -105,8 +105,9 @@ files included, in `src/plugins/<module>/AGENTS.md`.
 
 ## Rust: files, recovery and watching
 
-- `src-tauri/src/files.rs`: validated reads, UTF-8/BOM/line-ending fidelity, revision checks,
-  cross-process Mozaik locks, and safe replacement.
+- `src-tauri/src/files.rs`: validated reads, encoding, BOM and line-ending fidelity, on top of
+  `src-tauri/crates/files-core` (no Tauri): bounded reads, revisions, cross-process Mozaik locks
+  and revision-checked atomic replacement, shared with the remote agent of decision 058.
 - `src-tauri/src/recovery.rs`: local crash snapshots and live-session exclusion. Recovery data
   is separate from user files and layout state.
 - `src-tauri/src/rename.rs`: copies the data of the former name (Tessera) once at start

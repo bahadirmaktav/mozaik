@@ -1,9 +1,8 @@
 use encoding_rs::{Encoding, UTF_8, UTF_16BE, UTF_16LE};
+use files_core::MAX_BYTES;
+pub use files_core::{CHANGED_ON_DISK, atomic_write, bytes, digest};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::{
-    fs,
-    io::{Read, Write},
     path::{Path, PathBuf},
     sync::OnceLock,
 };
@@ -13,17 +12,13 @@ static LOCKS: OnceLock<PathBuf> = OnceLock::new();
 pub fn set_lock_directory(directory: PathBuf) {
     let _ = LOCKS.set(directory);
 }
-fn lock_directory() -> Result<PathBuf, String> {
-    let directory = LOCKS
+fn lock_directory() -> PathBuf {
+    LOCKS
         .get()
         .cloned()
-        .unwrap_or_else(|| std::env::temp_dir().join("mozaik-locks"));
-    fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
-    Ok(directory)
+        .unwrap_or_else(|| std::env::temp_dir().join("mozaik-locks"))
 }
 
-// Allocation safety limit, not a performance promise. Lower-cost editor mode is separate.
-const MAX_BYTES: u64 = 64 * 1024 * 1024;
 #[derive(Debug, Clone, Serialize)]
 pub struct FileData {
     pub path: String,
@@ -57,24 +52,6 @@ pub struct SaveRequest {
     pub name: String,
     #[serde(default, rename = "excludedPaths")]
     pub excluded_paths: Vec<String>,
-}
-pub fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
-pub const CHANGED_ON_DISK: &str = "The file changed or disappeared on disk. Reload it or use Save As; your edits are still in memory.";
-pub fn bytes(path: &Path) -> Result<Vec<u8>, String> {
-    let file = fs::File::open(path).map_err(|e| format!("Cannot open file: {e}"))?;
-    if !file.metadata().map_err(|e| e.to_string())?.is_file() {
-        return Err("Only regular files can be opened".into());
-    }
-    let mut bytes = Vec::new();
-    file.take(MAX_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > MAX_BYTES {
-        return Err("File exceeds the 64 MiB allocation safety limit".into());
-    }
-    Ok(bytes)
 }
 /// An encoding by its name or label; only those a text file can be saved in.
 pub fn encoding(label: &str) -> Result<&'static Encoding, String> {
@@ -231,55 +208,11 @@ pub fn encode(text: &str, bom: bool, ending: &str, encoding: &str) -> Result<Vec
     output.extend(encode_body(&content, encoding)?);
     Ok(output)
 }
-pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let parent = path.parent().ok_or("File must have a parent directory")?;
-    let mut temp = tempfile::NamedTempFile::new_in(parent)
-        .map_err(|e| format!("Cannot create save file: {e}"))?;
-    if let Ok(metadata) = fs::metadata(path) {
-        if metadata.permissions().readonly() {
-            return Err("File is read-only; use Save As".into());
-        }
-        temp.as_file()
-            .set_permissions(metadata.permissions())
-            .map_err(|e| e.to_string())?;
-    }
-    temp.write_all(bytes)
-        .map_err(|e| format!("Write failed; original file is intact: {e}"))?;
-    temp.as_file().sync_all().map_err(|e| e.to_string())?;
-    temp.persist(path)
-        .map_err(|e| format!("Replace failed; original file is intact: {}", e.error))?;
-    #[cfg(unix)]
-    fs::File::open(parent)
-        .and_then(|f| f.sync_all())
-        .map_err(|e| format!("Saved, but directory synchronization failed: {e}"))?;
-    Ok(())
-}
 pub fn save(
     path: &Path,
     request: &SaveRequest,
     expected: Option<&str>,
 ) -> Result<FileData, String> {
-    // Serialize Mozaik writers across windows and processes. Non-cooperating external
-    // writers are detected by content hash immediately before replacement.
-    // Keyed by path and kept out of the file's folder, so projects stay clean.
-    path.parent().ok_or("Invalid path")?;
-    let lock_path = lock_directory()?.join(format!(
-        "{}.lock",
-        digest(path.to_string_lossy().as_bytes())
-    ));
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(lock_path)
-        .map_err(|e| e.to_string())?;
-    fs2::FileExt::lock_exclusive(&lock).map_err(|e| e.to_string())?;
-    match (expected, path.exists()) {
-        (Some(revision), true) if digest(&bytes(path)?) == revision => (),
-        (None, false) => (),
-        _ => return Err(CHANGED_ON_DISK.into()),
-    }
     let output = encode(
         &request.text,
         request.bom,
@@ -288,7 +221,9 @@ pub fn save(
     )?;
     let encoding = encoding(&request.encoding)?;
     decode_as(path, &output, Some(encoding))?;
-    atomic_write(path, &output)?;
+    // Serialize Mozaik writers across windows and processes. Non-cooperating external
+    // writers are detected by content hash immediately before replacement.
+    files_core::replace(&lock_directory(), path, expected, &output)?;
     // Return the exact revision we wrote, even if another process changes the file
     // immediately afterwards. A reread here could bless unseen external content.
     decode_as(
@@ -398,6 +333,7 @@ pub async fn save_file(request: SaveRequest) -> Result<Option<FileData>, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     #[test]
     fn encoding_round_trip() {
         for raw in [

@@ -1107,6 +1107,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "files-core"
+version = "0.30.0"
+dependencies = [
+ "fs2",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2318,6 +2327,7 @@ version = "0.30.0"
 dependencies = [
  "chardetng",
  "encoding_rs",
+ "files-core",
  "fs2",
  "ignore",
  "libc",
