@@ -368,7 +368,9 @@ Run on Windows 11 with Docker Desktop 29.10.2 (linux/amd64), 2026-12-26, outside
 - CMake: `remote::tests::cmake_configures_lists_targets_and_builds_in_a_container` passed in an
   `alpine:3` container with `cmake`, `make` and `g++`: configure (exit 0, `compile_commands.json`),
   the File API's `hello` executable with its path on the target, build (exit 0, the program there),
-  the program run on a terminal (its output, exit 0), and a source file refused as a program.
+  the program run on a terminal (its output, exit 0), a source file refused as a program, and
+  CTest: two tests listed (one with its `hello` target), one run by name (exit 0), all run (the
+  failing one reported).
 
 The user attached to a container in the app (2026-12-26). Not yet run in the app: opening and
 saving a remote file in a code editor, the IDE's Terminal view in a remote project, the Settings switch held while a remote project is open, Linux
@@ -387,6 +389,7 @@ Wayland with Docker or Podman.
 5. Open a CMake project in a container with CMake and a compiler: the status bar shows no kit;
    Configure, Build (all and one target), Clean and Cancel during a long build work, output
    streams to Output → CMake, and the targets list fills after Configure. Run a target: it builds,
-   then runs in the bottom panel with its launch arguments and working folder.
+   then runs in the bottom panel with its launch arguments and working folder. The Testing view
+   lists the tests and runs one, several and all of them.
 6. Settings → IDE → Features: Dev Containers cannot be turned off while the IDE is open; close it,
    the agent process ends, and the switch works.

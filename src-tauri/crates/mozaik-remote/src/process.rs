@@ -198,6 +198,7 @@ impl Processes {
         let (path, args) = match program {
             Program::Shell => (shell(), Vec::new()),
             Program::Cmake { args } => (on_path("cmake")?, checked(args)?),
+            Program::Ctest { args } => (on_path("ctest")?, checked(args)?),
             Program::Target { path, args } => (built(path)?, checked(args)?),
         };
         let mut command = Command::new(&path);

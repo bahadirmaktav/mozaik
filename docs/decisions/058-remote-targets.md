@@ -2,8 +2,8 @@
 
 Status: accepted; first steps implemented (user's request, 2026-12-26): Dev Containers attach
 to a running container, its files read, saved and listed, the IDE's terminals run the
-user's shell there, and CMake configures, builds, cleans and runs targets there. CTest,
-debugging, Git, language servers, search, Explorer changes, `devcontainer.json` and SSH come
+user's shell there, CMake configures, builds, cleans and runs targets there, and CTest lists
+and runs the tests. Debugging, Git, language servers, search, Explorer changes, `devcontainer.json` and SSH come
 next.
 Specification: `.plans/tessera-v0.9-remote-plan.md`.
 
@@ -51,7 +51,7 @@ SSH management, remote or container builds, and remote or container debugging, f
   `.mozaik/debug.json` stays the one file in the project. A remote target has no Trash: as in
   VS Code, every remote delete, Source Control's discard included, confirms a permanent delete.
 - **Processes on the target.** The agent starts only the programs of its closed list
-  (`Program`: the user's shell, `cmake`, a built target), finds the first two itself on the
+  (`Program`: the user's shell, `cmake`, `ctest`, a built target), finds the others itself on the
   target; a built target's path is the File API's artifact, which Rust checks to be inside the
   project or its build folder and the agent to be an executable file. Arguments are those Rust
   builds from the project's choices. A terminal's shell leads its own session on a terminal of its own; a tab's close

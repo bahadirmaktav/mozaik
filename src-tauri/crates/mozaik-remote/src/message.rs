@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 /// Raised when a message changes meaning. Both sides come from one build, so a mismatch means
 /// an old agent was left on the target.
-pub const PROTOCOL: u32 = 4;
+pub const PROTOCOL: u32 = 5;
 
 /// A request or reply with the id that pairs them.
 #[derive(Debug, Serialize, Deserialize)]
@@ -80,6 +80,8 @@ pub enum Program {
     Shell,
     /// `cmake` on the target's `PATH`: configure, build and clean steps.
     Cmake { args: Vec<String> },
+    /// `ctest` on the target's `PATH`: listing and running the build folder's tests.
+    Ctest { args: Vec<String> },
     /// A program the project built: its path is the CMake File API's artifact, which Mozaik
     /// checked to be inside the project or its build folder.
     Target { path: String, args: Vec<String> },

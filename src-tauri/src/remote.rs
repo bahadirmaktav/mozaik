@@ -6,6 +6,7 @@
 //! Nothing connects on its own: a target exists only after the user's attach, and its
 //! connection ends with its agent, a disconnect or the application.
 pub mod cmake;
+pub mod ctest;
 mod docker;
 pub mod files;
 mod tar;
@@ -398,7 +399,7 @@ mod tests {
         };
         target_mkdir(&target, "/tmp/mozaik-cmake").unwrap();
         let connection = &super::target(&target).unwrap().connection;
-        let lists = b"cmake_minimum_required(VERSION 3.20)\nproject(hello CXX)\nadd_executable(hello main.cpp)\n";
+        let lists = b"cmake_minimum_required(VERSION 3.20)\nproject(hello CXX)\nadd_executable(hello main.cpp)\nenable_testing()\nadd_test(NAME says_hi COMMAND hello)\nadd_test(NAME fails COMMAND false)\n";
         connection
             .replace("/tmp/mozaik-cmake/CMakeLists.txt", None, lists)
             .unwrap();
@@ -462,6 +463,16 @@ mod tests {
             args: vec![],
         };
         assert!(connection.spawn(source, "/tmp", None, |_| {}).is_err());
+        // CTest lists the tests with the target they run, and runs one by name.
+        let tests = ctest::tests_at(&place, &root).unwrap();
+        let names: Vec<_> = tests.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["says_hi", "fails"]);
+        assert_eq!(tests[0].target.as_deref(), Some("hello"));
+        let one = ctest::run_at(&place, &root, Some(vec!["says_hi".into()]), sink.clone());
+        assert_eq!(one.unwrap().code, Some(0));
+        let all = ctest::run_at(&place, &root, None, sink.clone()).unwrap();
+        assert_ne!(all.code, Some(0));
+        assert!(output.lock().unwrap().contains("fails"));
         remote_disconnect(target).unwrap();
     }
 

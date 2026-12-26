@@ -150,6 +150,9 @@ pub async fn cmake_tests(
     jobs: State<'_, jobs::Jobs>,
     root: String,
 ) -> Result<Vec<TestInfo>, String> {
+    if crate::remote::location(&root).is_some() {
+        return blocking(move || crate::remote::ctest::tests(&app, &root)).await;
+    }
     let jobs = jobs.inner().clone();
     let label = window.label().to_owned();
     blocking(move || {
@@ -201,6 +204,12 @@ pub async fn cmake_test(
     tests: Option<Vec<String>>,
     events: Channel<jobs::JobEvent>,
 ) -> Result<jobs::Finished, String> {
+    if crate::remote::location(&root).is_some() {
+        let sink: Arc<dyn Fn(jobs::JobEvent) + Send + Sync> = Arc::new(move |event| {
+            let _ = events.send(event);
+        });
+        return blocking(move || crate::remote::ctest::run(&app, &root, tests, sink)).await;
+    }
     let jobs = jobs.inner().clone();
     let label = window.label().to_owned();
     blocking(move || {

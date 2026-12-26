@@ -22,13 +22,13 @@ use std::{
 /// A project's place on its target.
 pub(super) struct Place {
     target: Arc<Target>,
-    id: String,
+    pub(super) id: String,
     source: String,
-    build: String,
+    pub(super) build: String,
     variant: String,
 }
 
-fn place(app: &tauri::AppHandle, root: &str) -> Result<Place, String> {
+pub(super) fn place(app: &tauri::AppHandle, root: &str) -> Result<Place, String> {
     let cmake = crate::ide::project::settings_for(app, Path::new(root))?.cmake;
     place_with(root, &cmake)
 }
@@ -63,8 +63,8 @@ pub(super) fn place_with(
     })
 }
 
-struct Remote<'a> {
-    place: &'a Place,
+pub(super) struct Remote<'a> {
+    pub(super) place: &'a Place,
 }
 impl Reply for Remote<'_> {
     fn names(&self) -> Option<Vec<String>> {
@@ -222,6 +222,47 @@ pub(super) fn run_at(
     target: Option<String>,
     sink: Arc<dyn Fn(JobEvent) + Send + Sync>,
 ) -> Result<StepResult, String> {
+    let say = |text: String| sink(JobEvent::Output { text: text + "\n" });
+    if !exists(place, &format!("{}/CMakeLists.txt", place.source))? {
+        return Err(format!("{} has no CMakeLists.txt", place.source));
+    }
+    let connection = &place.target.connection;
+    if matches!(step, Step::Configure | Step::Reconfigure) {
+        // The File API query, the only file Mozaik writes into a build folder.
+        let query = format!("{}/{}", place.build, fileapi::QUERY_FILE);
+        connection.create_folder(query.rsplit_once('/').map_or("/", |(dir, _)| dir))?;
+        if !exists(place, &query)? {
+            connection.replace(&query, None, fileapi::QUERY)?;
+        }
+    }
+    let args = arguments(place, step, target.as_deref())?;
+    let name = format!("{step:?}").to_lowercase();
+    say(format!("[{name}] cmake {}", args.join(" ")));
+    let started = Instant::now();
+    let finished = job(place, root, Program::Cmake { args }, &place.source, &sink)?;
+    say(if finished.cancelled {
+        format!("[{name}] Cancelled")
+    } else {
+        format!(
+            "[{name}] Finished with exit code {} ({:.1} s)",
+            finished.code.map_or("?".into(), |c| c.to_string()),
+            started.elapsed().as_secs_f32()
+        )
+    });
+    Ok(StepResult {
+        finished,
+        info: project_at(place)?,
+    })
+}
+
+/// Runs `program` in `cwd` as the project's one cancellable job, streaming its output.
+pub(super) fn job(
+    place: &Place,
+    root: &str,
+    program: Program,
+    cwd: &str,
+    sink: &Arc<dyn Fn(JobEvent) + Send + Sync>,
+) -> Result<Finished, String> {
     let cancelled = Arc::new(AtomicBool::new(false));
     {
         let mut running = RUNNING.lock().map_err(|e| e.to_string())?;
@@ -237,48 +278,26 @@ pub(super) fn run_at(
             },
         );
     }
-    let result = steps(place, root, step, target.as_deref(), &cancelled, &sink);
+    let result = stream(place, root, program, cwd, &cancelled, sink);
     if let Ok(mut running) = RUNNING.lock() {
         running.remove(root);
     }
-    let finished = result?;
-    Ok(StepResult {
-        finished,
-        info: project_at(place)?,
-    })
+    result
 }
 
-fn steps(
+fn stream(
     place: &Place,
     root: &str,
-    step: Step,
-    target: Option<&str>,
+    program: Program,
+    cwd: &str,
     cancelled: &Arc<AtomicBool>,
     sink: &Arc<dyn Fn(JobEvent) + Send + Sync>,
 ) -> Result<Finished, String> {
-    let say = |text: String| sink(JobEvent::Output { text: text + "\n" });
-    if !exists(place, &format!("{}/CMakeLists.txt", place.source))? {
-        return Err(format!("{} has no CMakeLists.txt", place.source));
-    }
     let connection = &place.target.connection;
-    if matches!(step, Step::Configure | Step::Reconfigure) {
-        // The File API query, the only file Mozaik writes into a build folder.
-        let query = format!("{}/{}", place.build, fileapi::QUERY_FILE);
-        connection.create_folder(query.rsplit_once('/').map_or("/", |(dir, _)| dir))?;
-        if !exists(place, &query)? {
-            connection.replace(&query, None, fileapi::QUERY)?;
-        }
-    }
-    let args = arguments(place, step, target)?;
-    let name = format!("{step:?}").to_lowercase();
-    say(format!("[{name}] cmake {}", args.join(" ")));
-    let started = Instant::now();
     // Output and acks go through this thread: the reader thread may not wait on the agent.
     let (events, received) = mpsc::channel();
     let (process, _) =
-        connection.spawn(Program::Cmake { args }, &place.source, None, move |event| {
-            drop(events.send(event))
-        })?;
+        connection.spawn(program, cwd, None, move |event| drop(events.send(event)))?;
     if let Some(running) = RUNNING.lock().map_err(|e| e.to_string())?.get_mut(root) {
         running.process = Some(process);
     }
@@ -300,20 +319,10 @@ fn steps(
             Err(_) => break None,
         }
     };
-    let finished = Finished {
+    Ok(Finished {
         code,
         cancelled: cancelled.load(Ordering::SeqCst),
-    };
-    say(if finished.cancelled {
-        format!("[{name}] Cancelled")
-    } else {
-        format!(
-            "[{name}] Finished with exit code {} ({:.1} s)",
-            code.map_or("?".into(), |c| c.to_string()),
-            started.elapsed().as_secs_f32()
-        )
-    });
-    Ok(finished)
+    })
 }
 
 pub fn cancel(root: &str) {
