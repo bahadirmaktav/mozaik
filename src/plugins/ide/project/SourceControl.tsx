@@ -130,7 +130,23 @@ export function SourceControl({ project }: { project: ProjectState }) {
             tracked.map((c) => c.path),
           );
         if (untracked.length) {
-          const failures = await fileSystem.trash(untracked.map((c) => c.path));
+          const paths = untracked.map((c) => c.path);
+          // A remote target (or a network drive) has no Trash: only a second, explicit
+          // answer deletes those files permanently.
+          const bare = await fileSystem.withoutTrash(paths);
+          if (
+            bare.length &&
+            (await host().ask(
+              "Delete permanently",
+              `${bare.length === 1 ? "This file" : `${bare.length} files`} cannot go to the Trash: the location has no Recycle Bin. Delete permanently? This cannot be undone.`,
+              ["Delete permanently", "Cancel"],
+            )) !== "Delete permanently"
+          )
+            return;
+          const failures = [
+            ...(await fileSystem.trash(paths.filter((p) => !bare.includes(p)))),
+            ...(bare.length ? await fileSystem.deletePermanently(bare) : []),
+          ];
           if (failures.length)
             throw new Error(failures.map((f) => f.error).join("\n"));
           await reload(project.id);

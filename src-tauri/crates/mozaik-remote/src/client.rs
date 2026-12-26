@@ -266,6 +266,23 @@ impl Connection {
     pub fn ack(&self, process: u64, bytes: u64) -> Result<(), String> {
         self.done(Request::Ack { process, bytes }, &[])
     }
+    pub fn create(&self, path: &str, folder: bool) -> Result<(), String> {
+        let request = Request::Create {
+            path: path.into(),
+            folder,
+        };
+        self.done(request, &[])
+    }
+    pub fn rename(&self, from: &str, to: &str) -> Result<(), String> {
+        let request = Request::Rename {
+            from: from.into(),
+            to: to.into(),
+        };
+        self.done(request, &[])
+    }
+    pub fn delete(&self, path: &str) -> Result<(), String> {
+        self.done(Request::Delete { path: path.into() }, &[])
+    }
     pub fn create_folder(&self, path: &str) -> Result<(), String> {
         self.done(Request::CreateFolder { path: path.into() }, &[])
     }

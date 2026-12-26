@@ -123,6 +123,42 @@ pub fn listing(path: &str, fallback: bool) -> Result<Listing, String> {
     })
 }
 
+/// The entry of a remote item, as a listing describes it.
+fn entry_of(path: &str) -> Result<Entry, String> {
+    let at = parse(path)?;
+    let meta = target(at.target)?
+        .connection
+        .stat(at.path)?
+        .ok_or("The item no longer exists")?;
+    let folder = parent(at.path).unwrap_or("/");
+    Ok(entry(at.target, folder, name(at.path), &meta))
+}
+
+/// A new empty file or folder `name` in a remote folder; nothing is replaced.
+pub fn create(parent_folder: &str, name: &str, folder: bool) -> Result<Entry, String> {
+    let at = parse(parent_folder)?;
+    let path = join(at.path, name);
+    target(at.target)?.connection.create(&path, folder)?;
+    entry_of(&address(at.target, &path))
+}
+
+/// Renames a remote item within its folder; an item of the new name is never replaced.
+pub fn rename(path: &str, name: &str) -> Result<Entry, String> {
+    let at = parse(path)?;
+    let folder = parent(at.path).ok_or("This item cannot be renamed")?;
+    let renamed = join(folder, name);
+    if renamed != at.path {
+        target(at.target)?.connection.rename(at.path, &renamed)?;
+    }
+    entry_of(&address(at.target, &renamed))
+}
+
+/// Deletes a remote item permanently; the renderer asked the user (a target has no Trash).
+pub fn delete(path: &str) -> Result<(), String> {
+    let at = parse(path)?;
+    target(at.target)?.connection.delete(at.path)
+}
+
 /// A project folder on the target, resolved there: its canonical remote path.
 pub fn folder(path: &str) -> Result<String, String> {
     let requested = parse(path)?;

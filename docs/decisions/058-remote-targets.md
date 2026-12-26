@@ -4,7 +4,8 @@ Status: accepted; first steps implemented (user's request, 2026-12-26): Dev Cont
 to a running container, its files read, saved and listed, the IDE's terminals run the
 user's shell there, CMake configures, builds, cleans and runs targets there, CTest lists and
 runs the tests, the target's GDB debugs them, its clangd serves the code editors and its Git
-backs Source Control. Debug configurations (`debug.json`), rust-analyzer, Git, language servers, search, Explorer changes, `devcontainer.json` and SSH come
+backs Source Control; the Explorer creates, renames and deletes there. Debug configurations
+(`debug.json`), rust-analyzer, copy and move between places, Git, language servers, search, Explorer changes, `devcontainer.json` and SSH come
 next.
 Specification: `.plans/tessera-v0.9-remote-plan.md`.
 
@@ -49,8 +50,10 @@ SSH management, remote or container builds, and remote or container debugging, f
   fsync and atomic rename, and the ignore-aware walk, used by Mozaik and the agent. Decoding
   (encodings, BOM, line endings) stays local; the agent moves bytes and revisions. Recovery
   snapshots, project settings and debug state stay in local app data, keyed by target and path;
-  `.mozaik/debug.json` stays the one file in the project. A remote target has no Trash: as in
-  VS Code, every remote delete, Source Control's discard included, confirms a permanent delete.
+  `.mozaik/debug.json` stays the one file in the project. A remote target has no Trash: every
+  remote delete, Source Control's discard of untracked files included, asks for a permanent
+  delete (`without_trash` names remote items). Renames never replace (`renameat2` with
+  `RENAME_NOREPLACE`), and the agent never deletes `/` or a folder right under it.
 - **Processes on the target.** The agent starts only the programs of its closed list
   (`Program`: the user's shell, `cmake`, `ctest`, `gdb`, `clangd`, `git`, a built target), finds the others itself on the
   target; a built target's path is the File API's artifact, which Rust checks to be inside the

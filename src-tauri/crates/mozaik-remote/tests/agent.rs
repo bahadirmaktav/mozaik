@@ -60,6 +60,30 @@ fn files_are_read_and_replaced_with_revisions() {
 }
 
 #[test]
+fn items_are_created_renamed_without_replacing_and_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let (agent, _child) = start(&dir.path().join("locks"));
+    let base = dir.path().join("a").join("b");
+    std::fs::create_dir_all(&base).unwrap();
+    let file = text(&base.join("new.txt"));
+    let folder = text(&base.join("sub"));
+    agent.create(&file, false).unwrap();
+    agent.create(&folder, true).unwrap();
+    assert!(agent.create(&file, false).is_err());
+    std::fs::write(base.join("sub").join("inner.txt"), b"x").unwrap();
+    let other = text(&base.join("other.txt"));
+    agent.create(&other, false).unwrap();
+    // A rename never replaces what is there.
+    assert!(agent.rename(&file, &other).is_err());
+    let moved = text(&base.join("moved.txt"));
+    agent.rename(&file, &moved).unwrap();
+    assert!(base.join("moved.txt").exists() && !base.join("new.txt").exists());
+    agent.delete(&folder).unwrap();
+    agent.delete(&moved).unwrap();
+    assert!(!base.join("sub").exists() && !base.join("moved.txt").exists());
+}
+
+#[test]
 fn requests_fail_once_the_agent_is_gone() {
     let dir = tempfile::tempdir().unwrap();
     let (agent, mut child) = start(&dir.path().join("locks"));

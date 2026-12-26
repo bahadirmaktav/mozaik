@@ -562,7 +562,10 @@ pub async fn without_trash(paths: Vec<String>) -> Result<Vec<String>, String> {
     blocking(move || {
         Ok(paths
             .into_iter()
-            .filter(|p| recycle_bin_available(Path::new(p)).is_err())
+            // A remote target has no Trash: its items are deleted only after a confirmation.
+            .filter(|p| {
+                crate::remote::location(p).is_some() || recycle_bin_available(Path::new(p)).is_err()
+            })
             .collect())
     })
     .await
@@ -666,9 +669,10 @@ pub async fn delete_permanently(
         return Err("Permanent deletion requires confirmation".into());
     }
     blocking(move || {
-        Ok(delete_each_with(
+        Ok(delete_each_or(
             &paths,
             |p| remove(p).map_err(|e| failure(p, e)),
+            crate::remote::files::delete,
             &sender(progress),
         ))
     })
@@ -685,6 +689,20 @@ fn delete_each_with(
     delete: impl Fn(&Path) -> Result<(), String>,
     progress: &dyn Fn(Progress),
 ) -> Vec<Failure> {
+    // Only a confirmed permanent delete removes remote items; a move to the Trash refuses them.
+    delete_each_or(
+        paths,
+        delete,
+        |_| Err(crate::ide::project::NOT_REMOTE.into()),
+        progress,
+    )
+}
+fn delete_each_or(
+    paths: &[String],
+    delete: impl Fn(&Path) -> Result<(), String>,
+    remote: impl Fn(&str) -> Result<(), String>,
+    progress: &dyn Fn(Progress),
+) -> Vec<Failure> {
     let mut failed = Vec::new();
     let mut last: Option<Instant> = None;
     for (done, raw) in paths.iter().enumerate() {
@@ -695,13 +713,17 @@ fn delete_each_with(
                 current: name_of(Path::new(raw)),
             });
         }
-        let result = resolve(raw).and_then(|path| {
-            if let Some(reason) = protected(&path) {
-                return Err(format!("{reason}; it was not deleted"));
-            }
-            entry(&path).map_err(|e| failure(&path, e))?;
-            delete(&path)
-        });
+        let result = if crate::remote::location(raw).is_some() {
+            remote(raw)
+        } else {
+            resolve(raw).and_then(|path| {
+                if let Some(reason) = protected(&path) {
+                    return Err(format!("{reason}; it was not deleted"));
+                }
+                entry(&path).map_err(|e| failure(&path, e))?;
+                delete(&path)
+            })
+        };
         if let Err(error) = result {
             failed.push(failure_of(raw, error));
         }

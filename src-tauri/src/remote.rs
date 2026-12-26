@@ -352,6 +352,46 @@ mod tests {
         let listing = files::listing(&folder, false).unwrap();
         assert!(listing.entries.iter().any(|e| e.name == "a.txt"));
         assert_eq!(files::folder(&folder).unwrap(), folder);
+        // The Explorer's changes: create, rename without replacing, no Trash, delete.
+        use tauri::async_runtime::block_on;
+        let made = block_on(crate::directory::create_entry(
+            folder.clone(),
+            "b.txt".into(),
+            false,
+        ));
+        assert_eq!(made.unwrap().path, format!("{folder}/b.txt"));
+        block_on(crate::directory::create_entry(
+            folder.clone(),
+            "d".into(),
+            true,
+        ))
+        .unwrap();
+        assert!(
+            block_on(crate::directory::rename_entry(
+                format!("{folder}/b.txt"),
+                "a.txt".into()
+            ))
+            .is_err()
+        );
+        let renamed = block_on(crate::directory::rename_entry(
+            format!("{folder}/b.txt"),
+            "c.txt".into(),
+        ));
+        assert_eq!(renamed.unwrap().name, "c.txt");
+        let bare = block_on(crate::operations::without_trash(vec![format!(
+            "{folder}/d"
+        )]))
+        .unwrap();
+        assert_eq!(bare.len(), 1);
+        files::delete(&format!("{folder}/d")).unwrap();
+        files::delete(&format!("{folder}/c.txt")).unwrap();
+        let names: Vec<_> = files::listing(&folder, false)
+            .unwrap()
+            .entries
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(names, ["a.txt"]);
         // A shell on a terminal in the project folder, as the IDE's Terminal view starts it.
         let (sender, events) = std::sync::mpsc::channel();
         let shell = super::target(&target).unwrap();

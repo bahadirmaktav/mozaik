@@ -440,6 +440,9 @@ fn checked_rename(from: &Path, to: &Path) -> io::Result<()> {
 pub async fn create_entry(parent: String, name: String, directory: bool) -> Result<Entry, String> {
     blocking(move || {
         valid_name(&name)?;
+        if crate::remote::location(&parent).is_some() {
+            return crate::remote::files::create(&parent, &name, directory);
+        }
         let parent = resolve(&parent)?;
         let path = parent.join(&name);
         let created = if directory {
@@ -470,6 +473,9 @@ pub async fn create_entry(parent: String, name: String, directory: bool) -> Resu
 pub async fn rename_entry(path: String, name: String) -> Result<Entry, String> {
     blocking(move || {
         valid_name(&name)?;
+        if crate::remote::location(&path).is_some() {
+            return crate::remote::files::rename(&path, &name);
+        }
         let path = resolve(&path)?;
         if let Some(reason) = protected(&path) {
             return Err(format!("{reason}; it cannot be renamed"));

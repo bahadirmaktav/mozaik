@@ -126,6 +126,46 @@ impl Agent {
                     .map_err(|e| format!("Cannot create {path}: {e}"))?;
                 (Reply::Done, Vec::new())
             }
+            Request::Create { path, folder } => {
+                let path = absolute(&path)?;
+                let created = if folder {
+                    fs::create_dir(path)
+                } else {
+                    fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(path)
+                        .map(|_| ())
+                };
+                created.map_err(|e| match e.kind() {
+                    io::ErrorKind::AlreadyExists => "An item of that name already exists".into(),
+                    _ => format!("Could not create it: {e}"),
+                })?;
+                (Reply::Done, Vec::new())
+            }
+            Request::Rename { from, to } => {
+                rename_no_replace(absolute(&from)?, absolute(&to)?).map_err(|e| {
+                    match e.kind() {
+                        io::ErrorKind::AlreadyExists => {
+                            "An item of that name already exists".into()
+                        }
+                        io::ErrorKind::NotFound => "The item no longer exists".into(),
+                        _ => format!("Could not rename it: {e}"),
+                    }
+                })?;
+                (Reply::Done, Vec::new())
+            }
+            Request::Delete { path } => {
+                let path = deletable(absolute(&path)?)?;
+                let own = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+                if own.is_dir() {
+                    fs::remove_dir_all(path)
+                } else {
+                    fs::remove_file(path)
+                }
+                .map_err(|e| format!("Could not delete it: {e}"))?;
+                (Reply::Done, Vec::new())
+            }
             Request::Spawn { program, cwd, pty } => {
                 let (process, program) =
                     self.processes.spawn(program, absolute(&cwd)?, pty, out)?;
@@ -149,6 +189,46 @@ impl Agent {
             }
         })
     }
+}
+
+/// The root and the folders right under it (`/usr`, `/home`) are never deleted.
+fn deletable(path: &Path) -> Result<&Path, String> {
+    if path.components().count() < 3 {
+        return Err(format!("{} is not deleted", path.display()));
+    }
+    Ok(path)
+}
+
+/// A rename that never replaces: the kernel checks atomically on Linux.
+#[cfg(target_os = "linux")]
+fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    let a = CString::new(from.as_os_str().as_bytes())?;
+    let b = CString::new(to.as_os_str().as_bytes())?;
+    // The system call itself: musl's C library has no `renameat2` wrapper.
+    let done = unsafe {
+        libc::syscall(
+            libc::SYS_renameat2,
+            libc::AT_FDCWD,
+            a.as_ptr(),
+            libc::AT_FDCWD,
+            b.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if done == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+/// Elsewhere (the client's tests on Windows), a check before the rename.
+#[cfg(not(target_os = "linux"))]
+fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(to).is_ok() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    fs::rename(from, to)
 }
 
 /// Requests name absolute paths only; the agent has no working folder to resolve against.
@@ -197,4 +277,16 @@ fn meta(path: &Path) -> Result<Meta, String> {
             .map(|d| d.as_millis() as u64),
         readonly: target.permissions().readonly(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_root_and_its_folders_are_not_deletable() {
+        assert!(deletable(Path::new("/")).is_err());
+        assert!(deletable(Path::new("/usr")).is_err());
+        assert!(deletable(Path::new("/home/me")).is_ok());
+    }
 }

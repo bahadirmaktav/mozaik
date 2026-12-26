@@ -374,7 +374,9 @@ Run on Windows 11 with Docker Desktop 29.10.2 (linux/amd64), 2026-12-26, outside
   there, the frame came back with its remote path, `repl` evaluation was refused, and the program
   ran to its end; clangd 23 with the build folder's database reported an undeclared name of an
   opened file under that file's remote URI; Git: a changed file's state, its `HEAD` text, stage,
-  unstage, discard and the log through the IDE's commands, and a `..` path refused as a pathspec.
+  unstage, discard and the log through the IDE's commands, and a `..` path refused as a pathspec;
+  Explorer: a file and a folder created, a rename refused onto an existing name and done to a
+  free one, the items reported without Trash and deleted.
 
 The user attached to a container in the app (2026-12-26). Not yet run in the app: opening and
 saving a remote file in a code editor, the IDE's Terminal view in a remote project, the Settings switch held while a remote project is open, Linux
@@ -400,6 +402,7 @@ Wayland with Docker or Podman.
    editors show diagnostics, completion, hover, Go to Definition into the container's headers
    (they open as remote files), rename across files and formatting. In a Git repository, Source
    Control lists changes, stages, unstages and discards (confirmed), the gutter marks changed lines,
-   comparisons open and the graph shows the history.
+   comparisons open and the graph shows the history. The Explorer creates, renames and deletes
+   (one Delete permanently answer after Move to Trash) files and folders in the container.
 6. Settings → IDE → Features: Dev Containers cannot be turned off while the IDE is open; close it,
    the agent process ends, and the switch works.

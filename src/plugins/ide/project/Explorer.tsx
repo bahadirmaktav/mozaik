@@ -275,7 +275,7 @@ export function Explorer({ project }: { project: ProjectState }) {
       bare.length &&
       (await host().ask(
         "Delete permanently",
-        `${bare.length === 1 ? "This item" : `${bare.length} items`} cannot go to the Trash: the location (a network or removable drive) has no Recycle Bin. Delete permanently? This cannot be undone.`,
+        `${bare.length === 1 ? "This item" : `${bare.length} items`} cannot go to the Trash: the location (a network or removable drive, or a remote target) has no Recycle Bin. Delete permanently? This cannot be undone.`,
         ["Delete permanently", "Cancel"],
       )) !== "Delete permanently"
     )

@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 /// Raised when a message changes meaning. Both sides come from one build, so a mismatch means
 /// an old agent was left on the target.
-pub const PROTOCOL: u32 = 8;
+pub const PROTOCOL: u32 = 9;
 
 /// A request or reply with the id that pairs them.
 #[derive(Debug, Serialize, Deserialize)]
@@ -43,6 +43,21 @@ pub enum Request {
     },
     /// Creates the folder and its missing parents (a CMake build folder).
     CreateFolder {
+        path: String,
+    },
+    /// Creates an empty file or a folder; fails when anything is there.
+    Create {
+        path: String,
+        folder: bool,
+    },
+    /// Renames within its folder; fails when `to` exists.
+    Rename {
+        from: String,
+        to: String,
+    },
+    /// Deletes permanently (a target has no Trash): a folder with its contents, a link itself.
+    /// Mozaik asks the user first.
+    Delete {
         path: String,
     },
     /// Starts a program of the closed list in `cwd`. With `pty`, on a terminal of that size.
