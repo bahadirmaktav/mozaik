@@ -1,14 +1,12 @@
 # 058: Remote targets: Dev Containers and Remote - SSH
 
-Status: accepted; first steps implemented (user's request, 2026-12-26): Dev Containers attach
-to a running container, its files read, saved and listed, the IDE's terminals run the
-user's shell there, CMake configures, builds, cleans and runs targets there, CTest lists and
-runs the tests, the target's GDB debugs them, its clangd serves the code editors and its Git
-backs Source Control; the Explorer creates, renames and deletes there, and quick open, project
-search, replace and TODOs work on its files, and its watched folders report outside changes. Debug configurations
-(`debug.json`), rust-analyzer, copy and move between places, Git, language servers, search, Explorer changes, `devcontainer.json` and SSH come
-next.
-Specification: `.plans/tessera-v0.9-remote-plan.md`.
+Status: accepted; Dev Containers implemented (user's request, 2026-12-26/27). A project opens
+in a running container or from its `devcontainer.json`; there its files are read, saved,
+listed, created, renamed, deleted, searched and watched, the IDE's terminals run the user's
+shell, CMake configures, builds, cleans and runs targets, CTest runs the tests, GDB debugs,
+clangd serves the code editors and Git backs Source Control. Not on a target yet: debug
+configurations (`debug.json`), LLDB, rust-analyzer and Cargo, Coverage, clang-tidy runs, and
+copy or move between places. Remote - SSH comes next.
 
 The user asked for what VS Code's Dev Containers and Remote - SSH extensions do, built into the
 IDE. This lifts three items of the former "do not add" list in `docs/agents/boundaries.md`:
