@@ -19,8 +19,8 @@ fn main() -> ExitCode {
         eprintln!("mozaik-remote: cannot find its own folder for save locks");
         return ExitCode::FAILURE;
     };
-    let agent = Agent { locks };
-    match agent.serve(io::stdin().lock(), io::BufWriter::new(io::stdout().lock())) {
+    let agent = Agent::new(locks);
+    match agent.serve(io::stdin().lock(), io::BufWriter::new(io::stdout())) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("mozaik-remote: {error}");

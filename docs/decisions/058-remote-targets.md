@@ -1,8 +1,9 @@
 # 058: Remote targets: Dev Containers and Remote - SSH
 
-Status: accepted; first step implemented (user's request, 2026-12-26): Dev Containers attach
-to a running container, its files read, saved and listed. Git, language servers, builds,
-debugging, terminals, search, Explorer changes, `devcontainer.json` and SSH come next.
+Status: accepted; first steps implemented (user's request, 2026-12-26): Dev Containers attach
+to a running container, its files read, saved and listed, and the IDE's terminals run the
+user's shell there. Git, language servers, builds, debugging, search, Explorer changes,
+`devcontainer.json` and SSH come next.
 Specification: `.plans/tessera-v0.9-remote-plan.md`.
 
 The user asked for what VS Code's Dev Containers and Remote - SSH extensions do, built into the
@@ -48,6 +49,10 @@ SSH management, remote or container builds, and remote or container debugging, f
   snapshots, project settings and debug state stay in local app data, keyed by target and path;
   `.mozaik/debug.json` stays the one file in the project. A remote target has no Trash: as in
   VS Code, every remote delete, Source Control's discard included, confirms a permanent delete.
+- **Processes on the target.** The agent starts only the programs of its closed list
+  (`Program`: the user's shell so far), finds each one itself and takes no path or arguments
+  from Mozaik. A terminal's shell leads its own session on a terminal of its own; a tab's close
+  hangs it up, then kills it. Output waits once 512 KiB are not yet acknowledged.
 - **Connection loss loses nothing.** Remote processes end; documents stay open, saving fails
   with a clear error, recovery snapshots continue locally, and Reconnect compares revisions
   under the normal conflict rules.

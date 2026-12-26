@@ -2354,6 +2354,7 @@ name = "mozaik-remote"
 version = "0.30.0"
 dependencies = [
  "files-core",
+ "libc",
  "serde",
  "serde_json",
  "tempfile",

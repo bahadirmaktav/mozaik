@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { native } from "../services/native";
+import { isRemote } from "../lib/paths";
 
 export type TerminalStatus = "starting" | "running" | "exited" | "failed";
 /** A coding agent Rust knows by name; its shell runs it first (see `terminal.rs`). */
@@ -202,8 +203,12 @@ export function renameSession(id: string, name: string) {
 export function disposeSession(id: string) {
   if (!sessions.has(id)) return;
   const { output, adopted } = sessions.get(id)!;
-  if (isTauri() && !output && !adopted)
-    void native("close_terminal", { id }).catch(() => {});
+  if (isTauri() && !output && !adopted) {
+    const remote = isRemote(sessions.get(id)!.directory);
+    void native(remote ? "remote_close_terminal" : "close_terminal", {
+      id,
+    }).catch(() => {});
+  }
   store.disposers.get(id)?.();
   store.outputs.delete(id);
   store.disposers.delete(id);

@@ -7,7 +7,7 @@ pub const MAX_HEADER: u32 = 1 << 20;
 /// A body is at most one file within the save limit.
 pub const MAX_BODY: u32 = files_core::MAX_BYTES as u32;
 
-pub fn write(out: &mut impl Write, header: &[u8], body: &[u8]) -> io::Result<()> {
+pub fn write<W: Write + ?Sized>(out: &mut W, header: &[u8], body: &[u8]) -> io::Result<()> {
     let header_len = u32::try_from(header.len())
         .ok()
         .filter(|n| *n <= MAX_HEADER)

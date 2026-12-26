@@ -1,8 +1,10 @@
 //! The agent's side: answers requests read from `input` on `output`, one at a time, until the
-//! stream ends. Only the requests of [`Request`] exist; nothing here starts a process.
+//! stream ends. Only the requests of [`Request`] exist; processes are only those of
+//! [`crate::message::Program`] (`process.rs`).
 use crate::{
     frame,
     message::{Entry, Envelope, Kind, Meta, PROTOCOL, Reply, Request},
+    process::{Out, Processes, send},
 };
 use std::{
     fs,
@@ -13,15 +15,31 @@ use std::{
 
 pub struct Agent {
     /// Where cooperating-writer locks live: beside the agent, never in the user's folders.
-    pub locks: PathBuf,
+    locks: PathBuf,
+    processes: Processes,
 }
 
 impl Agent {
-    pub fn serve(&self, mut input: impl Read, mut output: impl Write) -> io::Result<()> {
+    pub fn new(locks: PathBuf) -> Self {
+        Self {
+            locks,
+            processes: Processes::default(),
+        }
+    }
+
+    /// Serves until `input` ends; then every process it started is hung up.
+    pub fn serve(&self, input: impl Read, output: impl Write + Send + 'static) -> io::Result<()> {
+        let out: Out = std::sync::Arc::new(std::sync::Mutex::new(Box::new(output)));
+        let served = self.requests(input, &out);
+        self.processes.shutdown();
+        served
+    }
+
+    fn requests(&self, mut input: impl Read, out: &Out) -> io::Result<()> {
         while let Some((header, body)) = frame::read(&mut input)? {
             let (id, reply, body) = match serde_json::from_slice::<Envelope<Request>>(&header) {
                 Ok(request) => {
-                    let (reply, body) = match self.handle(request.message, body) {
+                    let (reply, body) = match self.handle(request.message, body, out) {
                         Ok(answer) => answer,
                         Err(message) => (Reply::Error { message }, Vec::new()),
                     };
@@ -39,13 +57,17 @@ impl Agent {
                     Vec::new(),
                 ),
             };
-            let header = serde_json::to_vec(&Envelope { id, message: reply })?;
-            frame::write(&mut output, &header, &body)?;
+            send(out, id, reply, &body)?;
         }
         Ok(())
     }
 
-    fn handle(&self, request: Request, body: Vec<u8>) -> Result<(Reply, Vec<u8>), String> {
+    fn handle(
+        &self,
+        request: Request,
+        body: Vec<u8>,
+        out: &Out,
+    ) -> Result<(Reply, Vec<u8>), String> {
         Ok(match request {
             Request::Hello { protocol } => {
                 if protocol != PROTOCOL {
@@ -98,6 +120,27 @@ impl Agent {
                     .map_err(|e| format!("Path is missing or inaccessible: {e}"))?;
                 let path = path.to_string_lossy().into_owned();
                 (Reply::Path { path }, Vec::new())
+            }
+            Request::Spawn { program, cwd, pty } => {
+                let (process, program) =
+                    self.processes.spawn(program, absolute(&cwd)?, pty, out)?;
+                (Reply::Spawned { process, program }, Vec::new())
+            }
+            Request::Input { process } => {
+                self.processes.input(process, &body)?;
+                (Reply::Done, Vec::new())
+            }
+            Request::Resize { process, size } => {
+                self.processes.resize(process, size)?;
+                (Reply::Done, Vec::new())
+            }
+            Request::Ack { process, bytes } => {
+                self.processes.ack(process, bytes);
+                (Reply::Done, Vec::new())
+            }
+            Request::Kill { process } => {
+                self.processes.kill(process);
+                (Reply::Done, Vec::new())
             }
         })
     }

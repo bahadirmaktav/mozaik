@@ -8,6 +8,7 @@
 mod docker;
 pub mod files;
 mod tar;
+pub mod terminal;
 
 use mozaik_remote::client::Connection;
 use serde::Serialize;
@@ -331,6 +332,41 @@ mod tests {
         let listing = files::listing(&folder, false).unwrap();
         assert!(listing.entries.iter().any(|e| e.name == "a.txt"));
         assert_eq!(files::folder(&folder).unwrap(), folder);
+        // A shell on a terminal in the project folder, as the IDE's Terminal view starts it.
+        let (sender, events) = std::sync::mpsc::channel();
+        let shell = super::target(&target).unwrap();
+        let size = mozaik_remote::message::Size { cols: 80, rows: 24 };
+        let (process, _) = shell
+            .connection
+            .spawn(
+                mozaik_remote::message::Program::Shell,
+                "/tmp/mozaik-test",
+                Some(size),
+                move |e| drop(sender.send(e)),
+            )
+            .unwrap();
+        shell
+            .connection
+            .input(process, b"echo \"in-$(pwd)\"; exit 4\n")
+            .unwrap();
+        let mut output = Vec::new();
+        let exit = loop {
+            match events
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap()
+            {
+                mozaik_remote::client::Event::Output(bytes) => output.extend(bytes),
+                exit => break exit,
+            }
+        };
+        assert!(String::from_utf8_lossy(&output).contains("in-/tmp/mozaik-test"));
+        assert_eq!(
+            exit,
+            mozaik_remote::client::Event::Exited {
+                code: Some(4),
+                signal: None
+            }
+        );
         remote_disconnect(target.clone()).unwrap();
         assert_eq!(files::read(&file, None).unwrap_err(), DISCONNECTED);
     }

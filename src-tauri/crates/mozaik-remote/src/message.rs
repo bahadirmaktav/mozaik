@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 /// Raised when a message changes meaning. Both sides come from one build, so a mismatch means
 /// an old agent was left on the target.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 /// A request or reply with the id that pairs them.
 #[derive(Debug, Serialize, Deserialize)]
@@ -41,6 +41,44 @@ pub enum Request {
     Canonical {
         path: String,
     },
+    /// Starts a program of the closed list in `cwd`. With `pty`, on a terminal of that size.
+    Spawn {
+        program: Program,
+        cwd: String,
+        pty: Option<Size>,
+    },
+    /// Bytes for the process's input (the request's body).
+    Input {
+        process: u64,
+    },
+    Resize {
+        process: u64,
+        size: Size,
+    },
+    /// Mozaik showed `bytes` of the process's output: the agent may send that much more.
+    Ack {
+        process: u64,
+        bytes: u64,
+    },
+    /// Hangs up the process (a terminal's close), then ends it if it does not exit.
+    Kill {
+        process: u64,
+    },
+}
+
+/// The programs the agent starts. Mozaik never names a path or arguments for them; the agent
+/// finds each one itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Program {
+    /// The user's login shell (`$SHELL`, `/etc/passwd`, else `/bin/sh`), for a terminal.
+    Shell,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Size {
+    pub cols: u16,
+    pub rows: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -66,6 +104,22 @@ pub enum Reply {
     },
     Path {
         path: String,
+    },
+    Spawned {
+        process: u64,
+        /// The program that runs, such as `/bin/bash`.
+        program: String,
+    },
+    Done,
+    /// Unasked, with id 0: output of a process (the body).
+    Output {
+        process: u64,
+    },
+    /// Unasked, with id 0, after the process's last output.
+    Exited {
+        process: u64,
+        code: Option<i32>,
+        signal: Option<String>,
     },
     Error {
         message: String,

@@ -74,3 +74,82 @@ fn requests_fail_once_the_agent_is_gone() {
     assert!(agent.is_closed());
     assert_eq!(agent.call(request, &[]).unwrap_err(), CLOSED);
 }
+
+#[cfg(unix)]
+mod terminals {
+    use super::*;
+    use mozaik_remote::{
+        client::Event,
+        message::{Program, Size},
+    };
+    use std::{sync::mpsc, time::Duration};
+
+    fn shell(agent: &Connection, dir: &std::path::Path) -> (u64, mpsc::Receiver<Event>) {
+        let (sender, events) = mpsc::channel();
+        let size = Size { cols: 80, rows: 24 };
+        let (process, program) = agent
+            .spawn(Program::Shell, &text(dir), Some(size), move |e| {
+                let _ = sender.send(e);
+            })
+            .unwrap();
+        assert!(program.starts_with('/'));
+        (process, events)
+    }
+
+    /// Output until the exit, which is the last event.
+    fn until_exit(events: &mpsc::Receiver<Event>) -> (String, Event) {
+        let mut output = Vec::new();
+        loop {
+            match events.recv_timeout(Duration::from_secs(10)).unwrap() {
+                Event::Output(bytes) => output.extend(bytes),
+                exit => return (String::from_utf8_lossy(&output).into_owned(), exit),
+            }
+        }
+    }
+
+    #[test]
+    fn a_shell_runs_on_a_terminal_in_its_folder_and_reports_its_exit() {
+        let dir = tempfile::tempdir().unwrap();
+        let (agent, _child) = start(&dir.path().join("locks"));
+        agent.hello().unwrap();
+        let (process, events) = shell(&agent, dir.path());
+        agent
+            .resize(
+                process,
+                Size {
+                    cols: 100,
+                    rows: 30,
+                },
+            )
+            .unwrap();
+        agent
+            .input(process, b"echo \"sum-$((40+2))\"; stty size; pwd; exit 3\n")
+            .unwrap();
+        let (output, exit) = until_exit(&events);
+        assert!(output.contains("sum-42"), "{output}");
+        assert!(output.contains("30 100"), "{output}");
+        let folder = std::fs::canonicalize(dir.path()).unwrap();
+        assert!(output.contains(&*text(&folder)), "{output}");
+        assert_eq!(
+            exit,
+            Event::Exited {
+                code: Some(3),
+                signal: None
+            }
+        );
+        assert!(agent.input(process, b"x").is_err());
+    }
+
+    #[test]
+    fn a_closed_terminal_hangs_up_its_shell() {
+        let dir = tempfile::tempdir().unwrap();
+        let (agent, _child) = start(&dir.path().join("locks"));
+        agent.hello().unwrap();
+        let (process, events) = shell(&agent, dir.path());
+        agent.input(process, b"sleep 60\n").unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        agent.kill(process).unwrap();
+        let (_, exit) = until_exit(&events);
+        assert!(matches!(exit, Event::Exited { .. }));
+    }
+}

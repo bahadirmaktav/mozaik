@@ -3,7 +3,7 @@
 //! reconnect is always the user's.
 use crate::{
     frame,
-    message::{Entry, Envelope, Meta, PROTOCOL, Reply, Request},
+    message::{Entry, Envelope, Meta, PROTOCOL, Program, Reply, Request, Size},
 };
 use std::{
     collections::HashMap,
@@ -19,10 +19,37 @@ pub const CLOSED: &str = "The connection to the remote target is closed";
 
 type Answer = Result<(Reply, Vec<u8>), String>;
 
+/// What a started process sends.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    Output(Vec<u8>),
+    /// The last event; `signal` is `disconnected` when the connection ended first.
+    Exited {
+        code: Option<i32>,
+        signal: Option<String>,
+    },
+}
+type Handler = Box<dyn FnMut(Event) + Send>;
+
 #[derive(Default)]
 struct Pending {
     waiting: HashMap<u64, mpsc::Sender<Answer>>,
     closed: bool,
+    handlers: HashMap<u64, Handler>,
+    /// Events of a process whose `spawn` has not returned yet.
+    early: HashMap<u64, Vec<Event>>,
+}
+impl Pending {
+    fn deliver(&mut self, process: u64, event: Event) {
+        let last = matches!(event, Event::Exited { .. });
+        match self.handlers.get_mut(&process) {
+            Some(handler) => handler(event),
+            None => self.early.entry(process).or_default().push(event),
+        }
+        if last {
+            self.handlers.remove(&process);
+        }
+    }
 }
 
 pub struct Connection {
@@ -50,6 +77,21 @@ impl Connection {
                 let Ok(reply) = serde_json::from_slice::<Envelope<Reply>>(&header) else {
                     break;
                 };
+                if reply.id == 0 {
+                    let (process, event) = match reply.message {
+                        Reply::Output { process } => (process, Event::Output(body)),
+                        Reply::Exited {
+                            process,
+                            code,
+                            signal,
+                        } => (process, Event::Exited { code, signal }),
+                        _ => continue,
+                    };
+                    if let Ok(mut pending) = shared.lock() {
+                        pending.deliver(process, event);
+                    }
+                    continue;
+                }
                 let waiter = shared
                     .lock()
                     .ok()
@@ -62,6 +104,12 @@ impl Connection {
                 pending.closed = true;
                 for (_, waiter) in pending.waiting.drain() {
                     let _ = waiter.send(Err(CLOSED.into()));
+                }
+                for (_, mut handler) in pending.handlers.drain() {
+                    handler(Event::Exited {
+                        code: None,
+                        signal: Some("disconnected".into()),
+                    });
                 }
             }
         });
@@ -160,6 +208,60 @@ impl Connection {
             Reply::List { entries } => Ok(entries),
             other => Err(unexpected(&other)),
         }
+    }
+
+    /// Starts `program` in `cwd`; `handler` gets its output and exit, from the reader thread,
+    /// so it must not block. Answers the process and the program's path.
+    pub fn spawn(
+        &self,
+        program: Program,
+        cwd: &str,
+        pty: Option<Size>,
+        mut handler: impl FnMut(Event) + Send + 'static,
+    ) -> Result<(u64, String), String> {
+        let request = Request::Spawn {
+            program,
+            cwd: cwd.into(),
+            pty,
+        };
+        let (process, path) = match self.call(request, &[])?.0 {
+            Reply::Spawned { process, program } => (process, program),
+            other => return Err(unexpected(&other)),
+        };
+        let mut pending = self.pending.lock().map_err(|e| e.to_string())?;
+        let early = pending.early.remove(&process).unwrap_or_default();
+        let exited = early.iter().any(|e| matches!(e, Event::Exited { .. }));
+        for event in early {
+            handler(event);
+        }
+        if pending.closed && !exited {
+            handler(Event::Exited {
+                code: None,
+                signal: Some("disconnected".into()),
+            });
+        } else if !exited {
+            pending.handlers.insert(process, Box::new(handler));
+        }
+        Ok((process, path))
+    }
+
+    fn done(&self, request: Request, body: &[u8]) -> Result<(), String> {
+        match self.call(request, body)?.0 {
+            Reply::Done => Ok(()),
+            other => Err(unexpected(&other)),
+        }
+    }
+    pub fn input(&self, process: u64, bytes: &[u8]) -> Result<(), String> {
+        self.done(Request::Input { process }, bytes)
+    }
+    pub fn resize(&self, process: u64, size: Size) -> Result<(), String> {
+        self.done(Request::Resize { process, size }, &[])
+    }
+    pub fn ack(&self, process: u64, bytes: u64) -> Result<(), String> {
+        self.done(Request::Ack { process, bytes }, &[])
+    }
+    pub fn kill(&self, process: u64) -> Result<(), String> {
+        self.done(Request::Kill { process }, &[])
     }
 
     pub fn canonical(&self, path: &str) -> Result<String, String> {

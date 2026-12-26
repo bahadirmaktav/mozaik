@@ -361,8 +361,12 @@ Run on Windows 11 with Docker Desktop 29.10.2 (linux/amd64), 2026-12-26, outside
   and reads back byte for byte, a stale save is refused, listing and folder resolution work, and a
   disconnected target reports that instead of failing silently.
 
-Not yet run in the app: the palette flow (Attach, Copy Agent, folder walk), opening and saving a
-remote file in a code editor, the Settings switch held while a remote project is open, Linux
+- Terminals: `mozaik-remote`'s terminal tests passed on Linux (a shell on a terminal in its folder,
+  `stty size` after a resize, the exit code, a close hanging up `sleep 60`), and the container test
+  above ran a shell in the project folder as uid 1000 and got its exit code back.
+
+The user attached to a container in the app (2026-12-26). Not yet run in the app: opening and
+saving a remote file in a code editor, the IDE's Terminal view in a remote project, the Settings switch held while a remote project is open, Linux
 Wayland with Docker or Podman.
 
 1. Start a container (`docker run -d --name dev gcc:15 sleep infinity`), run Dev Containers: Attach
@@ -372,5 +376,8 @@ Wayland with Docker or Podman.
    container (`docker exec`) and save again: Mozaik refuses and keeps the edits.
 3. Git, language servers, builds, search and Explorer changes say "Not available in a remote
    project yet"; nothing is created on the local disk.
-4. Settings → IDE → Features: Dev Containers cannot be turned off while the IDE is open; close it,
+4. Show the bottom panel's Terminal view: the container's shell starts in the project folder;
+   colors, Ctrl+C, resizing and `vim` work; `yes` scrolls without freezing Mozaik; closing the tab
+   ends the shell (`docker exec <c> ps` no longer lists it).
+5. Settings → IDE → Features: Dev Containers cannot be turned off while the IDE is open; close it,
    the agent process ends, and the switch works.

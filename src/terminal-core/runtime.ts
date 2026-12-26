@@ -6,6 +6,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { isWebAddress, openWebAddress } from "../services/web";
 import "@xterm/xterm/css/xterm.css";
 import { native } from "../services/native";
+import { isRemote } from "../lib/paths";
 import {
   getSession,
   hasSession,
@@ -175,7 +176,9 @@ function create(id: string): Runtime {
     // Debounced: the PTY resize must not run on every frame of a split drag.
     runtime.resizeTimer = setTimeout(() => {
       if (getStatus(id) === "running")
-        void native("resize_terminal", { id, cols, rows }).catch(() => {});
+        void native(command(id, "resize_terminal"), { id, cols, rows }).catch(
+          () => {},
+        );
     }, 80);
   });
   runtimes.set(id, runtime);
@@ -188,6 +191,12 @@ function create(id: string): Runtime {
   });
   return runtime;
 }
+/** A terminal in a remote folder runs on its target (decision 058): its commands are the
+ * `remote_` ones, with the same events. */
+const remote = (id: string) =>
+  hasSession(id) && isRemote(getSession(id).directory);
+const command = (id: string, name: string) =>
+  remote(id) ? `remote_${name}` : name;
 function getStatus(id: string) {
   return hasSession(id) ? getSession(id).status : null;
 }
@@ -207,7 +216,7 @@ async function flush(id: string, runtime: Runtime) {
     while (runtime.input && getStatus(id) === "running") {
       const data = runtime.input;
       runtime.input = "";
-      await native("write_terminal", { id, data });
+      await native(command(id, "write_terminal"), { id, data });
     }
   } catch {
     // The shell has exited or the session closed; its state is reported separately.
@@ -223,7 +232,7 @@ function receive(id: string, runtime: Runtime, event: TerminalEvent) {
       if (runtime.unacked >= ACK_BATCH && getStatus(id) === "running") {
         const size = runtime.unacked;
         runtime.unacked = 0;
-        void native("ack_terminal", { id, size }).catch(() => {});
+        void native(command(id, "ack_terminal"), { id, size }).catch(() => {});
       }
     });
     return;
@@ -257,11 +266,15 @@ export async function start(id: string, shell: string | null = null) {
       void flush(id, runtime);
       return;
     }
+    const session = getSession(id);
+    // Coding agents and run targets never run on a remote target.
+    if (remote(id) && (session.agent || session.run))
+      throw new Error("This does not run in a remote project yet");
     const started = await native<{
       shell: string;
       cwd: string;
       warning: string | null;
-    }>("create_terminal", {
+    }>(remote(id) ? "remote_create_terminal" : "create_terminal", {
       id,
       shell,
       directory: getSession(id).directory,
@@ -274,7 +287,7 @@ export async function start(id: string, shell: string | null = null) {
     });
     // The tab may have closed while the shell was starting.
     if (!hasSession(id)) {
-      void native("close_terminal", { id }).catch(() => {});
+      void native(command(id, "close_terminal"), { id }).catch(() => {});
       return;
     }
     // The PowerShell prompt of the settings could not be loaded; the shell runs anyway.
