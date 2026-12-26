@@ -308,7 +308,7 @@ fn stream(
     let mut tail = Vec::new();
     let code = loop {
         match received.recv() {
-            Ok(Event::Output(bytes)) => {
+            Ok(Event::Output(bytes) | Event::Stderr(bytes)) => {
                 let text = text(&mut tail, &bytes);
                 if !text.is_empty() {
                     sink(JobEvent::Output { text });

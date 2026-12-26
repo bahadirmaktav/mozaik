@@ -7,6 +7,7 @@
 //! connection ends with its agent, a disconnect or the application.
 pub mod cmake;
 pub mod ctest;
+pub mod debug;
 mod docker;
 pub mod files;
 mod tar;
@@ -473,7 +474,61 @@ mod tests {
         let all = ctest::run_at(&place, &root, None, sink.clone()).unwrap();
         assert_ne!(all.code, Some(0));
         assert!(output.lock().unwrap().contains("fails"));
+        debug_session(&root, &program);
         remote_disconnect(target).unwrap();
+    }
+
+    /// A GDB session on the built program: a breakpoint by its remote path, the stop there
+    /// with the frame's path given back as a remote one, then the end of the program.
+    fn debug_session(root: &str, program: &str) {
+        use serde_json::{Value, json};
+        let (sender, events) = std::sync::mpsc::channel();
+        debug::start("debug-test", root, false, move |e| drop(sender.send(e))).unwrap();
+        let next = |kind: &str, name: &str| loop {
+            let crate::ide::lsp::LspEvent::Message { data } = events
+                .recv_timeout(std::time::Duration::from_secs(20))
+                .unwrap()
+            else {
+                panic!("GDB ended before {name}");
+            };
+            let value: Value = serde_json::from_str(&data).unwrap();
+            if value["type"] == kind && (value["event"] == name || value["command"] == name) {
+                break value;
+            }
+        };
+        let send = |value: Value| debug::send("debug-test", &value.to_string()).unwrap();
+        send(json!({"seq": 1, "type": "request", "command": "initialize",
+            "arguments": {"adapterID": "gdb", "pathFormat": "path"}}));
+        next("response", "initialize");
+        debug::launch_with("debug-test", 2, program, &[], "/tmp/mozaik-cmake").unwrap();
+        let source = format!("{root}/main.cpp");
+        send(
+            json!({"seq": 3, "type": "request", "command": "setBreakpoints",
+            "arguments": {"source": {"path": source}, "breakpoints": [{"line": 2}]}}),
+        );
+        // GDB may hold it pending until the program loads; the stop below is what counts.
+        let set = next("response", "setBreakpoints");
+        assert_eq!(set["success"], true, "{set}");
+        send(json!({"seq": 4, "type": "request", "command": "configurationDone"}));
+        let stopped = next("event", "stopped");
+        assert_eq!(stopped["body"]["reason"], "breakpoint", "{stopped}");
+        let thread = stopped["body"]["threadId"].clone();
+        send(json!({"seq": 5, "type": "request", "command": "stackTrace",
+            "arguments": {"threadId": thread}}));
+        let trace = next("response", "stackTrace");
+        assert_eq!(
+            trace["body"]["stackFrames"][0]["source"]["path"],
+            source.as_str(),
+            "{trace}"
+        );
+        // `repl` evaluation stays refused, as in a local session.
+        let repl = json!({"seq": 6, "type": "request", "command": "evaluate",
+            "arguments": {"expression": "shell id", "context": "repl"}});
+        assert!(debug::send("debug-test", &repl.to_string()).is_err());
+        send(json!({"seq": 7, "type": "request", "command": "continue",
+            "arguments": {"threadId": thread}}));
+        next("event", "exited");
+        debug::stop("debug-test");
     }
 
     /// The test's folder, empty: through a throwaway `docker exec`, since Mozaik itself

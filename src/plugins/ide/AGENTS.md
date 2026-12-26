@@ -118,7 +118,9 @@ and network" there.
   (the user's shell on the target, with `terminal.rs`'s events; `terminal-core/runtime.ts` uses
   the `remote_` commands for a remote folder), `cmake.rs` (configure, build and clean with the
   target's `cmake`, the File API reply through the agent; `ide/cmake/steps.rs` hands remote
-  roots to it), `ctest.rs` (the target's `ctest`, with the local parser). Local IDE
+  roots to it), `ctest.rs` (the target's `ctest`, with the local parser), `debug.rs` (the
+  target's GDB over the agent, DAP paths translated; `ide/debug/adapters.rs` holds the local
+  adapters and the request filter both use). Local IDE
   commands refuse remote roots with `NOT_REMOTE` (`ide/project.rs`), as does `directory::resolve`.
 - `src-tauri/src/ide/coverage.rs`: the coverage report chosen per project in a native dialog
   (path in app data `coverage.json`), read with a size limit, and source file times.

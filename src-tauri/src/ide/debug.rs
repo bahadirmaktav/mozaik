@@ -44,7 +44,7 @@ impl Adapter {
     }
     /// Fixed arguments. GDB loads its system init file (libstdc++ pretty-printers) and never
     /// asks a debuginfod server for symbols: Mozaik makes no network requests.
-    fn args(self) -> Vec<String> {
+    pub(crate) fn args(self) -> Vec<String> {
         match self {
             Self::Gdb => [
                 "--interpreter=dap",
@@ -325,6 +325,13 @@ fn read_states(path: &Path) -> Result<BTreeMap<String, DebugState>, String> {
         )
     })
 }
+/// The key of a project's breakpoints and watches: a remote project's address as it is.
+fn state_root(root: &str) -> Result<PathBuf, String> {
+    match crate::remote::location(root) {
+        Some(_) => Ok(PathBuf::from(root)),
+        None => crate::ide::project::root(root),
+    }
+}
 fn state_for(app: &tauri::AppHandle, root: &Path) -> Result<DebugState, String> {
     let _guard = lock(&STATE);
     Ok(read_states(&state_path(app)?)?
@@ -569,107 +576,6 @@ pub fn rust_lldb_commands(scripts: &Path) -> Vec<String> {
     ]
 }
 
-/// Requests the renderer may send. Launch and attach are built here; console evaluation is
-/// an expression (never `repl`, which runs debugger commands such as `shell`).
-const REQUESTS: [&str; 18] = [
-    "initialize",
-    "setBreakpoints",
-    "setExceptionBreakpoints",
-    "configurationDone",
-    "threads",
-    "stackTrace",
-    "scopes",
-    "variables",
-    "setVariable",
-    "evaluate",
-    "continue",
-    "next",
-    "stepIn",
-    "stepOut",
-    "pause",
-    "disconnect",
-    "terminate",
-    "cancel",
-];
-/// Contexts that evaluate an expression; `repl` (debugger commands such as `shell`) is not one.
-const CONTEXTS: [&str; 4] = ["watch", "hover", "variables", "clipboard"];
-pub fn allowed(message: &str) -> Result<(), String> {
-    let value: Value = serde_json::from_str(message).map_err(|_| "Invalid debug message")?;
-    let command = value["command"].as_str().unwrap_or_default();
-    if value["type"] != "request" || !REQUESTS.contains(&command) {
-        return Err(format!("The debug request {command} is not allowed"));
-    }
-    if command == "evaluate"
-        && !CONTEXTS.contains(&value["arguments"]["context"].as_str().unwrap_or_default())
-    {
-        return Err(
-            "Expressions are evaluated in the watch, hover, variables or clipboard context".into(),
-        );
-    }
-    Ok(())
-}
-
-/// Debug adapter processes: one session in the whole application, as the plan asks.
-#[derive(Clone, Default)]
-pub struct DebugAdapters {
-    processes: LanguageServers,
-    sessions: Arc<Mutex<HashMap<String, Adapter>>>,
-}
-impl DebugAdapters {
-    #[allow(clippy::too_many_arguments)]
-    pub fn start(
-        &self,
-        window: &str,
-        id: &str,
-        adapter: Adapter,
-        program: &Path,
-        extra: &[String],
-        env: &[(String, String)],
-        cwd: &Path,
-        sink: impl Fn(LspEvent) + Send + Sync + 'static,
-    ) -> Result<(), String> {
-        let mut sessions = lock(&self.sessions);
-        if !sessions.is_empty() {
-            return Err("A debug session is already running. Stop it first.".into());
-        }
-        let ended = self.sessions.clone();
-        let key = id.to_owned();
-        let mut args = adapter.args();
-        args.extend_from_slice(extra);
-        self.processes
-            .start(window, id, program, &args, env, cwd, move |event| {
-                if matches!(event, LspEvent::Exit { .. }) {
-                    lock(&ended).remove(&key);
-                }
-                sink(event);
-            })?;
-        sessions.insert(id.to_owned(), adapter);
-        Ok(())
-    }
-    fn adapter(&self, id: &str) -> Result<Adapter, String> {
-        lock(&self.sessions)
-            .get(id)
-            .copied()
-            .ok_or_else(|| "The debugger is not running".into())
-    }
-    pub fn send(&self, window: &str, id: &str, message: &str) -> Result<(), String> {
-        allowed(message)?;
-        self.processes.send(window, id, message)
-    }
-    fn launch(&self, window: &str, id: &str, request: &Value) -> Result<(), String> {
-        self.processes.send(window, id, &request.to_string())
-    }
-    pub fn stop(&self, window: &str, id: &str) {
-        self.processes.stop(window, id);
-    }
-    pub fn close_window(&self, window: &str) {
-        self.processes.close_window(window);
-    }
-    pub fn close_all(&self) {
-        self.processes.close_all();
-    }
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdapterInfo {
@@ -847,6 +753,22 @@ async fn blocking<T: Send + 'static>(
 
 #[tauri::command]
 pub async fn debug_debuggers(app: tauri::AppHandle, root: String) -> Result<DebuggersInfo, String> {
+    // A remote project debugs with the target's GDB (decision 058).
+    if crate::remote::location(&root).is_some() {
+        return Ok(DebuggersInfo {
+            choice: Choice::Gdb,
+            compiler: None,
+            adapters: vec![AdapterInfo {
+                adapter: Adapter::Gdb,
+                label: "GDB",
+                path: Some("gdb on the remote target".into()),
+                chosen: false,
+                problem: None,
+            }],
+            selected: Some(Adapter::Gdb),
+            error: None,
+        });
+    }
     blocking(move || Ok(resolve(&app, &crate::ide::project::root(&root)?, None)?.info)).await
 }
 #[tauri::command]
@@ -921,7 +843,7 @@ pub struct SharedState {
 #[tauri::command]
 pub async fn debug_state(app: tauri::AppHandle, root: String) -> Result<SharedState, String> {
     blocking(move || {
-        let state = state_for(&app, &crate::ide::project::root(&root)?)?;
+        let state = state_for(&app, &state_root(&root)?)?;
         Ok(SharedState {
             breakpoints: state.breakpoints,
             breakpoints_active: state.breakpoints_active,
@@ -937,7 +859,7 @@ pub async fn debug_set_state(
     state: SharedState,
 ) -> Result<(), String> {
     blocking(move || {
-        update_state(&app, &crate::ide::project::root(&root)?, |stored| {
+        update_state(&app, &state_root(&root)?, |stored| {
             stored.breakpoints = state.breakpoints;
             stored.breakpoints_active = state.breakpoints_active;
             stored.watches = state.watches;
@@ -1030,6 +952,20 @@ pub async fn debug_start(
     events: Channel<LspEvent>,
 ) -> Result<Started, String> {
     let adapters = adapters.inner().clone();
+    if crate::remote::location(&root).is_some() {
+        let busy = adapters.busy();
+        return blocking(move || {
+            crate::remote::debug::start(&id, &root, busy, move |event| {
+                let _ = events.send(event);
+            })?;
+            Ok(Started {
+                adapter: Adapter::Gdb,
+                label: "GDB",
+                program: "gdb".into(),
+            })
+        })
+        .await;
+    }
     let label = window.label().to_owned();
     blocking(move || {
         let root = crate::ide::project::root(&root)?;
@@ -1096,6 +1032,14 @@ pub async fn debug_launch(
     target: String,
     args: Option<Vec<String>>,
 ) -> Result<Launched, String> {
+    if crate::remote::location(&root).is_some() {
+        return blocking(move || {
+            let (program, args, cwd) =
+                crate::remote::debug::launch(&app, &id, seq, &root, &target, args)?;
+            Ok(Launched { program, args, cwd })
+        })
+        .await;
+    }
     let adapters = adapters.inner().clone();
     let label = window.label().to_owned();
     blocking(move || {
@@ -1137,12 +1081,19 @@ pub fn debug_send(
     id: String,
     message: String,
 ) -> Result<(), String> {
+    if crate::remote::debug::owns(&id) {
+        return crate::remote::debug::send(&id, &message);
+    }
     adapters.send(window.label(), &id, &message)
 }
 #[tauri::command]
 pub fn debug_stop(window: WebviewWindow, adapters: State<DebugAdapters>, id: String) {
+    crate::remote::debug::stop(&id);
     adapters.stop(window.label(), &id);
 }
+
+mod adapters;
+pub use adapters::{DebugAdapters, allowed};
 
 #[cfg(test)]
 mod tests;

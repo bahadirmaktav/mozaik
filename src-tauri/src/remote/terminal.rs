@@ -117,7 +117,7 @@ pub async fn remote_create_terminal(
         let gone = ended.clone();
         let mut tail = Vec::new();
         let handler = move |event: Event| match event {
-            Event::Output(bytes) => {
+            Event::Output(bytes) | Event::Stderr(bytes) => {
                 let data = text(&mut tail, &bytes);
                 if let Ok(mut ledger) = shown.lock() {
                     ledger

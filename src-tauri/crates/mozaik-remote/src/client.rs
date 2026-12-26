@@ -23,6 +23,8 @@ type Answer = Result<(Reply, Vec<u8>), String>;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Output(Vec<u8>),
+    /// A piped program's standard error (a terminal has none).
+    Stderr(Vec<u8>),
     /// The last event; `signal` is `disconnected` when the connection ended first.
     Exited {
         code: Option<i32>,
@@ -79,7 +81,11 @@ impl Connection {
                 };
                 if reply.id == 0 {
                     let (process, event) = match reply.message {
-                        Reply::Output { process } => (process, Event::Output(body)),
+                        Reply::Output {
+                            process,
+                            err: false,
+                        } => (process, Event::Output(body)),
+                        Reply::Output { process, err: true } => (process, Event::Stderr(body)),
                         Reply::Exited {
                             process,
                             code,

@@ -199,6 +199,7 @@ impl Processes {
             Program::Shell => (shell(), Vec::new()),
             Program::Cmake { args } => (on_path("cmake")?, checked(args)?),
             Program::Ctest { args } => (on_path("ctest")?, checked(args)?),
+            Program::Gdb { args } => (on_path("gdb")?, checked(args)?),
             Program::Target { path, args } => (built(path)?, checked(args)?),
         };
         let mut command = Command::new(&path);
@@ -207,7 +208,7 @@ impl Processes {
             .current_dir(cwd)
             .env("TERM", "xterm-256color")
             .env("COLORTERM", "truecolor");
-        let mut readers: Vec<File> = Vec::new();
+        let mut readers: Vec<(File, bool)> = Vec::new();
         let (input, terminal) = match pty {
             Some(size) => {
                 let (master, slave) = open_terminal(size).map_err(|e| e.to_string())?;
@@ -226,7 +227,7 @@ impl Processes {
                         Ok(())
                     });
                 }
-                readers.push(master.try_clone().map_err(|e| e.to_string())?);
+                readers.push((master.try_clone().map_err(|e| e.to_string())?, false));
                 let input = master.try_clone().map_err(|e| e.to_string())?;
                 (Some(input), Some(master))
             }
@@ -249,14 +250,13 @@ impl Processes {
             Some(input) => Some(input),
             None => {
                 use std::os::fd::{FromRawFd, IntoRawFd};
-                for pipe in [
-                    child.stdout.take().map(|p| p.into_raw_fd()),
-                    child.stderr.take().map(|p| p.into_raw_fd()),
-                ]
-                .into_iter()
-                .flatten()
-                {
-                    readers.push(unsafe { File::from_raw_fd(pipe) });
+                for (pipe, err) in [
+                    (child.stdout.take().map(|p| p.into_raw_fd()), false),
+                    (child.stderr.take().map(|p| p.into_raw_fd()), true),
+                ] {
+                    if let Some(pipe) = pipe {
+                        readers.push((unsafe { File::from_raw_fd(pipe) }, err));
+                    }
                 }
                 child
                     .stdin
@@ -275,7 +275,7 @@ impl Processes {
         lock(&self.running).insert(id, process.clone());
         let (finished, all_read) = mpsc::channel();
         let count = readers.len();
-        for mut reader in readers {
+        for (mut reader, err) in readers {
             let (out, flow, finished) = (out.clone(), process.flow.clone(), finished.clone());
             std::thread::spawn(move || {
                 let mut buffer = vec![0; CHUNK];
@@ -284,7 +284,7 @@ impl Processes {
                     if n == 0 || !flow.reserve(n as u64) {
                         break;
                     }
-                    let event = Reply::Output { process: id };
+                    let event = Reply::Output { process: id, err };
                     if send(&out, 0, event, &buffer[..n]).is_err() {
                         break;
                     }
