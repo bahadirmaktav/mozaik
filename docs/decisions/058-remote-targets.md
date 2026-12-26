@@ -112,7 +112,11 @@ SSH management, remote or container builds, and remote or container debugging, f
   a config changed since is refused.
 - **`devcontainer.json`, a subset.** `image`, `build.*`, workspace mount and folder, `mounts`,
   `containerEnv`/`remoteEnv`, users and a validated `runArgs` subset. Privileged or host-wide
-  options need a separate confirmation. `postCreateCommand`/`postStartCommand` run only after the
+  options need a separate confirmation: `--privileged`, added capabilities, devices, the host's
+  network, PID or IPC, and anything that reaches outside the project folder, namely a bind mount
+  of another host path (the home folder, keys, the Docker socket) or a build context or
+  Dockerfile outside it, since the image's code could read those files and the build can reach
+  the network. `postCreateCommand`/`postStartCommand` run only after the
   user sees and confirms the exact text, visibly in a remote terminal. `features` (an OCI
   download), Compose and port forwarding are out of V0.9.
 - **Targets.** Linux only, from Windows and Linux Wayland. Docker by default, Podman (same

@@ -174,8 +174,44 @@ fn substitute(text: &str, local: &str, workspace: &str) -> String {
     out
 }
 
-/// A `--mount` value, with whether it reaches into the host in a risky way.
-fn mount(spec: &str) -> Result<(String, bool), String> {
+/// A host path for comparing: `/` separators, `.` and `..` folded, lower case on Windows.
+fn folded(path: &str) -> String {
+    let path = path.trim_start_matches(r"\\?\").replace('\\', "/");
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." if !parts.is_empty() => {}
+            ".." => {
+                if parts.len() > 1 {
+                    parts.pop();
+                }
+            }
+            part => parts.push(part),
+        }
+    }
+    let joined = parts.join("/");
+    let joined = if joined.is_empty() {
+        "/".into()
+    } else {
+        joined
+    };
+    if cfg!(windows) {
+        joined.to_lowercase()
+    } else {
+        joined
+    }
+}
+
+/// Whether a host path lies inside the project folder `local`.
+fn inside(local: &str, path: &str) -> bool {
+    let (local, path) = (folded(local), folded(path));
+    path == local || path.starts_with(&format!("{}/", local.trim_end_matches('/')))
+}
+
+/// A `--mount` value, with whether it reaches into the host in a risky way: a bind mount of
+/// anything outside the project (the home folder, keys, the Docker socket) lets code of the
+/// image read or change it.
+fn mount(spec: &str, local: &str) -> Result<(String, bool), String> {
     let pairs: BTreeMap<String, String> = spec
         .split(',')
         .filter_map(|p| p.split_once('='))
@@ -193,8 +229,8 @@ fn mount(spec: &str) -> Result<(String, bool), String> {
         .or_else(|| pairs.get("src"))
         .cloned()
         .unwrap_or_default();
-    let risky =
-        source == "/" || source.contains("docker.sock") || source.eq_ignore_ascii_case("C:\\");
+    let bind = pairs.get("type").is_none_or(|t| t == "bind");
+    let risky = bind && !source.is_empty() && !inside(local, &source);
     Ok((spec.to_owned(), risky))
 }
 
@@ -320,10 +356,19 @@ pub fn plan(local: &Path, config: &Path, text: &str) -> Result<Plan, String> {
     }
     let sub = |t: &str| substitute(t, &local_text, &workspace);
     let config_dir = config.parent().unwrap_or(local);
+    let mut risky = Vec::new();
     let image = match (&parsed.image, &parsed.build) {
         (_, Some(build)) if build.dockerfile.is_some() => {
             let dockerfile = config_dir.join(sub(build.dockerfile.as_deref().unwrap_or_default()));
             let context = config_dir.join(sub(build.context.as_deref().unwrap_or(".")));
+            // A build sees its whole context: one outside the project could copy the home
+            // folder into the image, and the Dockerfile's steps can reach the network.
+            for (what, path) in [("build context", &context), ("Dockerfile", &dockerfile)] {
+                let path = path.to_string_lossy();
+                if !inside(&local_text, &path) {
+                    risky.push(format!("{what} outside the project: {}", folded(&path)));
+                }
+            }
             Image::Build {
                 dockerfile: dockerfile.to_string_lossy().into_owned(),
                 context: context.to_string_lossy().into_owned(),
@@ -338,12 +383,14 @@ pub fn plan(local: &Path, config: &Path, text: &str) -> Result<Plan, String> {
         (Some(image), _) if !image.starts_with('-') => Image::Pull(image.clone()),
         _ => return Err("devcontainer.json names neither an image nor a Dockerfile".into()),
     };
-    let mut risky = Vec::new();
     let mut run = Vec::new();
-    let (workspace_mount, bad) = mount(&match &parsed.workspace_mount {
-        Some(m) => sub(m),
-        None => format!("type=bind,source={local_text},target={workspace}"),
-    })?;
+    let (workspace_mount, bad) = mount(
+        &match &parsed.workspace_mount {
+            Some(m) => sub(m),
+            None => format!("type=bind,source={local_text},target={workspace}"),
+        },
+        &local_text,
+    )?;
     if bad {
         risky.push(format!("workspaceMount {workspace_mount}"));
     }
@@ -358,7 +405,7 @@ pub fn plan(local: &Path, config: &Path, text: &str) -> Result<Plan, String> {
                 .join(","),
             _ => return Err("A mount is a string or an object".into()),
         };
-        let (spec, bad) = mount(&spec)?;
+        let (spec, bad) = mount(&spec, &local_text)?;
         if bad {
             risky.push(format!("mount {spec}"));
         }
@@ -436,8 +483,39 @@ mod tests {
         );
         assert!(plan.run.contains(&"HOME_DIR=/workspaces/app".into()));
         assert_eq!(plan.risky.len(), 2, "{:?}", plan.risky);
+        assert!(plan.risky.iter().any(|r| r.contains("docker.sock")));
         assert_eq!(plan.remote_user.as_deref(), Some("vscode"));
         assert_eq!(plan.post_create, [vec!["/bin/sh", "-c", "make setup"]]);
+    }
+
+    #[test]
+    fn mounts_and_builds_outside_the_project_are_risky() {
+        let at = |text: &str| {
+            plan(
+                Path::new("/home/me/app"),
+                Path::new("/home/me/app/.devcontainer/devcontainer.json"),
+                text,
+            )
+            .unwrap()
+            .risky
+        };
+        assert!(at(r#"{"image": "x"}"#).is_empty());
+        let home = at(r#"{"image": "x", "mounts": ["source=/home/me/.ssh,target=/k,type=bind"]}"#);
+        assert_eq!(home.len(), 1);
+        let sneaky =
+            at(r#"{"image": "x", "mounts": ["source=/home/me/app/../.aws,target=/k,type=bind"]}"#);
+        assert_eq!(sneaky.len(), 1);
+        let inner =
+            at(r#"{"image": "x", "mounts": ["source=/home/me/app/data,target=/d,type=bind"]}"#);
+        assert!(inner.is_empty());
+        let volume = at(r#"{"image": "x", "mounts": ["source=cache,target=/c,type=volume"]}"#);
+        assert!(volume.is_empty());
+        let context = at(r#"{"build": {"dockerfile": "Dockerfile", "context": "../../.."}}"#);
+        assert_eq!(context.len(), 1, "{context:?}");
+        assert!(at(r#"{"build": {"dockerfile": "Dockerfile", "context": ".."}}"#).is_empty());
+        let mount =
+            at(r#"{"image": "x", "workspaceMount": "source=/home/me,target=/w,type=bind"}"#);
+        assert_eq!(mount.len(), 1);
     }
 
     #[test]
