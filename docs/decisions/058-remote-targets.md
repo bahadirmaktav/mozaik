@@ -43,8 +43,12 @@ SSH management, remote or container builds, and remote or container debugging, f
   images only on the user's Reopen in Container or Rebuild.
 - **Shipped, never downloaded.** The agent comes with the installer and is copied to
   `~/.mozaik-server/<version>/` (or into the container) after the user's confirmation, checked
-  by SHA-256; its version must match the application's exactly. The release workflow builds it on
-  Linux for both architectures and puts it in the Windows and Linux packages alike.
+  by SHA-256; its version must match the application's exactly. The release workflow's `agent` job
+  builds it once on Linux for x86_64 and, under QEMU, aarch64 (`scripts/remote-agent.mjs`,
+  static musl, checked with `file`) and hands both to the Windows and Linux packages, which
+  ship them as resources (`src-tauri/tauri.remote.conf.json`, `remote-agent/<arch>/`).
+  `package:windows` and `package:linux` refuse to start without both (`--check`), so no package
+  ships without the remote features.
 - **Same file safety.** A shared crate holds revision checks, the same-directory temporary file,
   fsync and atomic rename, and the ignore-aware walk, used by Mozaik and the agent. Decoding
   (encodings, BOM, line endings) stays local; the agent moves bytes and revisions. Recovery

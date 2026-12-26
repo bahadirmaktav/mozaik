@@ -111,19 +111,14 @@ pub fn target(id: &str) -> Result<Arc<Target>, String> {
     }
 }
 
-/// The agent binary for `arch` shipped with Mozaik; in a development build, the one
-/// `node scripts/remote-agent.mjs` left in the target folder.
+/// The agent binary for `arch` shipped with Mozaik (`tauri.remote.conf.json` puts it in the
+/// resources); in a development build first the one `node scripts/remote-agent.mjs` left in the
+/// target folder, so a stale copy in the debug resources never hides a fresh build.
 pub(super) fn agent_binary(app: &tauri::AppHandle, arch: &str) -> Result<PathBuf, String> {
     use tauri::Manager;
     let relative = PathBuf::from("remote-agent")
         .join(arch)
         .join("mozaik-remote");
-    if let Ok(resources) = app.path().resource_dir() {
-        let shipped = resources.join(&relative);
-        if shipped.is_file() {
-            return Ok(shipped);
-        }
-    }
     #[cfg(debug_assertions)]
     {
         let built = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -131,6 +126,12 @@ pub(super) fn agent_binary(app: &tauri::AppHandle, arch: &str) -> Result<PathBuf
             .join(&relative);
         if built.is_file() {
             return Ok(built);
+        }
+    }
+    if let Ok(resources) = app.path().resource_dir() {
+        let shipped = resources.join(&relative);
+        if shipped.is_file() {
+            return Ok(shipped);
         }
     }
     Err(format!(

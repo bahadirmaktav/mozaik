@@ -20,7 +20,8 @@
     "benchmark:editor": "node scripts/benchmark-editor.mjs",
     "conpty": "node scripts/conpty.mjs",
     "tasks:sandbox": "node scripts/tasks-sandbox.mjs",
-    "package:windows": "tauri build --bundles nsis --config src-tauri/tauri.conpty.conf.json"
+    "package:windows": "node scripts/remote-agent.mjs --check && tauri build --bundles nsis --config src-tauri/tauri.conpty.conf.json --config src-tauri/tauri.remote.conf.json",
+    "package:linux": "node scripts/remote-agent.mjs --check && tauri build --bundles deb,appimage --config src-tauri/tauri.remote.conf.json"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6",

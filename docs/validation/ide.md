@@ -394,6 +394,14 @@ Run on Windows 11 with Docker Desktop 29.10.2 (linux/amd64), 2026-12-26, outside
   `~/.mozaik-server`, a file saved and read back in `/home/dev`, and the next connection copied
   nothing. The test used its own `known_hosts` and an empty config; the user's were untouched.
 
+- Packaging (2026-12-27): both agents built with `scripts/remote-agent.mjs` on Windows (aarch64
+  under Docker Desktop's emulation, about 6 minutes; `file`: x86_64 static-pie, aarch64
+  statically linked; the aarch64 one answered `--version` in an arm64 container), and
+  `npm run package:windows` made `Mozaik_0.30.0_x64-setup.exe` whose NSIS script installs both
+  as `remote-agent/<arch>/mozaik-remote`, byte for byte the built ones. Not yet run: the release
+  workflow's `agent` job, the Linux packages, and a Dev Containers or SSH connection from an
+  installed Mozaik.
+
 The user attached to a container in the app (2026-12-26). Not yet run in the app: opening and
 saving a remote file in a code editor, the IDE's Terminal view in a remote project, the Settings switch held while a remote project is open, Linux
 Wayland with Docker or Podman.

@@ -3,14 +3,33 @@
 // on any Linux target. Output: src-tauri/target/remote-agent/<arch>/mozaik-remote
 //
 //   node scripts/remote-agent.mjs [x86_64|aarch64]
+//   node scripts/remote-agent.mjs --check   (both are there, before packaging)
 //
-// Development only: Docker pulls the image on the first run. Releases build the agent in CI.
+// Docker pulls the image on the first run; aarch64 runs under Docker's emulation. Packages ship
+// both agents as resources (src-tauri/tauri.remote.conf.json); the release workflow builds them
+// once on Linux and hands them to the Windows and Linux packages.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 
-const arch = process.argv[2] ?? "x86_64";
+const root = resolve(import.meta.dirname, "..", "src-tauri");
 const platforms = { x86_64: "linux/amd64", aarch64: "linux/arm64" };
+const output = (arch) =>
+  join(root, "target", "remote-agent", arch, "mozaik-remote");
+
+if (process.argv[2] === "--check") {
+  const missing = Object.keys(platforms).filter((a) => !existsSync(output(a)));
+  if (missing.length) {
+    console.error(
+      `The remote agent is missing for ${missing.join(" and ")}; a package would ship without Dev Containers and Remote - SSH.\n` +
+        missing.map((a) => `  node scripts/remote-agent.mjs ${a}`).join("\n"),
+    );
+    process.exit(1);
+  }
+  process.exit(0);
+}
+
+const arch = process.argv[2] ?? "x86_64";
 if (!platforms[arch]) {
   console.error(`Unknown architecture ${arch}; use x86_64 or aarch64`);
   process.exit(2);
@@ -50,7 +69,6 @@ const env =
         PATH: `${dirname(docker)}${delimiter}${process.env.PATH}`,
       };
 
-const root = resolve(import.meta.dirname, "..", "src-tauri");
 const target = `/src/target/remote-agent/build-${arch}`;
 const run = spawnSync(
   docker,
@@ -92,7 +110,6 @@ if (!existsSync(built)) {
   console.error(`The build finished without ${built}`);
   process.exit(1);
 }
-const out = join(root, "target", "remote-agent", arch);
-mkdirSync(out, { recursive: true });
-copyFileSync(built, join(out, "mozaik-remote"));
-console.log(join(out, "mozaik-remote"));
+mkdirSync(dirname(output(arch)), { recursive: true });
+copyFileSync(built, output(arch));
+console.log(output(arch));

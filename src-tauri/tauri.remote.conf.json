@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "resources": {
+      "target/remote-agent/x86_64/mozaik-remote": "remote-agent/x86_64/mozaik-remote",
+      "target/remote-agent/aarch64/mozaik-remote": "remote-agent/aarch64/mozaik-remote"
+    }
+  }
+}

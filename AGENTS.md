@@ -163,6 +163,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 npm.cmd run tauri dev
 npm.cmd run package:windows
+node scripts/remote-agent.mjs x86_64   (and aarch64; Docker; before packaging)
 ```
 
 `npm run check` runs the format, lint, file size, type and unit test checks (`--rust` adds cargo

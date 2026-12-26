@@ -41,8 +41,31 @@ jobs:
   checks:
     needs: version
     uses: ./.github/workflows/ci.yml
+  # The remote agent of decision 058, a static musl binary for each Linux machine, built once
+  # here and shipped in both packages (arm64 under QEMU).
+  agent:
+    needs: version
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        arch: [x86_64, aarch64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        if: matrix.arch == 'aarch64'
+        with:
+          platforms: arm64
+      - run: node scripts/remote-agent.mjs ${{ matrix.arch }}
+      - name: Check the binary
+        run: file src-tauri/target/remote-agent/${{ matrix.arch }}/mozaik-remote | tee /dev/stderr | grep -Eq 'static(-pie)? linked|statically linked'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: remote-agent-${{ matrix.arch }}
+          path: src-tauri/target/remote-agent/${{ matrix.arch }}/mozaik-remote
+          if-no-files-found: error
+          retention-days: 7
   windows:
-    needs: [version, checks]
+    needs: [version, checks, agent]
     runs-on: windows-latest
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -54,6 +77,14 @@ jobs:
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: remote-agent-x86_64
+          path: src-tauri/target/remote-agent/x86_64
+      - uses: actions/download-artifact@v4
+        with:
+          name: remote-agent-aarch64
+          path: src-tauri/target/remote-agent/aarch64
       - run: npm run package:windows -- -- --locked
       - uses: actions/upload-artifact@v4
         with:
@@ -65,7 +96,7 @@ jobs:
   # failure leaves the Linux packages out of the draft, not the Windows installer. Ubuntu 22.04
   # keeps the AppImage's glibc old enough for most current distributions.
   linux:
-    needs: [version, checks]
+    needs: [version, checks, agent]
     runs-on: ubuntu-22.04
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -80,7 +111,15 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y build-essential file patchelf libwebkit2gtk-4.1-dev libssl-dev libdbus-1-dev librsvg2-dev
       - run: npm ci
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
-      - run: npm run tauri build -- --bundles deb,appimage -- --locked
+      - uses: actions/download-artifact@v4
+        with:
+          name: remote-agent-x86_64
+          path: src-tauri/target/remote-agent/x86_64
+      - uses: actions/download-artifact@v4
+        with:
+          name: remote-agent-aarch64
+          path: src-tauri/target/remote-agent/aarch64
+      - run: npm run package:linux -- -- --locked
       - uses: actions/upload-artifact@v4
         with:
           name: linux
