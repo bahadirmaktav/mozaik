@@ -59,7 +59,12 @@ impl ProjectSettings {
 }
 
 /// An existing directory, canonical, so the same folder always has the same key.
+/// What the IDE cannot do on a remote target yet (decision 058, later steps of its plan).
+pub const NOT_REMOTE: &str = "Not available in a remote project yet";
 pub fn root(path: &str) -> Result<PathBuf, String> {
+    if crate::remote::location(path).is_some() {
+        return Err(NOT_REMOTE.into());
+    }
     let path = Path::new(path)
         .canonicalize()
         .map_err(|e| format!("Project folder is missing or inaccessible: {e}"))?;
@@ -69,6 +74,9 @@ pub fn root(path: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
+    if crate::remote::location(path).is_some() {
+        return Err(NOT_REMOTE.into());
+    }
     let path = Path::new(path)
         .canonicalize()
         .map_err(|e| format!("File is missing or inaccessible: {e}"))?;
@@ -445,6 +453,18 @@ pub async fn project_open(
             folder.path().to_string_lossy().into_owned()
         }
     };
+    if crate::remote::location(&path).is_some() {
+        // Never remembered: a remote project opens only from its target, never at startup.
+        let root = blocking(move || crate::remote::files::folder(&path)).await?;
+        return Ok(Some(Opened {
+            name: crate::remote::location(&root)
+                .and_then(Result::ok)
+                .map(|l| crate::remote::name(l.path))
+                .unwrap_or_default(),
+            settings: settings_for(&app, Path::new(&root))?,
+            root,
+        }));
+    }
     let root = root(&path)?;
     let project = opened(&app, root)?;
     // Only a convenience for the next IDE: a failure here must not fail the opening.

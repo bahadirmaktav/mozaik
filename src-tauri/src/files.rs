@@ -208,11 +208,8 @@ pub fn encode(text: &str, bom: bool, ending: &str, encoding: &str) -> Result<Vec
     output.extend(encode_body(&content, encoding)?);
     Ok(output)
 }
-pub fn save(
-    path: &Path,
-    request: &SaveRequest,
-    expected: Option<&str>,
-) -> Result<FileData, String> {
+/// The bytes a save writes, already read back as the same text, and their encoding.
+pub fn prepare(path: &Path, request: &SaveRequest) -> Result<(Vec<u8>, &'static Encoding), String> {
     let output = encode(
         &request.text,
         request.bom,
@@ -221,6 +218,14 @@ pub fn save(
     )?;
     let encoding = encoding(&request.encoding)?;
     decode_as(path, &output, Some(encoding))?;
+    Ok((output, encoding))
+}
+pub fn save(
+    path: &Path,
+    request: &SaveRequest,
+    expected: Option<&str>,
+) -> Result<FileData, String> {
+    let (output, encoding) = prepare(path, request)?;
     // Serialize Mozaik writers across windows and processes. Non-cooperating external
     // writers are detected by content hash immediately before replacement.
     files_core::replace(&lock_directory(), path, expected, &output)?;
@@ -256,11 +261,17 @@ async fn blocking<T: Send + 'static>(
 #[tauri::command]
 pub async fn read_file(path: String, encoding: Option<String>) -> Result<FileData, String> {
     let chosen = encoding.as_deref().map(self::encoding).transpose()?;
+    if crate::remote::location(&path).is_some() {
+        return blocking(move || crate::remote::files::read(&path, chosen)).await;
+    }
     blocking(move || read_as(Path::new(&path), chosen)).await
 }
 #[tauri::command]
 pub async fn open_file(path: Option<String>) -> Result<Option<FileData>, String> {
     let path = match path {
+        Some(path) if crate::remote::location(&path).is_some() => {
+            return blocking(move || crate::remote::files::read(&path, None).map(Some)).await;
+        }
         Some(path) => PathBuf::from(path),
         None => match rfd::AsyncFileDialog::new()
             .set_title("Open text file")
@@ -289,7 +300,11 @@ pub async fn check_file(
     revision: Option<String>,
 ) -> Result<Option<FileData>, String> {
     blocking(move || {
-        let file = read(Path::new(&path))?;
+        let file = if crate::remote::location(&path).is_some() {
+            crate::remote::files::read(&path, None)?
+        } else {
+            read(Path::new(&path))?
+        };
         Ok(if Some(&file.revision) == revision.as_ref() {
             None
         } else {
@@ -300,6 +315,11 @@ pub async fn check_file(
 }
 #[tauri::command]
 pub async fn save_file(request: SaveRequest) -> Result<Option<FileData>, String> {
+    if let Some(path) = request.path.clone()
+        && crate::remote::location(&path).is_some()
+    {
+        return blocking(move || crate::remote::files::save(&path, &request).map(Some)).await;
+    }
     let (path, expected) = if let Some(path) = &request.path {
         (PathBuf::from(path), request.revision.clone())
     } else {

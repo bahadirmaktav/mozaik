@@ -31,6 +31,7 @@ import {
   statusProject,
 } from "../../plugins/ide/panels";
 import { markEmptyArea, type PickItem } from "../../plugins/ide/editor/editors";
+import { abandon } from "../../plugins/ide/remote";
 import {
   openFolder,
   allProjects,
@@ -97,7 +98,8 @@ export function createIdes({
    * Add to Workspace: IDE in the palette: Empty Project, then the folders opened last
    * (newest first), so a project opens in one step.
    */
-  async function addIde(mode: AddMode) {
+  async function addIde(mode: AddMode, remote?: string) {
+    if (remote !== undefined) return addRemoteIde(remote);
     // Ctrl+Shift+Enter in a window that is already in use, past the IDE limit too: the
     // chosen project opens in a new window of its own.
     if (mode === "window" && allPanels(state.current).length)
@@ -128,6 +130,20 @@ export function createIdes({
     const late = refusal(ideProject);
     if (late) return report(late);
     await create(mode, ideProject, false, { root });
+  }
+  /** A folder on a remote target (Dev Containers) as a new IDE of this window. */
+  async function addRemoteIde(root: string) {
+    const refused = refusal(ideProject);
+    if (refused) {
+      abandon(root);
+      return report(refused);
+    }
+    try {
+      await create("auto", ideProject, false, { root });
+    } catch (error) {
+      abandon(root);
+      report(error);
+    }
   }
   /** Add to Workspace: IDE in a new window: a folder, then the window with its IDE. */
   async function ideInNewWindow() {

@@ -42,7 +42,7 @@ and network" there.
   of its panel (a plain tree that opens, creates, renames, moves and trashes files), but no
   language features or Git there.
 
-- Remote targets (`docs/decisions/058-remote-targets.md`, accepted, not implemented): the
+- Remote targets (`docs/decisions/058-remote-targets.md`, first step implemented): the
   Dev Containers and Remote - SSH features open an IDE project on a Linux container or SSH
   host through the `mozaik-remote` agent. The target belongs to the project; the coding agent
   panels are unavailable in a remote project. Remote files keep every save, revision,
@@ -57,7 +57,9 @@ and network" there.
   `agents.ts` and `AgentPanel.tsx` (Claude Code, Codex and OpenCode sessions; minimized, the panel
   leaves the layout and the sessions go on), `agentSaved.ts` (the sessions a project was left with;
   nothing of it may hold or fail the IDE's opening), `quick.ts` (the palette's file and symbol modes),
-  `channels.ts` and `Output.tsx`, `features.ts`, `IdeSettings.tsx`, pure `model.ts`.
+  `channels.ts` and `Output.tsx`, `features.ts`, `IdeSettings.tsx`, pure `model.ts`, `remote.ts`
+  (Dev Containers: attach, the agent's copy after confirmation, the folder walk, disconnecting
+  targets no project uses).
 - `project/`: `projects.ts` (per-panel root, lazy tree, Git state, search), the sidebar
   `Project.tsx` with `Explorer.tsx`, `Search.tsx`, `SourceControl.tsx`, `Outline.tsx`;
   `refresh.ts` (server refresh requests).
@@ -110,6 +112,10 @@ and network" there.
   protocol positions and SHA-256 checks before fixes apply.
 - `src-tauri/src/ide/agent_sessions.rs`: which agent conversations a project was left with, which
   process shows them, and whether their files are still there (decision 057).
+- `src-tauri/src/remote.rs` with `remote/`: `mozaik-remote://` locations, the connected targets,
+  `docker.rs` (the CLI with fixed argument vectors, hex container ids, the agent copied as a tar
+  stream), `files.rs` (remote read, save, listing with `files.rs`'s decoding). Local IDE
+  commands refuse remote roots with `NOT_REMOTE` (`ide/project.rs`), as does `directory::resolve`.
 - `src-tauri/src/ide/coverage.rs`: the coverage report chosen per project in a native dialog
   (path in app data `coverage.json`), read with a size limit, and source file times.
 

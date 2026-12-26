@@ -13,7 +13,7 @@ import {
 } from "../../../services/ide";
 import { message } from "../editor/editors";
 import { sortEntries, type Entry } from "../../../lib/tree";
-import { join, parent, pathKey, within } from "../../../lib/paths";
+import { isRemote, join, parent, pathKey, within } from "../../../lib/paths";
 import { enabled, onFeatures } from "../features";
 import { onFileHistory } from "../../../files/history";
 
@@ -245,8 +245,9 @@ const gitRequests = new Map<string, number>();
 export async function refreshGit(id: string) {
   const root = projects.get(id)?.root;
   if (!root) return;
-  // Source Control turned off (Settings → IDE → Features): no Git command runs.
-  if (!enabled("sourceControl")) {
+  // Source Control turned off (Settings → IDE → Features), or a remote project, whose Git
+  // comes in a later step of decision 058: no Git command runs.
+  if (!enabled("sourceControl") || isRemote(root)) {
     if (projects.get(id)?.git) update(id, { git: null });
     return;
   }
@@ -339,7 +340,8 @@ export async function openFolder(id: string, path: string | null = null) {
   // `.git` changes (commits, checkouts) refresh the branch and states.
   watch(id, join(opened.root, ".git"), true);
   // Not awaited: the project opens whatever becomes of its old agent sessions.
-  if (enabled("agents")) loadSaved(id, opened.root);
+  // Coding agents never run on a remote target (decision 058).
+  if (enabled("agents") && !isRemote(opened.root)) loadSaved(id, opened.root);
   await Promise.all([load(id, opened.root), refreshGit(id)]);
   return true;
 }

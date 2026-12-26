@@ -2,6 +2,15 @@
 const VERBATIM = /^\\\\\?\\(?=[A-Za-z]:)/;
 const windows = (path: string) => /^(\\\\\?\\)?[A-Za-z]:/.test(path);
 
+/** A path on a remote target (`docs/decisions/058-remote-targets.md`):
+ * `mozaik-remote://<target>/<absolute POSIX path>`; the helpers here treat it as POSIX. */
+export const REMOTE = "mozaik-remote://";
+export const isRemote = (path: string | null | undefined) =>
+  Boolean(path?.startsWith(REMOTE));
+/** The target a remote path is on. */
+export const remoteTarget = (path: string) =>
+  path.slice(REMOTE.length).split("/")[0];
+
 /** A comparable key: one spelling per file (canonical prefix, separators, Windows case). */
 export function pathKey(path: string) {
   if (!windows(path)) return path.replace(/\/+$/, "") || "/";

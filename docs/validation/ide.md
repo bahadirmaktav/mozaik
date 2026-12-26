@@ -348,3 +348,29 @@ inside a Git repository, plus one folder without Git. Note the clangd version.
    list and the others open.
 6. Start two new Codex sessions and send a message in both at once: they return on their own conversations
    or on Codex's list, never on each other's.
+
+## Dev Containers, first step (decision 058)
+
+Run on Windows 11 with Docker Desktop 29.10.2 (linux/amd64), 2026-12-26, outside the app:
+
+- `node scripts/remote-agent.mjs` built the agent in `rust:1-alpine`; `files-core` and
+  `mozaik-remote` tests passed on Linux in that container as well as on Windows.
+- `remote::tests::container_attach_install_and_files` (ignored test, run by hand) passed against an
+  `alpine:3` container as root and as uid 1000: an agent build not yet copied is reported missing,
+  `docker cp -` places it (0755, `locks` 1777), the attach answers, a windows-1254 CRLF file saves
+  and reads back byte for byte, a stale save is refused, listing and folder resolution work, and a
+  disconnected target reports that instead of failing silently.
+
+Not yet run in the app: the palette flow (Attach, Copy Agent, folder walk), opening and saving a
+remote file in a code editor, the Settings switch held while a remote project is open, Linux
+Wayland with Docker or Podman.
+
+1. Start a container (`docker run -d --name dev gcc:15 sleep infinity`), run Dev Containers: Attach
+   to Running Container…, choose it, confirm Copy Agent, walk to a folder and open it. A new IDE shows
+   the container's folder.
+2. Open a file, edit it, save: the container's file changes and keeps its mode; change it in the
+   container (`docker exec`) and save again: Mozaik refuses and keeps the edits.
+3. Git, language servers, builds, search and Explorer changes say "Not available in a remote
+   project yet"; nothing is created on the local disk.
+4. Settings → IDE → Features: Dev Containers cannot be turned off while the IDE is open; close it,
+   the agent process ends, and the switch works.

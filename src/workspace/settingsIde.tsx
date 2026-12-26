@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
 import { type Item, FONT_SIZES, type Draft, type Tab } from "./settingsParts";
-import { FEATURES } from "../plugins/ide/features";
+import { busy, FEATURES } from "../plugins/ide/features";
 import {
   MINIMAP_WIDTH,
   MINIMAP_SCALES,
@@ -80,6 +80,10 @@ export function ideSettings({
     ...FEATURES.map((feature): Item => {
       const off = draft.preferences.ideDisabledFeatures;
       const needs = FEATURES.filter((f) => feature.needs?.includes(f.id));
+      // A feature in use (a remote project open) is turned off only after it is closed.
+      const held = off.includes(feature.id)
+        ? null
+        : (busy.get(feature.id)?.() ?? null);
       const set = (on: boolean) =>
         setDraft({
           ...draft,
@@ -94,9 +98,13 @@ export function ideSettings({
         tab: "ide",
         section: "Features",
         label: feature.name,
-        description: needs.length
-          ? `${feature.description} Needs ${needs.map((f) => f.name).join(" or ")}.`
-          : feature.description,
+        description: [
+          feature.description,
+          needs.length ? `Needs ${needs.map((f) => f.name).join(" or ")}.` : "",
+          held ?? "",
+        ]
+          .filter(Boolean)
+          .join(" "),
         keywords: "feature extension plugin enable disable turn off",
         control: (
           <input
@@ -104,7 +112,8 @@ export function ideSettings({
             aria-label={feature.name}
             checked={!off.includes(feature.id)}
             disabled={
-              needs.length > 0 && needs.every((f) => off.includes(f.id))
+              Boolean(held) ||
+              (needs.length > 0 && needs.every((f) => off.includes(f.id)))
             }
             onChange={(e) => set(e.target.checked)}
           />

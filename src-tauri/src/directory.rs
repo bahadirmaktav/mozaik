@@ -72,6 +72,10 @@ pub fn resolve(input: &str) -> Result<PathBuf, String> {
     if input.is_empty() || input.contains('\0') {
         return Err("Enter a folder path".into());
     }
+    // A remote target's files change only through its agent (decision 058).
+    if crate::remote::location(input).is_some() {
+        return Err(crate::ide::project::NOT_REMOTE.into());
+    }
     let path = if input == "~" {
         home()?
     } else if let Some(rest) = input
@@ -243,6 +247,9 @@ pub async fn read_directory(
 ) -> Result<Listing, String> {
     blocking(move || {
         let requested = match path {
+            Some(path) if crate::remote::location(&path).is_some() => {
+                return crate::remote::files::listing(&path, fallback);
+            }
             Some(path) => resolve(&path)?,
             None => {
                 match crate::preferences::start_folder(&app, crate::preferences::Start::FileManager)

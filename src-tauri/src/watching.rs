@@ -87,6 +87,13 @@ pub fn watch_document(
     id: String,
     path: Option<String>,
 ) -> Result<(), String> {
+    // Remote folders are not watched yet (decision 058); the id's old watch is released.
+    if path
+        .as_deref()
+        .is_some_and(|p| crate::remote::location(p).is_some())
+    {
+        return state.set(window.label(), id, None);
+    }
     let new = path
         .map(|p| {
             PathBuf::from(p)
@@ -105,6 +112,13 @@ pub fn watch_directory(
     id: String,
     path: Option<String>,
 ) -> Result<(), String> {
+    // Remote folders are not watched yet (decision 058); the id's old watch is released.
+    if path
+        .as_deref()
+        .is_some_and(|p| crate::remote::location(p).is_some())
+    {
+        return state.set(window.label(), id, None);
+    }
     let new = path.map(|p| crate::directory::resolve(&p)).transpose()?;
     state.set(window.label(), id, new)
 }

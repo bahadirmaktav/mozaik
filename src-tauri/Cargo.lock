@@ -2331,6 +2331,7 @@ dependencies = [
  "fs2",
  "ignore",
  "libc",
+ "mozaik-remote",
  "notify",
  "open",
  "portable-pty",

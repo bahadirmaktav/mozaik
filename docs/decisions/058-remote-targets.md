@@ -1,7 +1,9 @@
 # 058: Remote targets: Dev Containers and Remote - SSH
 
-Status: accepted, not implemented (user's request, 2026-12-26). Specification:
-`.plans/tessera-v0.9-remote-plan.md`. Until it ships, the IDE runs on local folders only.
+Status: accepted; first step implemented (user's request, 2026-12-26): Dev Containers attach
+to a running container, its files read, saved and listed. Git, language servers, builds,
+debugging, terminals, search, Explorer changes, `devcontainer.json` and SSH come next.
+Specification: `.plans/tessera-v0.9-remote-plan.md`.
 
 The user asked for what VS Code's Dev Containers and Remote - SSH extensions do, built into the
 IDE. This lifts three items of the former "do not add" list in `docs/agents/boundaries.md`:

@@ -19,7 +19,8 @@ export type Feature =
   | "analysis"
   | "sonarqube"
   | "todos"
-  | "agents";
+  | "agents"
+  | "devContainers";
 
 export const FEATURES: {
   id: Feature;
@@ -97,7 +98,15 @@ export const FEATURES: {
     description:
       "Buttons and commands that run claude, codex or opencode in a terminal beside the code.",
   },
+  {
+    id: "devContainers",
+    name: "Dev Containers",
+    description:
+      "Open a folder in a running Linux container, as VS Code's Dev Containers does (Docker).",
+  },
 ];
+/** Why a feature cannot be turned off now (an open remote project), or null. */
+export const busy = new Map<Feature, () => string | null>();
 const IDS = new Set<string>(FEATURES.map((f) => f.id));
 
 let off = new Set<Feature>();

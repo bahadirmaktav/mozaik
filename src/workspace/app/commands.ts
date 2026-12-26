@@ -16,6 +16,7 @@ import {
 import type { SettingsTab } from "../settingsParts";
 import { windowBackend } from "../../services/windows";
 import { enabled } from "../../plugins/ide/features";
+import { attachContainer } from "../../plugins/ide/remote";
 import { AGENTS } from "../../plugins/ide/agents";
 import { moduleCommands } from "../commands";
 import { commands as cmakeCommands } from "../../plugins/ide/build/cmake";
@@ -36,7 +37,8 @@ import { type Preferences } from "../../services/preferences";
 /** What the palette's commands need from the App. */
 interface CommandsContext {
   addable: () => PluginDefinition[];
-  addIde: (mode: AddMode) => Promise<void>;
+  /** With `remote`, that folder of a remote target (Dev Containers) as a new IDE. */
+  addIde: (mode: AddMode, remote?: string) => Promise<void>;
   bound: { module: FileModule; item: BoundFile } | undefined;
   chooseCppTheme: () => Promise<void>;
   chooseIconTheme: () => Promise<void>;
@@ -336,6 +338,18 @@ export function appCommands({
     ...(ide && enabled("coverage") ? coverageCommands() : []),
     ...(ide && enabled("analysis") ? analysisCommands() : []),
     ...(ide && enabled("sonarqube") ? sonarCommands() : []),
+    ...(palette !== null && enabled("devContainers")
+      ? [
+          {
+            id: "remote.attach",
+            label: "Dev Containers: Attach to Running Container…",
+            run: () =>
+              void attachContainer().then((root) =>
+                root ? addIde("auto", root) : undefined,
+              ),
+          },
+        ]
+      : []),
     ...((ide && enabled("debugging")) || (palette !== null && isDebugging())
       ? debugCommands(editorLine())
       : []),

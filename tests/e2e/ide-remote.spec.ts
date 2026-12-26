@@ -1,0 +1,120 @@
+import { test, expect, type Page } from "@playwright/test";
+import { start, fake, tree, code, openFile } from "./ide-support";
+
+// Dev Containers (decision 058) with a fake container: the palette flow, the agent's copy
+// after confirmation, the folder walk and a remote file opened through the same document
+// commands. Docker, the agent and its protocol are covered by the Rust tests.
+const ROOT = "mozaik-remote://container-0123456789ab";
+
+async function fakeContainer(page: Page) {
+  await page.evaluate(async (root) => {
+    const loaded = (path: string) =>
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find((url) => new URL(url).pathname === path) ?? path;
+    const remote = (await import(loaded("/src/services/remote.ts")))
+      .remoteBackend;
+    const ide = (await import(loaded("/src/services/ide.ts"))).ideBackend;
+    const state = (window as any).__ide;
+    state.folders.add(`${root}/`);
+    state.folders.add(`${root}/work`);
+    state.folders.add(`${root}/work/src`);
+    state.write(`${root}/work/src/main.c`, "int main(void) { return 0; }\n");
+    const calls: string[] = [];
+    let installed = false;
+    Object.assign(state, { remoteCalls: calls });
+    remote.containers = async () => [
+      {
+        id: "0123456789abcdef",
+        name: "app-dev",
+        image: "gcc:15",
+        status: "Up 2 minutes",
+      },
+    ];
+    remote.attach = async (id: string) => {
+      calls.push(`attach ${id}`);
+      return installed
+        ? {
+            status: "connected",
+            target: "container-0123456789ab",
+            label: "Container: app-dev",
+            folder: "/work",
+          }
+        : { status: "needsAgent" };
+    };
+    remote.install = async (id: string) => {
+      calls.push(`install ${id}`);
+      installed = true;
+    };
+    remote.disconnect = async (target: string) =>
+      void calls.push(`disconnect ${target}`);
+    const open = ide.open;
+    ide.open = async (path: string | null) =>
+      path?.startsWith("mozaik-remote://")
+        ? {
+            root: path,
+            name: path.slice(path.lastIndexOf("/") + 1),
+            settings: {
+              formatOnSave: false,
+              tabSize: 4,
+              insertSpaces: true,
+              exclude: [],
+            },
+          }
+        : open(path);
+  }, ROOT);
+}
+
+async function palette(page: Page, label: string) {
+  await page.keyboard.press("Control+Shift+p");
+  await page.keyboard.type(label);
+  await page
+    .getByRole("dialog", { name: "Command palette" })
+    .getByRole("option", { name: label, exact: true })
+    .click();
+}
+
+test("a running container's folder opens as an IDE after the agent is copied", async ({
+  page,
+}) => {
+  await start(page);
+  await fakeContainer(page);
+  await palette(page, "Dev Containers: Attach to Running Container…");
+  await page.getByRole("option", { name: /^app-dev/ }).click();
+  // Nothing is copied into the container without the user's yes.
+  await page.getByRole("button", { name: "Copy Agent" }).click();
+  await page.getByRole("option", { name: /^Open This Folder/ }).click();
+
+  await expect(
+    tree(page).getByRole("treeitem", { name: /^src/ }),
+  ).toBeVisible();
+  await openFile(page, "src", "main.c");
+  // Read through the remote path (saving needs the desktop app's save_file; the Rust
+  // container test covers it).
+  await expect(code(page, "main.c")).toContainText("int main(void)");
+  expect(await fake(page).then((f) => f.remoteCalls)).toEqual([
+    "attach 0123456789abcdef",
+    "install 0123456789abcdef",
+    "attach 0123456789abcdef",
+  ]);
+});
+
+test("a cancelled folder choice closes the container's connection", async ({
+  page,
+}) => {
+  await start(page);
+  await fakeContainer(page);
+  await page.evaluate(() => ((window as any).__ide.remoteCalls.length = 0));
+  await palette(page, "Dev Containers: Attach to Running Container…");
+  await page.getByRole("option", { name: /^app-dev/ }).click();
+  await page.getByRole("button", { name: "Copy Agent" }).click();
+  await expect(
+    page.getByRole("option", { name: /^Open This Folder/ }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect
+    .poll(() => fake(page).then((f) => f.remoteCalls))
+    .toContain("disconnect container-0123456789ab");
+  await expect(tree(page)).toHaveCount(0);
+});

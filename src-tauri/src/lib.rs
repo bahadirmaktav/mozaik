@@ -14,6 +14,7 @@ mod pins;
 mod plantuml;
 mod preferences;
 mod recovery;
+mod remote;
 mod rename;
 mod requests;
 mod secrets;
@@ -287,6 +288,11 @@ pub fn run() {
             files::read_file,
             files::save_file,
             files::check_file,
+            remote::remote_containers,
+            remote::remote_attach,
+            remote::remote_install,
+            remote::remote_targets,
+            remote::remote_disconnect,
             recovery::write_snapshot,
             recovery::remove_snapshot,
             recovery::clear_snapshots,
