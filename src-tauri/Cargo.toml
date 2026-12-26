@@ -5,6 +5,8 @@ description = "An offline, tiled desktop workspace"
 authors = ["Mozaik contributors"]
 license = "GPL-3.0-or-later"
 edition = "2024"
+# The workspace also builds the remote agent's binary; `cargo run` (tauri dev) starts Mozaik.
+default-run = "mozaik"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
