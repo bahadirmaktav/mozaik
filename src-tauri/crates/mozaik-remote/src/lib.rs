@@ -6,3 +6,4 @@ pub mod client;
 pub mod frame;
 pub mod message;
 pub mod process;
+pub mod watch;

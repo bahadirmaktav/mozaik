@@ -16,6 +16,7 @@ pub mod lsp;
 pub mod search;
 mod tar;
 pub mod terminal;
+pub mod watching;
 
 use mozaik_remote::client::Connection;
 use serde::Serialize;
@@ -193,7 +194,12 @@ pub async fn remote_attach(app: tauri::AppHandle, container: String) -> Result<A
     blocking(move || {
         let info = docker::inspect(&container)?;
         let agent = std::fs::read(agent_binary(&app, &info.arch)?).map_err(|e| e.to_string())?;
-        attach(info, &agent)
+        let attached = attach(info, &agent)?;
+        // Its watched folders' changes reach the windows as local ones do.
+        if let Attached::Connected { target, .. } = &attached {
+            watching::report(&app, target)?;
+        }
+        Ok(attached)
     })
     .await
 }
@@ -425,6 +431,21 @@ mod tests {
             serde_json::to_value(search::replace(&folder, &query, "delta", &targets).unwrap())
                 .unwrap();
         assert!(stale[0]["error"].is_string());
+        // A watched folder reports a file written outside Mozaik.
+        let (heard, changes) = std::sync::mpsc::channel();
+        connection
+            .connection
+            .on_changes(move |paths| drop(heard.send(paths)));
+        let watch = connection.connection.watch("/tmp/mozaik-test").unwrap();
+        container_sh("echo x > /tmp/mozaik-test/outside.txt").unwrap();
+        let changed = changes
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap();
+        assert!(
+            changed.iter().any(|p| p == "/tmp/mozaik-test/outside.txt"),
+            "{changed:?}"
+        );
+        connection.connection.unwatch(watch).unwrap();
         // A shell on a terminal in the project folder, as the IDE's Terminal view starts it.
         let (sender, events) = std::sync::mpsc::channel();
         let shell = super::target(&target).unwrap();

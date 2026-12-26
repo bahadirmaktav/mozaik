@@ -170,6 +170,7 @@ fn start_argument(args: &[String], cwd: &std::path::Path) -> Option<Result<Start
 /// Ends everything a window owns; its renderer is gone or about to start over.
 fn release_window(app: &tauri::AppHandle, label: &str) {
     app.state::<watching::Watches>().remove_window(label);
+    remote::watching::remove_window(label);
     app.state::<terminal::TerminalSessions>()
         .close_window(label);
     app.state::<ide::agent_sessions::AgentSessions>()

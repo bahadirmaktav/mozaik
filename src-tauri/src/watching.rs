@@ -87,13 +87,16 @@ pub fn watch_document(
     id: String,
     path: Option<String>,
 ) -> Result<(), String> {
-    // Remote folders are not watched yet (decision 058); the id's old watch is released.
-    if path
+    // A remote document's folder is watched on its target (decision 058).
+    if let Some(file) = path
         .as_deref()
-        .is_some_and(|p| crate::remote::location(p).is_some())
+        .filter(|p| crate::remote::location(p).is_some())
     {
-        return state.set(window.label(), id, None);
+        state.set(window.label(), id.clone(), None)?;
+        let folder = file.rsplit_once('/').map_or(file, |(folder, _)| folder);
+        return crate::remote::watching::set(window.label(), &id, Some(folder));
     }
+    crate::remote::watching::set(window.label(), &id, None)?;
     let new = path
         .map(|p| {
             PathBuf::from(p)
@@ -112,13 +115,15 @@ pub fn watch_directory(
     id: String,
     path: Option<String>,
 ) -> Result<(), String> {
-    // Remote folders are not watched yet (decision 058); the id's old watch is released.
-    if path
+    // A remote folder is watched on its target (decision 058).
+    if let Some(folder) = path
         .as_deref()
-        .is_some_and(|p| crate::remote::location(p).is_some())
+        .filter(|p| crate::remote::location(p).is_some())
     {
-        return state.set(window.label(), id, None);
+        state.set(window.label(), id.clone(), None)?;
+        return crate::remote::watching::set(window.label(), &id, Some(folder));
     }
+    crate::remote::watching::set(window.label(), &id, None)?;
     let new = path.map(|p| crate::directory::resolve(&p)).transpose()?;
     state.set(window.label(), id, new)
 }

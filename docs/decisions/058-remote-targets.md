@@ -5,7 +5,7 @@ to a running container, its files read, saved and listed, the IDE's terminals ru
 user's shell there, CMake configures, builds, cleans and runs targets there, CTest lists and
 runs the tests, the target's GDB debugs them, its clangd serves the code editors and its Git
 backs Source Control; the Explorer creates, renames and deletes there, and quick open, project
-search, replace and TODOs work on its files. Debug configurations
+search, replace and TODOs work on its files, and its watched folders report outside changes. Debug configurations
 (`debug.json`), rust-analyzer, copy and move between places, Git, language servers, search, Explorer changes, `devcontainer.json` and SSH come
 next.
 Specification: `.plans/tessera-v0.9-remote-plan.md`.
@@ -77,6 +77,10 @@ SSH management, remote or container builds, and remote or container debugging, f
   and the agent; the agent reads UTF-8 files only and counts the others as skipped, where a
   local search also reads legacy encodings. Replace reads and saves each file through the agent
   with the local revision check.
+- **Watching on a target.** The agent watches the folders the IDE shows and the documents'
+  folders with inotify, non-recursively as a local watch does, and its changes reach the
+  windows as `disk-change` with remote paths: clean documents reload, dirty ones keep their
+  edits and get the conflict choice.
 - **Git on a target** runs the same fixed commands with the same settings (`ide::git::Top`):
   `core.fsmonitor` off, the repository's own clean filters off for status, no prompts or
   optional locks, pathspecs checked lexically against the repository folder.

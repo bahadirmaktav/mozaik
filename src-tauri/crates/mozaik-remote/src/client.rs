@@ -40,6 +40,8 @@ struct Pending {
     handlers: HashMap<u64, Handler>,
     /// Events of a process whose `spawn` has not returned yet.
     early: HashMap<u64, Vec<Event>>,
+    /// Hears the changes in watched folders.
+    changes: Option<Box<dyn FnMut(Vec<String>) + Send>>,
 }
 impl Pending {
     fn deliver(&mut self, process: u64, event: Event) {
@@ -80,6 +82,14 @@ impl Connection {
                     break;
                 };
                 if reply.id == 0 {
+                    if let Reply::Changed { paths } = reply.message {
+                        if let Ok(mut pending) = shared.lock()
+                            && let Some(changes) = pending.changes.as_mut()
+                        {
+                            changes(paths);
+                        }
+                        continue;
+                    }
                     let (process, event) = match reply.message {
                         Reply::Output {
                             process,
@@ -297,6 +307,24 @@ impl Connection {
             Reply::Searched { result } => Ok(result),
             other => Err(unexpected(&other)),
         }
+    }
+    /// `handler` hears every change of the watched folders, from the reader thread.
+    pub fn on_changes(&self, handler: impl FnMut(Vec<String>) + Send + 'static) {
+        if let Ok(mut pending) = self.pending.lock() {
+            pending.changes = Some(Box::new(handler));
+        }
+    }
+    pub fn watch(&self, folder: &str) -> Result<u64, String> {
+        let request = Request::Watch {
+            folder: folder.into(),
+        };
+        match self.call(request, &[])?.0 {
+            Reply::Watching { watch } => Ok(watch),
+            other => Err(unexpected(&other)),
+        }
+    }
+    pub fn unwatch(&self, watch: u64) -> Result<(), String> {
+        self.done(Request::Unwatch { watch }, &[])
     }
     pub fn create(&self, path: &str, folder: bool) -> Result<(), String> {
         let request = Request::Create {

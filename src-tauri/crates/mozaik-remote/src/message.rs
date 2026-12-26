@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// Raised when a message changes meaning. Both sides come from one build, so a mismatch means
 /// an old agent was left on the target.
-pub const PROTOCOL: u32 = 10;
+pub const PROTOCOL: u32 = 11;
 
 /// A request or reply with the id that pairs them.
 #[derive(Debug, Serialize, Deserialize)]
@@ -57,6 +57,13 @@ pub enum Request {
         root: String,
         query: Query,
         exclude: Vec<String>,
+    },
+    /// Watches a folder (not its subfolders) until `Unwatch`.
+    Watch {
+        folder: String,
+    },
+    Unwatch {
+        watch: u64,
     },
     /// Creates an empty file or a folder; fails when anything is there.
     Create {
@@ -158,6 +165,13 @@ pub enum Reply {
     },
     Searched {
         result: Searched,
+    },
+    Watching {
+        watch: u64,
+    },
+    /// Unasked, with id 0: paths in watched folders changed; none means anything may have.
+    Changed {
+        paths: Vec<String>,
     },
     Spawned {
         process: u64,

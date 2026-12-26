@@ -377,7 +377,8 @@ Run on Windows 11 with Docker Desktop 29.10.2 (linux/amd64), 2026-12-26, outside
   unstage, discard and the log through the IDE's commands, and a `..` path refused as a pathspec;
   Explorer: a file and a folder created, a rename refused onto an existing name and done to a
   free one, the items reported without Trash and deleted; the project's file list, a search (its
-  remote path, two matches), a replace with the searched revision, and a stale replace refused.
+  remote path, two matches), a replace with the searched revision, and a stale replace refused;
+  a watched folder reported a file written by `docker exec` outside Mozaik.
 
 The user attached to a container in the app (2026-12-26). Not yet run in the app: opening and
 saving a remote file in a code editor, the IDE's Terminal view in a remote project, the Settings switch held while a remote project is open, Linux
@@ -406,5 +407,7 @@ Wayland with Docker or Podman.
    comparisons open and the graph shows the history. The Explorer creates, renames and deletes
    (one Delete permanently answer after Move to Trash) files and folders in the container. Go to
    File, Search (with Replace All on closed and open files) and the TODOs view find its files.
+   A file changed in the container (`docker exec`) reloads in a clean editor and offers the
+   conflict choice in a dirty one; a file added there appears in the Explorer.
 6. Settings → IDE → Features: Dev Containers cannot be turned off while the IDE is open; close it,
    the agent process ends, and the switch works.

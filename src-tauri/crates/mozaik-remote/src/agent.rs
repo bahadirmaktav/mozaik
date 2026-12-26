@@ -5,6 +5,7 @@ use crate::{
     frame,
     message::{Entry, Envelope, Kind, Meta, PROTOCOL, Reply, Request},
     process::{Out, Processes, send},
+    watch::Watches,
 };
 use std::{
     fs,
@@ -30,16 +31,17 @@ impl Agent {
     /// Serves until `input` ends; then every process it started is hung up.
     pub fn serve(&self, input: impl Read, output: impl Write + Send + 'static) -> io::Result<()> {
         let out: Out = std::sync::Arc::new(std::sync::Mutex::new(Box::new(output)));
-        let served = self.requests(input, &out);
+        let watches = Watches::new(&out);
+        let served = self.requests(input, &out, &watches);
         self.processes.shutdown();
         served
     }
 
-    fn requests(&self, mut input: impl Read, out: &Out) -> io::Result<()> {
+    fn requests(&self, mut input: impl Read, out: &Out, watches: &Watches) -> io::Result<()> {
         while let Some((header, body)) = frame::read(&mut input)? {
             let (id, reply, body) = match serde_json::from_slice::<Envelope<Request>>(&header) {
                 Ok(request) => {
-                    let (reply, body) = match self.handle(request.message, body, out) {
+                    let (reply, body) = match self.handle(request.message, body, out, watches) {
                         Ok(answer) => answer,
                         Err(message) => (Reply::Error { message }, Vec::new()),
                     };
@@ -67,6 +69,7 @@ impl Agent {
         request: Request,
         body: Vec<u8>,
         out: &Out,
+        watches: &Watches,
     ) -> Result<(Reply, Vec<u8>), String> {
         Ok(match request {
             Request::Hello { protocol } => {
@@ -145,6 +148,14 @@ impl Agent {
                         files_core::search::utf8_text(b)
                     })?;
                 (Reply::Searched { result }, Vec::new())
+            }
+            Request::Watch { folder } => {
+                let watch = watches.watch(absolute(&folder)?.to_string_lossy().as_ref())?;
+                (Reply::Watching { watch }, Vec::new())
+            }
+            Request::Unwatch { watch } => {
+                watches.unwatch(watch);
+                (Reply::Done, Vec::new())
             }
             Request::Create { path, folder } => {
                 let path = absolute(&path)?;
