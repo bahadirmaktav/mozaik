@@ -20,7 +20,8 @@ export type Feature =
   | "sonarqube"
   | "todos"
   | "agents"
-  | "devContainers";
+  | "devContainers"
+  | "remoteSsh";
 
 export const FEATURES: {
   id: Feature;
@@ -103,6 +104,12 @@ export const FEATURES: {
     name: "Dev Containers",
     description:
       "Open a folder in a running Linux container, as VS Code's Dev Containers does (Docker).",
+  },
+  {
+    id: "remoteSsh",
+    name: "Remote - SSH",
+    description:
+      "Open a folder on a Linux host over SSH, as VS Code's Remote - SSH does (your OpenSSH).",
   },
 ];
 /** Why a feature cannot be turned off now (an open remote project), or null. */

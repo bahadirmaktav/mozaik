@@ -554,3 +554,92 @@ fn dev_container_is_made_found_again_and_rebuilt() {
         let _ = std::process::Command::new("docker").args(args).status();
     }
 }
+
+/// Remote - SSH against an OpenSSH server in a container, with a password asked through
+/// askpass, run by hand after `cargo build` (askpass runs `target/debug/mozaik`):
+/// `docker run -d --name ssh -p 2222:22 alpine:3 sh -c "apk add openssh && ssh-keygen -A &&
+/// adduser -D dev && echo dev:secret | chpasswd && /usr/sbin/sshd -D -o PasswordAuthentication=yes"`,
+/// then `MOZAIK_TEST_SSH=dev@127.0.0.1:2222 cargo test remote::tests::ssh -- --ignored`.
+#[test]
+#[ignore = "needs an SSH server"]
+fn ssh_asks_through_askpass_copies_the_agent_once_and_connects() {
+    use crate::remote::{askpass::Ask, connect::attach, ssh::TEST_OPTIONS};
+    let spec = std::env::var("MOZAIK_TEST_SSH").expect("MOZAIK_TEST_SSH");
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config");
+    std::fs::write(&config, "").unwrap();
+    *TEST_OPTIONS.lock().unwrap() = [
+        "-F".into(),
+        config.to_string_lossy().into_owned(),
+        "-o".into(),
+        format!(
+            "UserKnownHostsFile={}",
+            dir.path().join("known_hosts").display()
+        ),
+        "-o".into(),
+        "PubkeyAuthentication=no".into(),
+    ]
+    .to_vec();
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let program = manifest.join("target/debug").join(if cfg!(windows) {
+        "mozaik.exe"
+    } else {
+        "mozaik"
+    });
+    assert!(program.is_file(), "run cargo build first");
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let heard = asked.clone();
+    let ask: Ask = Arc::new(move |prompt, secret| {
+        heard.lock().unwrap().push((prompt.to_owned(), secret));
+        Some(if secret { "secret" } else { "yes" }.into())
+    });
+    let agents = |arch: &str| {
+        Ok(manifest
+            .join("target/remote-agent")
+            .join(arch)
+            .join("mozaik-remote"))
+    };
+    let first = attach(&spec, false, &program, ask.clone(), agents).unwrap();
+    assert!(matches!(first, Attached::NeedsAgent));
+    let questions = asked.lock().unwrap().clone();
+    assert!(
+        questions
+            .iter()
+            .any(|(p, secret)| p.contains("yes/no") && !secret),
+        "{questions:?}"
+    );
+    assert!(
+        questions
+            .iter()
+            .any(|(p, secret)| p.contains("password") && *secret),
+        "{questions:?}"
+    );
+    let Attached::Connected { target, folder, .. } =
+        attach(&spec, true, &program, ask.clone(), agents).unwrap()
+    else {
+        panic!("not connected");
+    };
+    assert_eq!(folder, "/home/dev");
+    let file = address(&target, "/home/dev/hello.txt");
+    files::save(
+        &file,
+        &crate::files::SaveRequest {
+            path: Some(file.clone()),
+            text: "over ssh\n".into(),
+            revision: None,
+            bom: false,
+            ending: "lf".into(),
+            encoding: "UTF-8".into(),
+            name: "hello.txt".into(),
+            excluded_paths: vec![],
+        },
+    )
+    .unwrap();
+    assert_eq!(files::read(&file, None).unwrap().text, "over ssh\n");
+    remote_disconnect(target.clone()).unwrap();
+    // The agent stays: the next connection copies nothing.
+    let again = attach(&spec, false, &program, ask, agents).unwrap();
+    assert!(matches!(again, Attached::Connected { .. }));
+    remote_disconnect(target).unwrap();
+    TEST_OPTIONS.lock().unwrap().clear();
+}

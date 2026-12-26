@@ -12,6 +12,7 @@ export function NamePrompt({
   initial = "",
   selectStem = false,
   maxLength,
+  secret = false,
   action,
   existing = [],
   existingCaption,
@@ -24,6 +25,8 @@ export function NamePrompt({
   /** Selects the name without its extension, as file managers do. */
   selectStem?: boolean;
   maxLength?: number;
+  /** A password or code: typed hidden, never filled in by the browser. */
+  secret?: boolean;
   /** What Enter does with the trimmed name, e.g. `Save “Daily” as a template`. */
   action: (name: string) => string;
   existing?: string[];
@@ -75,6 +78,8 @@ export function NamePrompt({
         aria-label={placeholder}
         aria-describedby="name-prompt-action"
         spellCheck={false}
+        type={secret ? "password" : "text"}
+        autoComplete={secret ? "off" : undefined}
         maxLength={maxLength}
         value={name}
         onFocus={(e) => {

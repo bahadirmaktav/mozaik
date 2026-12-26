@@ -5,7 +5,9 @@
 //!
 //! Nothing connects on its own: a target exists only after the user's attach, and its
 //! connection ends with its agent, a disconnect or the application.
+pub mod askpass;
 pub mod cmake;
+pub mod connect;
 pub mod ctest;
 pub mod debug;
 mod devcontainer;
@@ -15,6 +17,7 @@ mod framed;
 pub mod git;
 pub mod lsp;
 pub mod search;
+mod ssh;
 mod tar;
 pub mod terminal;
 pub mod up;
@@ -90,7 +93,8 @@ impl Drop for Target {
     }
 }
 
-static TARGETS: LazyLock<Mutex<HashMap<String, Arc<Target>>>> = LazyLock::new(Default::default);
+pub(super) static TARGETS: LazyLock<Mutex<HashMap<String, Arc<Target>>>> =
+    LazyLock::new(Default::default);
 
 pub const DISCONNECTED: &str = "The remote target is not connected; reconnect it to continue";
 
@@ -109,7 +113,7 @@ pub fn target(id: &str) -> Result<Arc<Target>, String> {
 
 /// The agent binary for `arch` shipped with Mozaik; in a development build, the one
 /// `node scripts/remote-agent.mjs` left in the target folder.
-fn agent_binary(app: &tauri::AppHandle, arch: &str) -> Result<PathBuf, String> {
+pub(super) fn agent_binary(app: &tauri::AppHandle, arch: &str) -> Result<PathBuf, String> {
     use tauri::Manager;
     let relative = PathBuf::from("remote-agent")
         .join(arch)
@@ -135,12 +139,12 @@ fn agent_binary(app: &tauri::AppHandle, arch: &str) -> Result<PathBuf, String> {
 }
 
 /// The ends of a started agent, until the handshake decides what it is.
-struct Started {
-    child: Child,
-    connection: Connection,
+pub(super) struct Started {
+    pub(super) child: Child,
+    pub(super) connection: Connection,
 }
 
-fn start(mut child: Child) -> Result<Started, String> {
+pub(super) fn start(mut child: Child) -> Result<Started, String> {
     let stdout = child.stdout.take().ok_or("The agent has no output")?;
     let stdin = child.stdin.take().ok_or("The agent has no input")?;
     Ok(Started {
@@ -150,7 +154,7 @@ fn start(mut child: Child) -> Result<Started, String> {
 }
 
 /// Why a started agent did not answer: the transport's own message, when it gave one.
-fn failure(mut child: Child) -> String {
+pub(super) fn failure(mut child: Child) -> String {
     let _ = child.kill();
     let _ = child.wait();
     let mut text = String::new();

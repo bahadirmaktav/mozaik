@@ -199,6 +199,11 @@ fn forget_start(starts: &WindowStarts, label: &str) {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// The askpass mode of the program, for `ssh` (`remote/askpass.rs`).
+pub fn askpass() -> i32 {
+    remote::askpass::client()
+}
+
 pub fn run() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // `mozaik -t <file>` in a Mozaik terminal: that window opens the file; nothing starts here.
@@ -294,6 +299,9 @@ pub fn run() {
             remote::remote_install,
             remote::remote_targets,
             remote::remote_disconnect,
+            remote::connect::remote_askpass_answer,
+            remote::connect::remote_ssh_hosts,
+            remote::connect::remote_ssh_attach,
             remote::up::devcontainer_plan,
             remote::up::devcontainer_up,
             remote::up::devcontainer_command,

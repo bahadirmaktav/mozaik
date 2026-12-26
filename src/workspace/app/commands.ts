@@ -16,7 +16,11 @@ import {
 import type { SettingsTab } from "../settingsParts";
 import { windowBackend } from "../../services/windows";
 import { enabled } from "../../plugins/ide/features";
-import { attachContainer, openInContainer } from "../../plugins/ide/remote";
+import {
+  attachContainer,
+  connectSsh,
+  openInContainer,
+} from "../../plugins/ide/remote";
 import { AGENTS } from "../../plugins/ide/agents";
 import { moduleCommands } from "../commands";
 import { commands as cmakeCommands } from "../../plugins/ide/build/cmake";
@@ -360,6 +364,18 @@ export function appCommands({
                   ),
               }))
             : []),
+        ]
+      : []),
+    ...(palette !== null && enabled("remoteSsh")
+      ? [
+          {
+            id: "remote.ssh",
+            label: "Remote-SSH: Connect to Host…",
+            run: () =>
+              void connectSsh().then((root) =>
+                root ? addIde("auto", root) : undefined,
+              ),
+          },
         ]
       : []),
     ...((ide && enabled("debugging")) || (palette !== null && isDebugging())

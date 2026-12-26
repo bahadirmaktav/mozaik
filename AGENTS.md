@@ -63,8 +63,7 @@ These invariants must remain true; their exact terms and exceptions are in
   or new module.
 - The application is offline: no accounts, sync, telemetry, updater, remote assets or implicit
   requests. Only Rust makes requests, only for the IDE's SonarQube view and the Tasks agent
-  board (GitLab, JIRA, Git remotes) and the IDE's SSH remote target (decision 058, not yet
-  implemented), and only on the user's action. Nothing polls.
+  board (GitLab, JIRA, Git remotes) and the IDE's SSH remote target (decision 058), and only on the user's action. Nothing polls.
 - Only the processes listed under "Processes" may run, started as described there. Rust builds
   every command line from validated choices; the renderer never supplies a program. Add no
   background command runner, tool download or shell integration beyond the folder report that

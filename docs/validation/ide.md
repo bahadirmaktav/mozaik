@@ -387,6 +387,13 @@ Run on Windows 11 with Docker Desktop 29.10.2 (linux/amd64), 2026-12-26, outside
   was refused on the old confirmation, and Rebuild with a Dockerfile made a new container from
   the built image.
 
+- Remote - SSH (2026-12-27): `remote::tests::ssh_asks_through_askpass_copies_the_agent_once_and_connects`
+  passed from Windows' OpenSSH 9.5 to an OpenSSH server in an `alpine:3` container: the host key
+  question and the password came through `target/debug/mozaik`'s askpass mode (the password
+  marked secret), the first probe reported the agent missing, the confirmed copy put it in
+  `~/.mozaik-server`, a file saved and read back in `/home/dev`, and the next connection copied
+  nothing. The test used its own `known_hosts` and an empty config; the user's were untouched.
+
 The user attached to a container in the app (2026-12-26). Not yet run in the app: opening and
 saving a remote file in a code editor, the IDE's Terminal view in a remote project, the Settings switch held while a remote project is open, Linux
 Wayland with Docker or Podman.
@@ -420,5 +427,8 @@ Wayland with Docker or Podman.
    Container: risky options and the post-create command are shown before they run, Output →
    Dev Containers shows the build, and the container's folder opens as a new IDE. Run it again:
    the same container opens; Rebuild asks first and makes a new one.
-7. Settings → IDE → Features: Dev Containers cannot be turned off while the IDE is open; close it,
+7. Remote-SSH: Connect to Host… to a Linux host by an ssh_config alias and by `user@host:port`:
+   the host key and password questions appear in the palette (the password hidden), Copy Agent
+   is asked once, the home folder walk opens a project, and a key with ssh-agent asks nothing.
+8. Settings → IDE → Features: Dev Containers and Remote - SSH cannot be turned off while the IDE is open; close it,
    the agent process ends, and the switch works.

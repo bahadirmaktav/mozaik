@@ -58,10 +58,12 @@ These invariants must remain true:
   Tasks settings, an agent start may transition its JIRA issue and Done may have the same
   session's agent write a report of the work, added as a comment, and then move the issue to
   a chosen status (`docs/decisions/046-tasks-workflow-and-mcp.md`, `047`); nothing polls.
-  The IDE's remote targets (`docs/decisions/058-remote-targets.md`; SSH not yet implemented)
+  The IDE's remote targets (`docs/decisions/058-remote-targets.md`)
   add Rust's `ssh` connection to a host the user connects to, authenticated by the user's
   OpenSSH with nothing stored by Mozaik, and Docker's image pulls and builds on the user's
-  Reopen in Container or Rebuild; nothing reconnects at startup.
+  Open Folder in Container or Rebuild; nothing reconnects at startup. While one `ssh` runs, its
+  askpass questions reach Mozaik over a loopback listener guarded by a random token, closed
+  when that `ssh` ends.
 
 - A click on an http(s) address opens it in the system's default browser (`links.rs`,
   `docs/decisions/053-web-addresses.md`). Mozaik sends no request itself, and no other scheme opens.
@@ -139,7 +141,7 @@ These invariants must remain true:
   downloads, or other post-V0.8 modules (the Calculator is the one added since, by
   `docs/decisions/035-calculator.md`: Scientific and Programmer modes, session-only, no Rust).
 
-- Decision 058 (Dev Containers implemented, SSH next) lets the IDE run on a Linux container or SSH host
+- Decision 058 lets the IDE run on a Linux container or SSH host
   through Mozaik's shipped `mozaik-remote` agent, started by `docker exec -i`/`podman exec -i`
   or `ssh` with argument vectors Rust builds from validated names. On the target the agent
   starts only the processes this list allows locally, never the coding agents or Tasks

@@ -12,6 +12,9 @@ import { host, message } from "./editor/editors";
 import { appendOutput } from "./channels";
 import { activeProject } from "./build/cmake";
 import { busy } from "./features";
+import { askText } from "../../components/askText";
+import { isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 
 /** Labels of the connected targets (`Container: app-dev`), by target id. */
 const labels = new Map<string, string>();
@@ -33,11 +36,26 @@ export function remoteLabel(root: string | null) {
   return labels.get(target) ?? target;
 }
 
-busy.set("devContainers", () =>
-  usedTargets().size
-    ? "Close the projects open in a container to turn it off."
-    : null,
-);
+// A feature with open projects is turned off only after they are closed.
+const held = (prefix: string, what: string) => () =>
+  [...usedTargets()].some((t) => t.startsWith(prefix))
+    ? `Close the projects open ${what} to turn it off.`
+    : null;
+busy.set("devContainers", held("container-", "in a container"));
+busy.set("remoteSsh", held("ssh-", "over SSH"));
+
+// `ssh`'s questions (host key, password, code) are asked in the palette's place.
+if (isTauri())
+  void listen<{ id: string; prompt: string; secret: boolean }>(
+    "remote-askpass",
+    ({ payload }) =>
+      void askText({
+        title: "Remote - SSH",
+        placeholder: payload.prompt,
+        action: payload.secret ? "Answer (typed hidden)" : "Answer",
+        secret: payload.secret,
+      }).then((answer) => remoteBackend.askpassAnswer(payload.id, answer)),
+  );
 
 /** Disconnects the targets no project uses and none is opening; their agents exit. */
 function release() {
@@ -220,6 +238,64 @@ export async function openInContainer(rebuild: boolean) {
     return `${REMOTE}${attached.target}${up.workspace}`;
   } catch (error) {
     host().report(`Dev Containers: ${message(error)}`);
+    return null;
+  } finally {
+    release();
+  }
+}
+
+/**
+ * Remote-SSH: Connect to Host…: a host of `~/.ssh/config` or one typed, Mozaik's agent there
+ * (copied after confirmation) and a folder on it, answered to open as a new IDE.
+ */
+export async function connectSsh() {
+  try {
+    const TYPE = "\0type"; // never a host: those are checked names
+    const hosts = await remoteBackend.sshHosts();
+    const picked = await host().pick("Connect to Host", [
+      {
+        id: TYPE,
+        label: "Enter user@host…",
+        detail: "or an ssh_config alias, with :port if needed",
+      },
+      ...hosts.map((h) => ({ id: h, label: h, detail: "~/.ssh/config" })),
+    ]);
+    const spec = (
+      picked === TYPE
+        ? await askText({
+            title: "Connect to Host",
+            placeholder: "user@host[:port]",
+            action: "Connect",
+          })
+        : picked
+    )?.trim();
+    if (!spec) return null;
+    host().report(`Connecting to ${spec}…`);
+    let attached = await remoteBackend.sshAttach(spec, false);
+    if (attached.status === "needsAgent") {
+      const answer = await host().ask(
+        "Remote - SSH",
+        `Mozaik's remote agent is not on ${spec} yet. Copy it to ~/.mozaik-server there? It runs only while a project of that host is open.`,
+        ["Copy Agent", "Cancel"],
+      );
+      if (answer !== "Copy Agent") return null;
+      attached = await remoteBackend.sshAttach(spec, true);
+    }
+    if (attached.status !== "connected")
+      throw new Error("The remote agent did not start after it was copied");
+    labels.set(attached.target, attached.label);
+    if (usedTargets().has(attached.target)) {
+      host().report(`Reconnected to ${attached.label}`);
+      return null;
+    }
+    attaching.add(attached.target);
+    const folder = await chooseFolder(attached.target, attached.folder);
+    if (!folder) attaching.delete(attached.target);
+    return folder;
+  } catch (error) {
+    host().report(`Remote - SSH: ${message(error)}`);
+    for (const target of labels.keys())
+      if (!usedTargets().has(target)) attaching.delete(target);
     return null;
   } finally {
     release();

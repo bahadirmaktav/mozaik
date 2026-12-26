@@ -186,3 +186,66 @@ test("Open Folder in Container confirms risky options and postCreateCommand", as
     "attach 0123456789abcdef",
   ]);
 });
+
+test("Remote-SSH connects to a typed host after the agent is copied", async ({
+  page,
+}) => {
+  await start(page);
+  await fakeContainer(page);
+  await page.evaluate(async () => {
+    const loaded = (path: string) =>
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find((url) => new URL(url).pathname === path) ?? path;
+    const remote = (await import(loaded("/src/services/remote.ts")))
+      .remoteBackend;
+    const calls = (window as any).__ide.remoteCalls as string[];
+    remote.sshHosts = async () => ["build-box"];
+    remote.sshAttach = async (host: string, install: boolean) => {
+      calls.push(`ssh ${host} ${install}`);
+      return install
+        ? {
+            status: "connected",
+            target: "container-0123456789ab",
+            label: `SSH: ${host}`,
+            folder: "/work",
+          }
+        : { status: "needsAgent" };
+    };
+  });
+  await palette(page, "Remote-SSH: Connect to Host…");
+  await expect(page.getByRole("option", { name: /^build-box/ })).toBeVisible();
+  await page.getByRole("option", { name: /^Enter user@host/ }).click();
+  await page
+    .getByRole("textbox", { name: "user@host[:port]" })
+    .fill("dev@box:2222");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Copy Agent" }).click();
+  await page.getByRole("option", { name: /^Open This Folder/ }).click();
+  await expect(
+    tree(page).getByRole("treeitem", { name: /^src/ }),
+  ).toBeVisible();
+  expect(await fake(page).then((f) => f.remoteCalls)).toEqual([
+    "ssh dev@box:2222 false",
+    "ssh dev@box:2222 true",
+  ]);
+  // ssh's password is typed hidden.
+  await page.evaluate(async () => {
+    const loaded = (path: string) =>
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find((url) => new URL(url).pathname === path) ?? path;
+    const { askText } = await import(loaded("/src/components/askText.tsx"));
+    void askText({
+      title: "Remote - SSH",
+      placeholder: "dev@box's password:",
+      action: "Answer",
+      secret: true,
+    });
+  });
+  await expect(
+    page.getByRole("textbox", { name: "dev@box's password:" }),
+  ).toHaveAttribute("type", "password");
+});

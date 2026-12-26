@@ -51,6 +51,14 @@ export const remoteBackend = {
   targets: () => native<{ target: string; label: string }[]>("remote_targets"),
   disconnect: (target: string) => native<void>("remote_disconnect", { target }),
   devPlan: (root: string) => native<DevPlan>("devcontainer_plan", { root }),
+  /** The hosts of `~/.ssh/config`. */
+  sshHosts: () => native<string[]>("remote_ssh_hosts"),
+  /** Connects over SSH; `needsAgent` unless `install` (the user confirmed the copy). */
+  sshAttach: (host: string, install: boolean) =>
+    native<Attached>("remote_ssh_attach", { host, install }),
+  /** The answer to an `ssh` question; null cancels it. */
+  askpassAnswer: (id: string, answer: string | null) =>
+    native<void>("remote_askpass_answer", { id, answer }),
   /** Builds and starts the project's container (or starts the one made before). */
   devUp: (
     root: string,

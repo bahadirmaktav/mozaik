@@ -42,7 +42,7 @@ and network" there.
   of its panel (a plain tree that opens, creates, renames, moves and trashes files), but no
   language features or Git there.
 
-- Remote targets (`docs/decisions/058-remote-targets.md`, Dev Containers implemented): the
+- Remote targets (`docs/decisions/058-remote-targets.md`): the
   Dev Containers and Remote - SSH features open an IDE project on a Linux container or SSH
   host through the `mozaik-remote` agent. The target belongs to the project; the coding agent
   panels are unavailable in a remote project. Remote files keep every save, revision,
@@ -125,7 +125,9 @@ and network" there.
   `ide/git.rs`'s `Top`), `search.rs` (quick open, search and replace), `watching.rs` (folder
   watches on the target, reported as `disk-change`), `devcontainer.rs` (the supported
   `devcontainer.json` subset as Docker options) and `up.rs` (Open Folder in Container: build,
-  run, labels, confirmed lifecycle commands). Local IDE
+  run, labels, confirmed lifecycle commands), `ssh.rs`, `askpass.rs` and `connect.rs` (Remote -
+  SSH: the host check, the probe, the agent's copy, `ssh`'s questions through Mozaik's askpass
+  mode). Local IDE
   commands refuse remote roots with `NOT_REMOTE` (`ide/project.rs`), as does `directory::resolve`.
 - `src-tauri/src/ide/coverage.rs`: the coverage report chosen per project in a native dialog
   (path in app data `coverage.json`), read with a size limit, and source file times.

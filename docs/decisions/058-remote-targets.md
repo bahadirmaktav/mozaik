@@ -1,12 +1,12 @@
 # 058: Remote targets: Dev Containers and Remote - SSH
 
-Status: accepted; Dev Containers implemented (user's request, 2026-12-26/27). A project opens
-in a running container or from its `devcontainer.json`; there its files are read, saved,
+Status: accepted and implemented (user's request, 2026-12-26/27). A project opens in a running
+container, from its `devcontainer.json`, or on an SSH host; there its files are read, saved,
 listed, created, renamed, deleted, searched and watched, the IDE's terminals run the user's
 shell, CMake configures, builds, cleans and runs targets, CTest runs the tests, GDB debugs,
 clangd serves the code editors and Git backs Source Control. Not on a target yet: debug
-configurations (`debug.json`), LLDB, rust-analyzer and Cargo, Coverage, clang-tidy runs, and
-copy or move between places. Remote - SSH comes next.
+configurations (`debug.json`), LLDB, rust-analyzer and Cargo, Coverage, clang-tidy runs, copy
+or move between places, and WSL.
 
 The user asked for what VS Code's Dev Containers and Remote - SSH extensions do, built into the
 IDE. This lifts three items of the former "do not add" list in `docs/agents/boundaries.md`:
@@ -82,7 +82,16 @@ SSH management, remote or container builds, and remote or container debugging, f
 - **Git on a target** runs the same fixed commands with the same settings (`ide::git::Top`):
   `core.fsmonitor` off, the repository's own clean filters off for status, no prompts or
   optional locks, pathspecs checked lexically against the repository folder.
-- **One connection per container.** Attaching to a container already connected reuses its
+- **Remote - SSH.** "Remote-SSH: Connect to Host…" lists `~/.ssh/config`'s hosts without
+  wildcards or takes `user@host[:port]`, checked before it reaches `ssh` after `--`. One
+  `ssh` probes the host (Linux, its machine, the agents copied before); a missing agent is
+  copied to `~/.mozaik-server/<id>/` through a part file after the user's confirmation; then
+  the agent runs over `ssh -T`. `ssh`'s questions come through `SSH_ASKPASS`, which names
+  Mozaik's own program: in that mode it hands the prompt to the running Mozaik over a loopback
+  listener that lives only while that `ssh` runs and answers only its random token, and the
+  palette asks it (passwords and codes typed hidden). Nothing is stored; keys and the agent
+  need no question at all.
+- **One connection per target.** Attaching to a container already connected reuses its
   connection, so its terminals, builds and sessions go on.
 - **Connection loss loses nothing.** Remote processes end; documents stay open, saving fails
   with a clear error, recovery snapshots continue locally, and Reconnect compares revisions
