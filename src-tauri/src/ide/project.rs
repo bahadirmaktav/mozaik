@@ -1,6 +1,6 @@
 use crate::files::{self, FileData, SaveRequest, atomic_write};
-use ignore::{WalkBuilder, overrides::OverrideBuilder};
-use regex::{NoExpand, Regex, RegexBuilder};
+pub use files_core::search::{Match, Query, pattern};
+use regex::NoExpand;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -8,14 +8,6 @@ use std::{
     path::{Path, PathBuf},
     sync::Mutex,
 };
-
-// A project listing is for quick open and search, not an index: past this the result says
-// it was cut short instead of using more memory.
-const MAX_FILES: usize = 50_000;
-const MAX_MATCHES: usize = 5_000;
-// Larger files are skipped by project search; they can still be opened and searched alone.
-const MAX_SEARCH_BYTES: u64 = 4 * 1024 * 1024;
-const PREVIEW_CHARS: usize = 240;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -88,215 +80,56 @@ fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
 pub fn display(path: &Path) -> String {
     crate::directory::display(path)
 }
-fn relative(root: &Path, path: &Path) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .replace('\\', "/")
-}
 
 /// Files under the root, honouring `.gitignore` (also outside Git repositories), the
 /// project's exclude patterns and skipping `.git`.
-fn walk(root: &Path, exclude: &[String]) -> Result<WalkBuilder, String> {
-    walk_with(root, exclude, true)
-}
-/// `ignore_files`: whether `.gitignore`, `.ignore` and `.git/info/exclude` leave files out.
-fn walk_with(root: &Path, exclude: &[String], ignore_files: bool) -> Result<WalkBuilder, String> {
-    let mut overrides = OverrideBuilder::new(root);
-    for pattern in exclude {
-        overrides
-            .add(&format!("!{}", pattern.trim()))
-            .map_err(|e| format!("Invalid exclude pattern {pattern}: {e}"))?;
-    }
-    let mut builder = WalkBuilder::new(root);
-    builder
-        .hidden(false)
-        .parents(false)
-        .git_global(false)
-        .require_git(false)
-        .git_ignore(ignore_files)
-        .git_exclude(ignore_files)
-        .ignore(ignore_files)
-        .follow_links(false)
-        .overrides(overrides.build().map_err(|e| e.to_string())?)
-        .filter_entry(|entry| entry.file_name() != ".git")
-        .sort_by_file_path(|a, b| a.cmp(b));
-    Ok(builder)
-}
-
 #[derive(Serialize)]
 pub struct ProjectFiles {
-    files: Vec<String>,
-    truncated: bool,
+    pub(crate) files: Vec<String>,
+    pub(crate) truncated: bool,
 }
-/// The files `walk` finds or, with `ignored`, only those that `.gitignore` leaves out.
+/// The files the walk finds or, with `ignored`, only those that `.gitignore` leaves out
+/// (`files_core::search`, shared with the remote agent).
 pub fn files(root: &Path, exclude: &[String], ignored: bool) -> Result<ProjectFiles, String> {
-    let is_file = |entry: &ignore::DirEntry| entry.file_type().is_some_and(|t| t.is_file());
-    let listed: std::collections::HashSet<std::path::PathBuf> = if ignored {
-        walk(root, exclude)?
-            .build()
-            .flatten()
-            .filter(is_file)
-            .map(ignore::DirEntry::into_path)
-            .collect()
-    } else {
-        Default::default()
-    };
-    let mut files = Vec::new();
-    for entry in walk_with(root, exclude, !ignored)?.build() {
-        let Ok(entry) = entry else { continue };
-        if !is_file(&entry) || listed.contains(entry.path()) {
-            continue;
-        }
-        if files.len() == MAX_FILES {
-            return Ok(ProjectFiles {
-                files,
-                truncated: true,
-            });
-        }
-        files.push(relative(root, entry.path()));
-    }
-    Ok(ProjectFiles {
-        files,
-        truncated: false,
-    })
+    let (files, truncated) = files_core::search::files(root, exclude, ignored)?;
+    Ok(ProjectFiles { files, truncated })
 }
 
-#[derive(Deserialize, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct Query {
-    pub text: String,
-    #[serde(default)]
-    pub regex: bool,
-    #[serde(default)]
-    pub match_case: bool,
-    #[serde(default)]
-    pub whole_word: bool,
-    /// Also search what `.gitignore` leaves out (the project's exclude patterns still apply).
-    #[serde(default)]
-    pub ignored: bool,
-}
-pub fn pattern(query: &Query) -> Result<Regex, String> {
-    if query.text.is_empty() {
-        return Err("Enter text to search for".into());
-    }
-    if query.text.contains('\n') {
-        return Err("Search works within single lines".into());
-    }
-    let mut source = if query.regex {
-        query.text.clone()
-    } else {
-        regex::escape(&query.text)
-    };
-    if query.whole_word {
-        source = format!(r"\b(?:{source})\b");
-    }
-    RegexBuilder::new(&source)
-        .case_insensitive(!query.match_case)
-        .multi_line(false)
-        .size_limit(1 << 20)
-        .build()
-        .map_err(|e| format!("Invalid regular expression: {e}"))
-}
-fn utf16(text: &str) -> u32 {
-    text.encode_utf16().count() as u32
-}
-
-/// A match in a line. Columns and lengths are UTF-16 code units, the unit of editor offsets.
-#[derive(Serialize, Debug, PartialEq)]
-pub struct Match {
-    line: u32,
-    column: u32,
-    length: u32,
-    preview: String,
-    /// Where the match starts within `preview`, in UTF-16 code units.
-    offset: u32,
-}
 #[derive(Serialize)]
 pub struct FileMatches {
-    path: String,
-    relative: String,
-    revision: String,
-    matches: Vec<Match>,
+    pub(crate) path: String,
+    pub(crate) relative: String,
+    pub(crate) revision: String,
+    pub(crate) matches: Vec<Match>,
 }
 #[derive(Serialize)]
 pub struct SearchResult {
-    files: Vec<FileMatches>,
-    truncated: bool,
-    /// Files left out because they are not UTF-8 text or too large.
-    skipped: u32,
+    pub(crate) files: Vec<FileMatches>,
+    pub(crate) truncated: bool,
+    /// Files left out because they are not text or too large.
+    pub(crate) skipped: u32,
 }
-fn preview(line: &str, start: usize) -> (String, u32) {
-    let before: Vec<char> = line[..start].chars().collect();
-    let skip = before.len().saturating_sub(60);
-    let text: String = line.chars().skip(skip).take(PREVIEW_CHARS).collect();
-    let offset = utf16(&before[skip..].iter().collect::<String>());
-    (text, offset)
-}
-pub fn matches(text: &str, pattern: &Regex, limit: usize) -> Vec<Match> {
-    let mut found = Vec::new();
-    for (index, line) in text.split('\n').enumerate() {
-        for m in pattern.find_iter(line) {
-            if m.is_empty() {
-                continue;
-            }
-            if found.len() == limit {
-                return found;
-            }
-            let (preview, offset) = preview(line, m.start());
-            found.push(Match {
-                line: index as u32 + 1,
-                column: utf16(&line[..m.start()]),
-                length: utf16(m.as_str()),
-                preview,
-                offset,
-            });
-        }
-    }
-    found
-}
+/// The project's text files that match, in every encoding a file opens in.
 pub fn search(root: &Path, query: &Query, exclude: &[String]) -> Result<SearchResult, String> {
-    let pattern = pattern(query)?;
-    let mut result = SearchResult {
-        files: Vec::new(),
-        truncated: false,
-        skipped: 0,
-    };
-    let mut total = 0;
-    for entry in walk_with(root, exclude, !query.ignored)?.build() {
-        let Ok(entry) = entry else { continue };
-        if !entry.file_type().is_some_and(|t| t.is_file()) {
-            continue;
-        }
-        if entry.metadata().map(|m| m.len()).unwrap_or(u64::MAX) > MAX_SEARCH_BYTES {
-            result.skipped += 1;
-            continue;
-        }
-        let Ok(bytes) = fs::read(entry.path()) else {
-            result.skipped += 1;
-            continue;
-        };
-        let Ok(file) = files::decode(entry.path(), &bytes) else {
-            result.skipped += 1;
-            continue;
-        };
-        let found = matches(&file.text, &pattern, MAX_MATCHES - total);
-        if found.is_empty() {
-            continue;
-        }
-        total += found.len();
-        result.files.push(FileMatches {
-            path: display(entry.path()),
-            relative: relative(root, entry.path()),
-            revision: file.revision,
-            matches: found,
-        });
-        if total == MAX_MATCHES {
-            result.truncated = true;
-            break;
-        }
-    }
-    Ok(result)
+    let searched = files_core::search::search(root, query, exclude, |path, bytes| {
+        files::decode(path, bytes)
+            .ok()
+            .map(|file| (file.text, file.revision))
+    })?;
+    Ok(SearchResult {
+        files: searched
+            .found
+            .into_iter()
+            .map(|found| FileMatches {
+                path: display(&found.path),
+                relative: found.relative,
+                revision: found.revision,
+                matches: found.matches,
+            })
+            .collect(),
+        truncated: searched.truncated,
+        skipped: searched.skipped,
+    })
 }
 
 /// Replaces every match, line by line, exactly as `search` reported them. `$1` style groups
@@ -335,12 +168,31 @@ pub fn replace(
     replacement: &str,
     targets: &[Target],
 ) -> Result<Vec<Replaced>, String> {
+    replace_each(
+        query,
+        replacement,
+        targets,
+        |path| inside(root, path).and_then(|path| files::read(&path)),
+        |path, request, revision| {
+            inside(root, path).and_then(|path| files::save(&path, request, Some(revision)))
+        },
+    )
+}
+/// `replace` with a file's reading and its revision-checked save given: here, or on a remote
+/// target (`remote/search.rs`).
+pub fn replace_each(
+    query: &Query,
+    replacement: &str,
+    targets: &[Target],
+    read: impl Fn(&str) -> Result<FileData, String>,
+    save: impl Fn(&str, &SaveRequest, &str) -> Result<FileData, String>,
+) -> Result<Vec<Replaced>, String> {
     pattern(query)?;
     Ok(targets
         .iter()
         .map(|target| {
-            let outcome = inside(root, &target.path).and_then(|path| {
-                let current = files::read(&path)?;
+            let outcome = (|| {
+                let current = read(&target.path)?;
                 if current.revision != target.revision {
                     return Err(files::CHANGED_ON_DISK.into());
                 }
@@ -352,8 +204,8 @@ pub fn replace(
                     );
                 }
                 let text = replace_text(&current.text, query, replacement)?;
-                files::save(
-                    &path,
+                save(
+                    &target.path,
                     &SaveRequest {
                         path: None,
                         text,
@@ -364,9 +216,9 @@ pub fn replace(
                         name: current.name.clone(),
                         excluded_paths: Vec::new(),
                     },
-                    Some(&target.revision),
+                    &target.revision,
                 )
-            });
+            })();
             match outcome {
                 Ok(file) => Replaced {
                     path: target.path.clone(),
@@ -566,6 +418,10 @@ pub async fn project_files(
     ignored: bool,
 ) -> Result<ProjectFiles, String> {
     blocking(move || {
+        if crate::remote::location(&root).is_some() {
+            let exclude = settings_for(&app, Path::new(&root))?.exclude;
+            return crate::remote::search::files(&root, &exclude, ignored);
+        }
         let root = self::root(&root)?;
         files(&root, &settings_for(&app, &root)?.exclude, ignored)
     })
@@ -578,6 +434,10 @@ pub async fn project_search(
     query: Query,
 ) -> Result<SearchResult, String> {
     blocking(move || {
+        if crate::remote::location(&root).is_some() {
+            let exclude = settings_for(&app, Path::new(&root))?.exclude;
+            return crate::remote::search::search(&root, &query, &exclude);
+        }
         let root = self::root(&root)?;
         search(&root, &query, &settings_for(&app, &root)?.exclude)
     })
@@ -599,7 +459,13 @@ pub async fn project_replace(
     replacement: String,
     targets: Vec<Target>,
 ) -> Result<Vec<Replaced>, String> {
-    blocking(move || replace(&self::root(&root)?, &query, &replacement, &targets)).await
+    blocking(move || {
+        if crate::remote::location(&root).is_some() {
+            return crate::remote::search::replace(&root, &query, &replacement, &targets);
+        }
+        replace(&self::root(&root)?, &query, &replacement, &targets)
+    })
+    .await
 }
 #[tauri::command]
 pub fn project_set_settings(

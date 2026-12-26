@@ -266,6 +266,38 @@ impl Connection {
     pub fn ack(&self, process: u64, bytes: u64) -> Result<(), String> {
         self.done(Request::Ack { process, bytes }, &[])
     }
+    pub fn files(
+        &self,
+        root: &str,
+        exclude: &[String],
+        ignored: bool,
+    ) -> Result<(Vec<String>, bool), String> {
+        let request = Request::Files {
+            root: root.into(),
+            exclude: exclude.to_vec(),
+            ignored,
+        };
+        match self.call(request, &[])?.0 {
+            Reply::Files { files, truncated } => Ok((files, truncated)),
+            other => Err(unexpected(&other)),
+        }
+    }
+    pub fn search(
+        &self,
+        root: &str,
+        query: &files_core::search::Query,
+        exclude: &[String],
+    ) -> Result<files_core::search::Searched, String> {
+        let request = Request::Search {
+            root: root.into(),
+            query: query.clone(),
+            exclude: exclude.to_vec(),
+        };
+        match self.call(request, &[])?.0 {
+            Reply::Searched { result } => Ok(result),
+            other => Err(unexpected(&other)),
+        }
+    }
     pub fn create(&self, path: &str, folder: bool) -> Result<(), String> {
         let request = Request::Create {
             path: path.into(),

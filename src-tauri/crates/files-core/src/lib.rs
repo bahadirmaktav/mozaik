@@ -1,6 +1,8 @@
 //! The byte-level rules every Mozaik save keeps, shared by the application and its remote
 //! agent (decision 058): bounded reads, content revisions, revision-checked atomic replace and
 //! cooperating-writer locks. Text decoding stays in the application.
+pub mod search;
+
 use sha2::{Digest, Sha256};
 use std::{
     fs,

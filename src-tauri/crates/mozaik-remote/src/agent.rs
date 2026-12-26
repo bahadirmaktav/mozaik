@@ -126,6 +126,26 @@ impl Agent {
                     .map_err(|e| format!("Cannot create {path}: {e}"))?;
                 (Reply::Done, Vec::new())
             }
+            Request::Files {
+                root,
+                exclude,
+                ignored,
+            } => {
+                let (files, truncated) =
+                    files_core::search::files(absolute(&root)?, &exclude, ignored)?;
+                (Reply::Files { files, truncated }, Vec::new())
+            }
+            Request::Search {
+                root,
+                query,
+                exclude,
+            } => {
+                let result =
+                    files_core::search::search(absolute(&root)?, &query, &exclude, |_, b| {
+                        files_core::search::utf8_text(b)
+                    })?;
+                (Reply::Searched { result }, Vec::new())
+            }
             Request::Create { path, folder } => {
                 let path = absolute(&path)?;
                 let created = if folder {

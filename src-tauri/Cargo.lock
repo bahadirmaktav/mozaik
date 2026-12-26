@@ -1111,6 +1111,9 @@ name = "files-core"
 version = "0.30.0"
 dependencies = [
  "fs2",
+ "ignore",
+ "regex",
+ "serde",
  "sha2",
  "tempfile",
 ]

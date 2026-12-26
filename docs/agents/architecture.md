@@ -106,8 +106,9 @@ files included, in `src/plugins/<module>/AGENTS.md`.
 ## Rust: files, recovery and watching
 
 - `src-tauri/src/files.rs`: validated reads, encoding, BOM and line-ending fidelity, on top of
-  `src-tauri/crates/files-core` (no Tauri): bounded reads, revisions, cross-process Mozaik locks
-  and revision-checked atomic replacement, shared with the remote agent of decision 058.
+  `src-tauri/crates/files-core` (no Tauri): bounded reads, revisions, cross-process Mozaik locks,
+  revision-checked atomic replacement and the project walk and search (`search.rs`), shared with
+  the remote agent of decision 058.
 - `src-tauri/crates/mozaik-remote`: that agent (decision 058) and Mozaik's client for it: framed
   stdio, a closed list of requests and programs (`process.rs`: terminals, flow control),
   absolute paths only. `node scripts/remote-agent.mjs` builds

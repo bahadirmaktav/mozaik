@@ -1,9 +1,10 @@
 //! The protocol's messages. The list of requests is closed: the agent does nothing else.
+use files_core::search::{Query, Searched};
 use serde::{Deserialize, Serialize};
 
 /// Raised when a message changes meaning. Both sides come from one build, so a mismatch means
 /// an old agent was left on the target.
-pub const PROTOCOL: u32 = 9;
+pub const PROTOCOL: u32 = 10;
 
 /// A request or reply with the id that pairs them.
 #[derive(Debug, Serialize, Deserialize)]
@@ -44,6 +45,18 @@ pub enum Request {
     /// Creates the folder and its missing parents (a CMake build folder).
     CreateFolder {
         path: String,
+    },
+    /// A project's files, relative (`files_core::search::files`).
+    Files {
+        root: String,
+        exclude: Vec<String>,
+        ignored: bool,
+    },
+    /// A project's text search, on UTF-8 files (`files_core::search::search`).
+    Search {
+        root: String,
+        query: Query,
+        exclude: Vec<String>,
     },
     /// Creates an empty file or a folder; fails when anything is there.
     Create {
@@ -138,6 +151,13 @@ pub enum Reply {
     },
     Path {
         path: String,
+    },
+    Files {
+        files: Vec<String>,
+        truncated: bool,
+    },
+    Searched {
+        result: Searched,
     },
     Spawned {
         process: u64,

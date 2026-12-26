@@ -11,3 +11,6 @@ publish = false
 tempfile = "3"
 sha2 = "0.10"
 fs2 = "0.4"
+ignore = "0.4"
+regex = "1"
+serde = { version = "1", features = ["derive"] }

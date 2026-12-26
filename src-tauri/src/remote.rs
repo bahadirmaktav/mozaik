@@ -13,6 +13,7 @@ pub mod files;
 mod framed;
 pub mod git;
 pub mod lsp;
+pub mod search;
 mod tar;
 pub mod terminal;
 
@@ -392,6 +393,38 @@ mod tests {
             .map(|e| e.name)
             .collect();
         assert_eq!(names, ["a.txt"]);
+        // Quick open, search and replace run on the target.
+        let note = format!("{folder}/note.md");
+        let (connection, at) = (
+            super::target(&target).unwrap(),
+            location(&note).unwrap().unwrap(),
+        );
+        connection
+            .connection
+            .replace(at.path, None, b"alpha beta\nbeta\n")
+            .unwrap();
+        let listed = search::files(&folder, &[], false).unwrap();
+        assert_eq!(listed.files, ["a.txt", "note.md"]);
+        let query: crate::ide::project::Query = serde_json::from_str(r#"{"text":"beta"}"#).unwrap();
+        let found = serde_json::to_value(search::search(&folder, &query, &[]).unwrap()).unwrap();
+        assert_eq!(found["files"][0]["path"], note.as_str(), "{found}");
+        assert_eq!(found["files"][0]["matches"].as_array().unwrap().len(), 2);
+        let revision = found["files"][0]["revision"].as_str().unwrap().to_owned();
+        let targets: Vec<crate::ide::project::Target> =
+            serde_json::from_value(serde_json::json!([{"path": note, "revision": revision}]))
+                .unwrap();
+        let replaced =
+            serde_json::to_value(search::replace(&folder, &query, "gamma", &targets).unwrap())
+                .unwrap();
+        assert_eq!(replaced[0]["error"], serde_json::Value::Null, "{replaced}");
+        assert_eq!(
+            files::read(&note, None).unwrap().text,
+            "alpha gamma\ngamma\n"
+        );
+        let stale =
+            serde_json::to_value(search::replace(&folder, &query, "delta", &targets).unwrap())
+                .unwrap();
+        assert!(stale[0]["error"].is_string());
         // A shell on a terminal in the project folder, as the IDE's Terminal view starts it.
         let (sender, events) = std::sync::mpsc::channel();
         let shell = super::target(&target).unwrap();
