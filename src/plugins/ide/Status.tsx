@@ -42,7 +42,7 @@ import {
 import { startDebugging, stopDebugging, useDebug } from "./debug/debug";
 import { useStatus } from "./panels";
 import { dismissMessage, useLatestMessage } from "./channels";
-import { within } from "../../lib/paths";
+import { isRemote, within } from "../../lib/paths";
 import { useProject } from "./project/projects";
 import { cancelAnalysis, useAnalysis } from "./analysis/analysis";
 import { useFeatures } from "./features";
@@ -389,14 +389,17 @@ function CMakeStatus({
         </>
       ) : (
         <>
-          <button
-            type="button"
-            title={`CMake: Select Kit (${kit})`}
-            onClick={act(() => selectKit(id))}
-          >
-            <KitIcon />
-            <Label text={kit} />
-          </button>
+          {/* A remote project builds with its target's compiler: local kits do not apply. */}
+          {!isRemote(info.source) && (
+            <button
+              type="button"
+              title={`CMake: Select Kit (${kit})`}
+              onClick={act(() => selectKit(id))}
+            >
+              <KitIcon />
+              <Label text={kit} />
+            </button>
+          )}
           <button
             type="button"
             title={`CMake: Select Variant (${variantOf(cmake)})`}

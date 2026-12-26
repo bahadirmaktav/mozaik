@@ -5,6 +5,7 @@
 //!
 //! Nothing connects on its own: a target exists only after the user's attach, and its
 //! connection ends with its agent, a disconnect or the application.
+pub mod cmake;
 mod docker;
 pub mod files;
 mod tar;
@@ -369,6 +370,69 @@ mod tests {
         );
         remote_disconnect(target.clone()).unwrap();
         assert_eq!(files::read(&file, None).unwrap_err(), DISCONNECTED);
+    }
+
+    /// CMake in a container with `cmake`, `make` and `g++` (`docker run -d --name build
+    /// alpine:3 sleep 900`, `docker exec build apk add cmake make g++`), run by hand:
+    /// `MOZAIK_TEST_CONTAINER=build cargo test remote::tests::cmake -- --ignored`.
+    #[test]
+    #[ignore = "needs Docker and a running container with CMake"]
+    fn cmake_configures_lists_targets_and_builds_in_a_container() {
+        let name = std::env::var("MOZAIK_TEST_CONTAINER").expect("MOZAIK_TEST_CONTAINER");
+        let container = docker::containers()
+            .unwrap()
+            .into_iter()
+            .find(|c| c.name == name)
+            .expect("running");
+        let info = docker::inspect(&container.id).unwrap();
+        let agent = std::fs::read(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("target/remote-agent")
+                .join(&info.arch)
+                .join("mozaik-remote"),
+        )
+        .unwrap();
+        docker::install(&container.id, &agent).unwrap();
+        let Attached::Connected { target, .. } = attach(info, &agent).unwrap() else {
+            panic!("the agent did not answer");
+        };
+        target_mkdir(&target, "/tmp/mozaik-cmake").unwrap();
+        let connection = &super::target(&target).unwrap().connection;
+        let lists = b"cmake_minimum_required(VERSION 3.20)\nproject(hello CXX)\nadd_executable(hello main.cpp)\n";
+        connection
+            .replace("/tmp/mozaik-cmake/CMakeLists.txt", None, lists)
+            .unwrap();
+        connection
+            .replace(
+                "/tmp/mozaik-cmake/main.cpp",
+                None,
+                b"#include <cstdio>\nint main() { std::puts(\"hi\"); }\n",
+            )
+            .unwrap();
+        let root = address(&target, "/tmp/mozaik-cmake");
+        let place = cmake::place_with(&root, &Default::default()).unwrap();
+        let output = Arc::new(Mutex::new(String::new()));
+        let shown = output.clone();
+        let sink: Arc<dyn Fn(crate::ide::cmake::jobs::JobEvent) + Send + Sync> =
+            Arc::new(move |crate::ide::cmake::jobs::JobEvent::Output { text }| {
+                shown.lock().unwrap().push_str(&text)
+            });
+        let step = |step| cmake::run_at(&place, &root, step, None, sink.clone()).unwrap();
+        let configured = step(crate::ide::cmake::Step::Configure);
+        let log = output.lock().unwrap().clone();
+        assert_eq!(configured.finished.code, Some(0), "{log}");
+        let targets = configured.info.targets.clone().expect("a code model");
+        let hello = targets.iter().find(|t| t.name == "hello").expect("hello");
+        assert_eq!(hello.kind, "EXECUTABLE");
+        let artifact = hello.artifact.clone().unwrap();
+        assert!(artifact.starts_with(&root), "{artifact}");
+        assert!(configured.info.compile_commands);
+        let built = step(crate::ide::cmake::Step::Build);
+        let log = output.lock().unwrap().clone();
+        assert_eq!(built.finished.code, Some(0), "{log}");
+        let program = location(&artifact).unwrap().unwrap().path.to_owned();
+        assert!(connection.stat(&program).unwrap().is_some(), "{log}");
+        remote_disconnect(target).unwrap();
     }
 
     /// The test's folder, empty: through a throwaway `docker exec`, since Mozaik itself

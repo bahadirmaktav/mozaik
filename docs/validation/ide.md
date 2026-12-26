@@ -365,6 +365,10 @@ Run on Windows 11 with Docker Desktop 29.10.2 (linux/amd64), 2026-12-26, outside
   `stty size` after a resize, the exit code, a close hanging up `sleep 60`), and the container test
   above ran a shell in the project folder as uid 1000 and got its exit code back.
 
+- CMake: `remote::tests::cmake_configures_lists_targets_and_builds_in_a_container` passed in an
+  `alpine:3` container with `cmake`, `make` and `g++`: configure (exit 0, `compile_commands.json`),
+  the File API's `hello` executable with its path on the target, build (exit 0, the program there).
+
 The user attached to a container in the app (2026-12-26). Not yet run in the app: opening and
 saving a remote file in a code editor, the IDE's Terminal view in a remote project, the Settings switch held while a remote project is open, Linux
 Wayland with Docker or Podman.
@@ -379,5 +383,8 @@ Wayland with Docker or Podman.
 4. Show the bottom panel's Terminal view: the container's shell starts in the project folder;
    colors, Ctrl+C, resizing and `vim` work; `yes` scrolls without freezing Mozaik; closing the tab
    ends the shell (`docker exec <c> ps` no longer lists it).
-5. Settings → IDE → Features: Dev Containers cannot be turned off while the IDE is open; close it,
+5. Open a CMake project in a container with CMake and a compiler: the status bar shows no kit;
+   Configure, Build (all and one target), Clean and Cancel during a long build work, output
+   streams to Output → CMake, and the targets list fills after Configure.
+6. Settings → IDE → Features: Dev Containers cannot be turned off while the IDE is open; close it,
    the agent process ends, and the switch works.

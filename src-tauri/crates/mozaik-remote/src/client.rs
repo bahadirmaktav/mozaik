@@ -260,6 +260,9 @@ impl Connection {
     pub fn ack(&self, process: u64, bytes: u64) -> Result<(), String> {
         self.done(Request::Ack { process, bytes }, &[])
     }
+    pub fn create_folder(&self, path: &str) -> Result<(), String> {
+        self.done(Request::CreateFolder { path: path.into() }, &[])
+    }
     pub fn kill(&self, process: u64) -> Result<(), String> {
         self.done(Request::Kill { process }, &[])
     }

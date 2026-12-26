@@ -40,7 +40,7 @@ impl Ledger {
 }
 
 /// Text of the bytes so far; an incomplete character at the end waits for the next chunk.
-fn text(tail: &mut Vec<u8>, chunk: &[u8]) -> String {
+pub(super) fn text(tail: &mut Vec<u8>, chunk: &[u8]) -> String {
     tail.extend_from_slice(chunk);
     let cut = match std::str::from_utf8(tail) {
         Ok(_) => tail.len(),

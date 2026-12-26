@@ -102,6 +102,30 @@ fn shell() -> String {
         .unwrap_or_else(|| "/bin/sh".into())
 }
 
+/// A program on the target's `PATH`, as a shell would find it.
+#[cfg(unix)]
+fn on_path(name: &str) -> Result<String, String> {
+    use std::os::unix::fs::PermissionsExt;
+    std::env::var_os("PATH")
+        .into_iter()
+        .flat_map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
+        .map(|dir| dir.join(name))
+        .find(|p| {
+            std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        })
+        .map(|p| p.to_string_lossy().into_owned())
+        .ok_or_else(|| format!("{name} was not found on the target's PATH; install it there"))
+}
+
+/// Arguments within sane bounds: a broken or hostile peer cannot pass anything else.
+#[cfg(unix)]
+fn checked(args: Vec<String>) -> Result<Vec<String>, String> {
+    if args.len() > 256 || args.iter().any(|a| a.len() > 4096 || a.contains('\0')) {
+        return Err("Invalid program arguments".into());
+    }
+    Ok(args)
+}
+
 #[cfg(unix)]
 fn open_terminal(size: Size) -> io::Result<(File, File)> {
     use std::os::fd::FromRawFd;
@@ -155,10 +179,12 @@ impl Processes {
         use std::os::unix::process::CommandExt;
         use std::process::{Command, Stdio};
         use std::sync::mpsc;
-        let path = match program {
-            Program::Shell => shell(),
+        let (path, args) = match program {
+            Program::Shell => (shell(), Vec::new()),
+            Program::Cmake { args } => (on_path("cmake")?, checked(args)?),
         };
         let mut command = Command::new(&path);
+        command.args(&args);
         command
             .current_dir(cwd)
             .env("TERM", "xterm-256color")
@@ -191,6 +217,8 @@ impl Processes {
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())
                     .stderr(Stdio::piped());
+                // A group of its own, so a cancel reaches what it starts (make, compilers).
+                command.process_group(0);
                 (None, None)
             }
         };

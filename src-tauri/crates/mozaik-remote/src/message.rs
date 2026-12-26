@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 /// Raised when a message changes meaning. Both sides come from one build, so a mismatch means
 /// an old agent was left on the target.
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 
 /// A request or reply with the id that pairs them.
 #[derive(Debug, Serialize, Deserialize)]
@@ -41,6 +41,10 @@ pub enum Request {
     Canonical {
         path: String,
     },
+    /// Creates the folder and its missing parents (a CMake build folder).
+    CreateFolder {
+        path: String,
+    },
     /// Starts a program of the closed list in `cwd`. With `pty`, on a terminal of that size.
     Spawn {
         program: Program,
@@ -66,13 +70,16 @@ pub enum Request {
     },
 }
 
-/// The programs the agent starts. Mozaik never names a path or arguments for them; the agent
-/// finds each one itself.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// The programs the agent starts. Mozaik never names a program's path: the agent finds each
+/// one itself. Arguments are those Mozaik's Rust builds from validated choices, never the
+/// renderer's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
 pub enum Program {
     /// The user's login shell (`$SHELL`, `/etc/passwd`, else `/bin/sh`), for a terminal.
     Shell,
+    /// `cmake` on the target's `PATH`: configure, build and clean steps.
+    Cmake { args: Vec<String> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

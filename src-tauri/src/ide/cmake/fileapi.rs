@@ -30,39 +30,81 @@ pub fn write_query(build: &Path) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
-fn read_json(path: &Path) -> Result<Value, String> {
-    let meta = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    if meta.len() > MAX_REPLY_BYTES {
-        return Err(format!("{} is too large", path.display()));
-    }
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))
+/// Where a File API reply is read from: a local build folder, or one on a remote target
+/// (`remote/cmake.rs`). Names reaching `read` were checked to be plain file names.
+pub trait Reply {
+    /// The reply folder's file names; `None` when it does not exist yet.
+    fn names(&self) -> Option<Vec<String>>;
+    fn read(&self, name: &str) -> Result<Vec<u8>, String>;
+    /// An artifact's path as the reply gives it, made absolute against the build folder.
+    fn artifact(&self, path: &str) -> String;
 }
 
-/// A file name from a reply: plain, inside the reply folder.
-fn reply_file(reply: &Path, name: &str) -> Result<PathBuf, String> {
+struct Local<'a> {
+    build: &'a Path,
+    reply: PathBuf,
+}
+impl Reply for Local<'_> {
+    fn names(&self) -> Option<Vec<String>> {
+        let entries = std::fs::read_dir(&self.reply).ok()?;
+        Some(
+            entries
+                .flatten()
+                .filter_map(|e| e.file_name().into_string().ok())
+                .collect(),
+        )
+    }
+    fn read(&self, name: &str) -> Result<Vec<u8>, String> {
+        let path = self.reply.join(name);
+        let meta = std::fs::metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        if meta.len() > MAX_REPLY_BYTES {
+            return Err(format!("{} is too large", path.display()));
+        }
+        std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
+    }
+    fn artifact(&self, path: &str) -> String {
+        let path = Path::new(path);
+        let path = if path.is_relative() {
+            self.build.join(path)
+        } else {
+            path.to_owned()
+        };
+        path.to_string_lossy().into_owned()
+    }
+}
+
+fn read_json(reply: &impl Reply, name: &str) -> Result<Value, String> {
     if name.is_empty() || name.contains(['/', '\\']) || name.contains("..") {
         return Err(format!("Unexpected File API reply file {name}"));
     }
-    Ok(reply.join(name))
+    serde_json::from_slice(&reply.read(name)?).map_err(|e| format!("{name}: {e}"))
 }
 
 /// The targets of the configuration (`config` for multi-config generators; otherwise the
 /// only one). `None` when the folder has no reply yet.
 pub fn targets(build: &Path, config: Option<&str>) -> Result<Option<Vec<Target>>, String> {
-    let reply = build.join(".cmake/api/v1/reply");
-    let Ok(entries) = std::fs::read_dir(&reply) else {
+    let reply = Local {
+        build,
+        reply: build.join(".cmake/api/v1/reply"),
+    };
+    targets_from(&reply, config)
+}
+
+pub fn targets_from(
+    reply: &impl Reply,
+    config: Option<&str>,
+) -> Result<Option<Vec<Target>>, String> {
+    let Some(names) = reply.names() else {
         return Ok(None);
     };
-    let Some(index) = entries
-        .flatten()
-        .filter_map(|e| e.file_name().into_string().ok())
+    let Some(index) = names
+        .into_iter()
         .filter(|n| n.starts_with("index-") && n.ends_with(".json"))
         .max()
     else {
         return Ok(None);
     };
-    let index = read_json(&reply_file(&reply, &index)?)?;
+    let index = read_json(reply, &index)?;
     let codemodel = index["reply"][CLIENT]["query.json"]["responses"]
         .as_array()
         .into_iter()
@@ -72,7 +114,7 @@ pub fn targets(build: &Path, config: Option<&str>) -> Result<Option<Vec<Target>>
         .and_then(|o| o["jsonFile"].as_str())
         .ok_or("The CMake reply has no code model")?
         .to_owned();
-    let model = read_json(&reply_file(&reply, &codemodel)?)?;
+    let model = read_json(reply, &codemodel)?;
     let configurations = model["configurations"]
         .as_array()
         .cloned()
@@ -87,20 +129,12 @@ pub fn targets(build: &Path, config: Option<&str>) -> Result<Option<Vec<Target>>
         else {
             continue;
         };
-        let detail = read_json(&reply_file(&reply, file)?)?;
+        let detail = read_json(reply, file)?;
         let kind = detail["type"].as_str().unwrap_or("UTILITY").to_owned();
         let artifact = (kind == "EXECUTABLE")
             .then(|| detail["artifacts"][0]["path"].as_str())
             .flatten()
-            .map(|p| {
-                let path = Path::new(p);
-                let path = if path.is_relative() {
-                    build.join(path)
-                } else {
-                    path.to_owned()
-                };
-                path.to_string_lossy().into_owned()
-            });
+            .map(|p| reply.artifact(p));
         list.push(Target {
             name: name.to_owned(),
             kind,
@@ -110,6 +144,10 @@ pub fn targets(build: &Path, config: Option<&str>) -> Result<Option<Vec<Target>>
     list.sort_by_key(|a| a.name.to_lowercase());
     Ok(Some(list))
 }
+
+/// The query file's place and text, for a build folder elsewhere (a remote target).
+pub const QUERY_FILE: &str = ".cmake/api/v1/query/client-mozaik/query.json";
+pub const QUERY: &[u8] = br#"{"requests":[{"kind":"codemodel","version":2}]}"#;
 
 #[cfg(test)]
 mod tests {

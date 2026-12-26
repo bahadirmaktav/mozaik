@@ -21,7 +21,7 @@ import { ideBackend } from "../../../services/ide";
 import { restart } from "../editor/lsp";
 import { appendOutput } from "../channels";
 import { startRun } from "../panels";
-import { pathKey } from "../../../lib/paths";
+import { isRemote, pathKey } from "../../../lib/paths";
 import {
   allProjects,
   getProject,
@@ -316,7 +316,9 @@ async function runStep(id: string, step: Step, target: string | null = null) {
     return false;
   }
   const info = store.projects.get(id)!.info!;
-  if (!info.presets && !choices(id).kit && step !== "clean") {
+  // A remote project builds with its target's own compiler (decision 058).
+  const local = !isRemote(info.source);
+  if (local && !info.presets && !choices(id).kit && step !== "clean") {
     if (!(await selectKit(id))) return false;
   }
   noteProject(id);

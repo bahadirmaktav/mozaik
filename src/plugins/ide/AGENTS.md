@@ -116,7 +116,9 @@ and network" there.
   `docker.rs` (the CLI with fixed argument vectors, hex container ids, the agent copied as a tar
   stream), `files.rs` (remote read, save, listing with `files.rs`'s decoding), `terminal.rs`
   (the user's shell on the target, with `terminal.rs`'s events; `terminal-core/runtime.ts` uses
-  the `remote_` commands for a remote folder). Local IDE
+  the `remote_` commands for a remote folder), `cmake.rs` (configure, build and clean with the
+  target's `cmake`, the File API reply through the agent; `ide/cmake/steps.rs` hands remote
+  roots to it). Local IDE
   commands refuse remote roots with `NOT_REMOTE` (`ide/project.rs`), as does `directory::resolve`.
 - `src-tauri/src/ide/coverage.rs`: the coverage report chosen per project in a native dialog
   (path in app data `coverage.json`), read with a size limit, and source file times.

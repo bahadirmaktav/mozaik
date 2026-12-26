@@ -121,6 +121,11 @@ impl Agent {
                 let path = path.to_string_lossy().into_owned();
                 (Reply::Path { path }, Vec::new())
             }
+            Request::CreateFolder { path } => {
+                fs::create_dir_all(absolute(&path)?)
+                    .map_err(|e| format!("Cannot create {path}: {e}"))?;
+                (Reply::Done, Vec::new())
+            }
             Request::Spawn { program, cwd, pty } => {
                 let (process, program) =
                     self.processes.spawn(program, absolute(&cwd)?, pty, out)?;
