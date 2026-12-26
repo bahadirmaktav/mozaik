@@ -38,7 +38,17 @@ pub fn bytes(path: &Path) -> Result<Vec<u8>, String> {
 /// permissions, then renames it over `path`. A failure leaves the original intact.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let parent = path.parent().ok_or("File must have a parent directory")?;
-    let mut temp = tempfile::NamedTempFile::new_in(parent)
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut builder = tempfile::Builder::new();
+    // A new file gets the mode any editor gives it (0666 less the umask), not the temporary
+    // file's private 0600; a replaced file keeps its own below.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o666));
+    }
+    let mut temp = builder
+        .tempfile_in(parent)
         .map_err(|e| format!("Cannot create save file: {e}"))?;
     if let Ok(metadata) = fs::metadata(path) {
         if metadata.permissions().readonly() {
@@ -132,6 +142,23 @@ mod tests {
         atomic_write(&path, b"two").unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"two");
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn new_files_follow_the_umask_and_replaced_files_keep_their_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let fresh = dir.path().join("new.txt");
+        atomic_write(&fresh, b"x").unwrap();
+        fs::write(dir.path().join("plain.txt"), b"x").unwrap();
+        assert_eq!(mode(&fresh), mode(&dir.path().join("plain.txt")));
+        let script = dir.path().join("run.sh");
+        fs::write(&script, b"#!/bin/sh").unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o750)).unwrap();
+        atomic_write(&script, b"#!/bin/sh\n").unwrap();
+        assert_eq!(mode(&script), 0o750);
     }
 
     #[test]
