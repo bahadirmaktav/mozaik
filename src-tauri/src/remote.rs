@@ -432,6 +432,36 @@ mod tests {
         assert_eq!(built.finished.code, Some(0), "{log}");
         let program = location(&artifact).unwrap().unwrap().path.to_owned();
         assert!(connection.stat(&program).unwrap().is_some(), "{log}");
+        // The built program runs on a terminal, as Run starts it; a source file never does.
+        use mozaik_remote::{client::Event, message::Program};
+        let (sender, events) = std::sync::mpsc::channel();
+        let size = mozaik_remote::message::Size { cols: 80, rows: 24 };
+        let run = Program::Target {
+            path: program.clone(),
+            args: vec!["an argument".into()],
+        };
+        connection
+            .spawn(run, "/tmp/mozaik-cmake", Some(size), move |e| {
+                drop(sender.send(e))
+            })
+            .unwrap();
+        let mut shown = Vec::new();
+        let exit = loop {
+            match events
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap()
+            {
+                Event::Output(bytes) => shown.extend(bytes),
+                exit => break exit,
+            }
+        };
+        assert!(String::from_utf8_lossy(&shown).contains("hi"));
+        assert!(matches!(exit, Event::Exited { code: Some(0), .. }));
+        let source = Program::Target {
+            path: "/tmp/mozaik-cmake/main.cpp".into(),
+            args: vec![],
+        };
+        assert!(connection.spawn(source, "/tmp", None, |_| {}).is_err());
         remote_disconnect(target).unwrap();
     }
 

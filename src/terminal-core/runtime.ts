@@ -194,7 +194,8 @@ function create(id: string): Runtime {
 /** A terminal in a remote folder runs on its target (decision 058): its commands are the
  * `remote_` ones, with the same events. */
 const remote = (id: string) =>
-  hasSession(id) && isRemote(getSession(id).directory);
+  hasSession(id) &&
+  (isRemote(getSession(id).directory) || isRemote(getSession(id).run?.root));
 const command = (id: string, name: string) =>
   remote(id) ? `remote_${name}` : name;
 function getStatus(id: string) {
@@ -267,8 +268,8 @@ export async function start(id: string, shell: string | null = null) {
       return;
     }
     const session = getSession(id);
-    // Coding agents and run targets never run on a remote target.
-    if (remote(id) && (session.agent || session.run))
+    // Coding agents never run on a remote target.
+    if (remote(id) && session.agent)
       throw new Error("This does not run in a remote project yet");
     const started = await native<{
       shell: string;

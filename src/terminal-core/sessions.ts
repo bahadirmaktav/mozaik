@@ -204,7 +204,8 @@ export function disposeSession(id: string) {
   if (!sessions.has(id)) return;
   const { output, adopted } = sessions.get(id)!;
   if (isTauri() && !output && !adopted) {
-    const remote = isRemote(sessions.get(id)!.directory);
+    const { directory, run } = sessions.get(id)!;
+    const remote = isRemote(directory) || isRemote(run?.root);
     void native(remote ? "remote_close_terminal" : "close_terminal", {
       id,
     }).catch(() => {});

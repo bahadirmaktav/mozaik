@@ -117,6 +117,50 @@ pub(super) fn project_at(place: &Place) -> Result<ProjectInfo, String> {
     Ok(info)
 }
 
+/// A remote run target's program, arguments and working folder (POSIX paths on the target),
+/// from the last configure's code model, as `ide::cmake::run_launch` finds a local one.
+pub fn run_launch(
+    app: &tauri::AppHandle,
+    root: &str,
+    target: &str,
+) -> Result<(String, Vec<String>, String), String> {
+    let cmake = crate::ide::project::settings_for(app, Path::new(root))?.cmake;
+    let place = place_with(root, &cmake)?;
+    let targets = fileapi::targets_from(&Remote { place: &place }, None)?
+        .ok_or("Configure the project before running a target")?;
+    let artifact = targets
+        .iter()
+        .find(|t| t.name == target && t.kind == "EXECUTABLE")
+        .and_then(|t| t.artifact.clone())
+        .ok_or_else(|| format!("{target} is not an executable target"))?;
+    let at = location(&artifact).unwrap_or_else(|| Err("Not a remote program".into()))?;
+    let program = place.target.connection.canonical(at.path)?;
+    let inside = |folder: &str| program.starts_with(&format!("{}/", folder.trim_end_matches('/')));
+    let root_path = location(root)
+        .and_then(Result::ok)
+        .map(|l| l.path)
+        .unwrap_or("/");
+    if !inside(&place.build) && !inside(root_path) {
+        return Err("The program is outside the project and its build folder".into());
+    }
+    let launch = cmake.launch.get(target).cloned().unwrap_or_default();
+    let cwd = match launch.cwd.trim().trim_matches('/') {
+        "" => program
+            .rsplit_once('/')
+            .map_or("/", |(dir, _)| dir)
+            .to_owned(),
+        relative if relative.split('/').any(|p| p == "..") => {
+            return Err("The working folder must be inside the source folder".into());
+        }
+        relative => format!("{}/{relative}", place.source),
+    };
+    match place.target.connection.stat(&cwd)? {
+        Some(meta) if meta.kind == mozaik_remote::message::Kind::Folder => {}
+        _ => return Err(format!("The working folder {cwd} does not exist")),
+    }
+    Ok((program, launch.args, cwd))
+}
+
 /// The running step of each remote project, so a cancel can end it.
 struct Running {
     target: Arc<Target>,

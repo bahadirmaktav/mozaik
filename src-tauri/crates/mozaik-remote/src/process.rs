@@ -117,6 +117,22 @@ fn on_path(name: &str) -> Result<String, String> {
         .ok_or_else(|| format!("{name} was not found on the target's PATH; install it there"))
 }
 
+/// A built program: an absolute path to an executable regular file.
+#[cfg(unix)]
+fn built(path: String) -> Result<String, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let usable = path.starts_with('/')
+        && std::fs::metadata(&path)
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+    if usable {
+        Ok(path)
+    } else {
+        Err(format!(
+            "{path} is not a built program; build the target first"
+        ))
+    }
+}
+
 /// Arguments within sane bounds: a broken or hostile peer cannot pass anything else.
 #[cfg(unix)]
 fn checked(args: Vec<String>) -> Result<Vec<String>, String> {
@@ -182,6 +198,7 @@ impl Processes {
         let (path, args) = match program {
             Program::Shell => (shell(), Vec::new()),
             Program::Cmake { args } => (on_path("cmake")?, checked(args)?),
+            Program::Target { path, args } => (built(path)?, checked(args)?),
         };
         let mut command = Command::new(&path);
         command.args(&args);

@@ -78,6 +78,13 @@ fn size(cols: u16, rows: u16) -> Result<Size, String> {
     }
 }
 
+/// A run target of a remote CMake project, as the renderer names it.
+#[derive(serde::Deserialize)]
+pub struct Run {
+    root: String,
+    target: String,
+}
+
 #[derive(Serialize)]
 pub struct Started {
     shell: String,
@@ -85,11 +92,15 @@ pub struct Started {
     warning: Option<String>,
 }
 
-/// The user's shell in `directory` on its target, on a terminal of `cols` × `rows`.
+/// The user's shell in `directory` on its target, on a terminal of `cols` × `rows`; with
+/// `run`, a program the project built, found from its target name, never from a path.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn remote_create_terminal(
+    app: tauri::AppHandle,
     id: String,
     directory: String,
+    run: Option<Run>,
     cols: u16,
     rows: u16,
     events: Channel<TerminalEvent>,
@@ -130,10 +141,16 @@ pub async fn remote_create_terminal(
                 });
             }
         };
-        let (process, shell) =
-            remote
-                .connection
-                .spawn(Program::Shell, place.path, Some(size), handler)?;
+        let (program, cwd) = match &run {
+            Some(run) => {
+                let (path, args, cwd) = super::cmake::run_launch(&app, &run.root, &run.target)?;
+                (Program::Target { path, args }, cwd)
+            }
+            None => (Program::Shell, place.path.to_owned()),
+        };
+        let (process, shell) = remote
+            .connection
+            .spawn(program, &cwd, Some(size), handler)?;
         let session = Arc::new(Session {
             target: remote,
             process,
@@ -144,7 +161,7 @@ pub async fn remote_create_terminal(
             sessions.insert(id, session);
         }
         Ok(Started {
-            shell: super::name(&shell),
+            shell: run.map_or_else(|| super::name(&shell), |r| r.target),
             cwd: directory,
             warning: None,
         })
