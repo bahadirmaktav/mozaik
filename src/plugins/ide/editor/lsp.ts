@@ -44,18 +44,15 @@ import {
 } from "../model";
 import { projectFor, setView, settingsFor } from "../project/projects";
 import { enabled, onFeatures, type Feature } from "../features";
-import { semanticCapabilities } from "./semanticTokens";
-import {
-  clearInactiveRegions,
-  inactiveCapabilities,
-  setInactiveRegions,
-} from "./inactiveRegions";
+import { clearInactiveRegions, setInactiveRegions } from "./inactiveRegions";
+import { capabilities, rustCapabilities } from "./capabilities";
 import { paint } from "../analysis/lint";
 import { codeLanguage, sanitize } from "./serverHtml";
 import { refresh } from "../project/refresh";
 import {
   baseName,
   fromUri,
+  isRemote,
   pathKey,
   relative,
   serverFor,
@@ -248,45 +245,9 @@ class DocumentWorkspace extends Workspace {
 /** Shows stored diagnostics (with other providers' marks) in a view. */
 const showDiagnostics = paint;
 
-const capabilities = {
-  textDocument: {
-    codeAction: {
-      codeActionLiteralSupport: {
-        codeActionKind: {
-          valueSet: [
-            "",
-            "quickfix",
-            "refactor",
-            "refactor.extract",
-            "refactor.inline",
-            "refactor.rewrite",
-            "source",
-          ],
-        },
-      },
-      isPreferredSupport: true,
-    },
-    documentSymbol: { hierarchicalDocumentSymbolSupport: true },
-    rename: { prepareSupport: true },
-    rangeFormatting: {},
-    publishDiagnostics: { relatedInformation: false },
-    semanticTokens: semanticCapabilities,
-    // clangd's extension: code the preprocessor leaves out.
-    inactiveRegionsCapabilities: inactiveCapabilities,
-  },
-  workspace: { applyEdit: true, workspaceEdit: { documentChanges: true } },
-  window: { workDoneProgress: true },
-};
-
 /** The feature that turns a server on or off (Settings → IDE → Features). */
 export const featureOf = (kind: string): Feature =>
   kind === "rust-analyzer" ? "rustAnalyzer" : "languageServer";
-/** rust-analyzer's extensions VS Code's client turns on. */
-const rustCapabilities = {
-  ...capabilities,
-  textDocument: { ...capabilities.textDocument, inlayHint: {} },
-  experimental: { serverStatusNotification: true },
-};
 
 /** A file's diagnostics: those sent and, from rust-analyzer, those asked for. */
 function showFileDiagnostics(server: Server, path: string) {
@@ -467,7 +428,8 @@ function start(root: string, kind: string): Server {
   void (async () => {
     try {
       const info = (await serverInfo()).find((s) => s.id === kind);
-      if (!info?.path) {
+      // A remote project's server is the target's own (decision 058).
+      if (!info?.path && !isRemote(root)) {
         setStatus(server, {
           status: "missing",
           detail:

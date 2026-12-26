@@ -13,7 +13,7 @@
   "src/plugins/ide/debug/RunAndDebug.tsx": 880,
   "src/plugins/ide/debug/debug.ts": 1279,
   "src/plugins/ide/editor/CodeEditor.tsx": 962,
-  "src/plugins/ide/editor/lsp.ts": 1079,
+  "src/plugins/ide/editor/lsp.ts": 1041,
   "src/plugins/ide/project/Explorer.tsx": 809,
   "src/plugins/tasks/StartWorkForm.tsx": 944,
   "src/plugins/tasks/tasks.css": 1239,

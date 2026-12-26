@@ -40,6 +40,18 @@ describe("paths", () => {
       pathKey("C:\\my proj\\a#.cpp"),
     );
     expect(fromUri(toUri("/home/u/ğ x.h"))).toBe("/home/u/ğ x.h");
+    // A remote file keeps its scheme and target; its path is encoded as a file URI's is.
+    const remote = "mozaik-remote://container-0123456789ab/work/a #ğ.cpp";
+    expect(toUri(remote)).toBe(
+      "mozaik-remote://container-0123456789ab/work/a%20%23%C4%9F.cpp",
+    );
+    expect(fromUri(toUri(remote))).toBe(remote);
+    expect(
+      within("mozaik-remote://box/work", "mozaik-remote://box/work/a.c"),
+    ).toBe(true);
+    expect(
+      relative("mozaik-remote://box/work", "mozaik-remote://box/work/s/a.c"),
+    ).toBe("s/a.c");
     // Debuggers get the plain spelling: GDB cannot find `\\?\C:\…` in the debug info.
     expect(plainPath("\\\\?\\C:\\proj\\a.hpp")).toBe("C:\\proj\\a.hpp");
     expect(plainPath("/home/u/a.hpp")).toBe("/home/u/a.hpp");

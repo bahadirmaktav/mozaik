@@ -483,6 +483,15 @@ pub async fn lsp_start(
     root: String,
     events: Channel<LspEvent>,
 ) -> Result<String, String> {
+    if crate::remote::location(&root).is_some() {
+        return tauri::async_runtime::spawn_blocking(move || {
+            crate::remote::lsp::start(&app, &id, &server, &root, move |event| {
+                let _ = events.send(event);
+            })
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    }
     let server = Server::parse(&server)?;
     let root = crate::ide::project::root(&root)?;
     let servers = servers.inner().clone();
@@ -562,10 +571,14 @@ pub fn lsp_send(
     id: String,
     message: String,
 ) -> Result<(), String> {
+    if crate::remote::lsp::owns(&id) {
+        return crate::remote::lsp::send(&id, &message);
+    }
     servers.send(window.label(), &id, &message)
 }
 #[tauri::command]
 pub fn lsp_stop(window: WebviewWindow, servers: State<LanguageServers>, id: String) {
+    crate::remote::lsp::stop(&id);
     servers.stop(window.label(), &id);
 }
 

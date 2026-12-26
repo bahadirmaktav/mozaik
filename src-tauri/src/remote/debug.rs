@@ -2,23 +2,25 @@
 //! started by the agent, with the same DAP events and request filter as a local session. Paths
 //! in DAP messages are the target's: `source.path` and the like lose the `mozaik-remote://`
 //! address on the way out and get it back on the way in. One session in the whole application.
-use super::{Target, address, location, target};
+use super::{
+    address,
+    framed::{Framed, rewrite},
+    location, target,
+};
 use crate::ide::{
     debug::{Adapter, Plan, allowed, launch_request},
-    lsp::{LspEvent, frame, read_message},
+    lsp::LspEvent,
 };
-use mozaik_remote::{client::Event, message::Program};
+use mozaik_remote::message::Program;
 use serde_json::Value;
 use std::{
-    io::{self, BufReader, Read},
     path::PathBuf,
-    sync::{Arc, LazyLock, Mutex, mpsc},
+    sync::{LazyLock, Mutex},
 };
 
 struct Session {
     id: String,
-    target: Arc<Target>,
-    process: u64,
+    adapter: Framed,
     /// The target's id, for the paths of its messages.
     place: String,
 }
@@ -34,26 +36,6 @@ pub fn owns(id: &str) -> bool {
     SESSION
         .lock()
         .is_ok_and(|s| s.as_ref().is_some_and(|s| s.id == id))
-}
-
-/// The stream of a process's output chunks, read as one stream by `read_message`.
-struct Chunks {
-    received: mpsc::Receiver<Vec<u8>>,
-    rest: Vec<u8>,
-}
-impl Read for Chunks {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        if self.rest.is_empty() {
-            match self.received.recv() {
-                Ok(chunk) => self.rest = chunk,
-                Err(_) => return Ok(0),
-            }
-        }
-        let n = buffer.len().min(self.rest.len());
-        buffer[..n].copy_from_slice(&self.rest[..n]);
-        self.rest.drain(..n);
-        Ok(n)
-    }
 }
 
 /// Rewrites every `path` string of a DAP message: `outgoing` takes the address off a remote
@@ -98,72 +80,27 @@ pub fn start(
         return Err("A debug session is already running. Stop it first.".into());
     }
     let place = at.target.to_owned();
-    // Events go through this thread: acks may not wait on the reader thread.
-    let (events, received) = mpsc::channel::<Event>();
-    let (process, _) = remote.connection.spawn(
+    let incoming = place.clone();
+    let ended = id.to_owned();
+    let adapter = Framed::start(
+        remote,
         Program::Gdb {
             args: Adapter::Gdb.args(),
         },
         at.path,
-        None,
-        move |event| drop(events.send(event)),
-    )?;
-    let (chunks, stream) = mpsc::channel();
-    let sink = Arc::new(sink);
-    let messages = sink.clone();
-    let incoming = place.clone();
-    let reader = std::thread::spawn(move || {
-        let mut reader = BufReader::new(Chunks {
-            received: stream,
-            rest: Vec::new(),
-        });
-        while let Ok(Some(data)) = read_message(&mut reader) {
-            let data = match serde_json::from_str::<Value>(&data) {
-                Ok(mut value) => {
-                    paths(&mut value, &incoming, false);
-                    value.to_string()
-                }
-                Err(_) => data,
-            };
-            messages(LspEvent::Message { data });
-        }
-    });
-    let connection = remote.clone();
-    let ended = id.to_owned();
-    std::thread::spawn(move || {
-        let mut log = String::new();
-        let code = loop {
-            match received.recv() {
-                Ok(Event::Output(bytes)) => {
-                    let size = bytes.len() as u64;
-                    let _ = chunks.send(bytes);
-                    let _ = connection.connection.ack(process, size);
-                }
-                Ok(Event::Stderr(bytes)) => {
-                    // The last lines of GDB's own messages, for a failed start.
-                    log.push_str(&String::from_utf8_lossy(&bytes));
-                    if log.len() > 8192 {
-                        log = log.split_off(log.len() - 8192);
-                    }
-                    let _ = connection.connection.ack(process, bytes.len() as u64);
-                }
-                Ok(Event::Exited { code, .. }) => break code,
-                Err(_) => break None,
+        move |data| rewrite(data, |value| paths(value, &incoming, false)),
+        move || {
+            if let Ok(mut session) = SESSION.lock()
+                && session.as_ref().is_some_and(|s| s.id == ended)
+            {
+                *session = None;
             }
-        };
-        drop(chunks);
-        let _ = reader.join();
-        if let Ok(mut session) = SESSION.lock()
-            && session.as_ref().is_some_and(|s| s.id == ended)
-        {
-            *session = None;
-        }
-        sink(LspEvent::Exit { code, log });
-    });
+        },
+        sink,
+    )?;
     *session = Some(Session {
         id: id.to_owned(),
-        target: remote,
-        process,
+        adapter,
         place,
     });
     Ok(())
@@ -171,10 +108,7 @@ pub fn start(
 
 fn write(session: &Session, mut value: Value) -> Result<(), String> {
     paths(&mut value, &session.place, true);
-    session
-        .target
-        .connection
-        .input(session.process, &frame(&value.to_string()))
+    session.adapter.send(&value.to_string())
 }
 
 fn with<T>(id: &str, work: impl FnOnce(&Session) -> Result<T, String>) -> Result<T, String> {
@@ -237,7 +171,8 @@ pub(super) fn launch_with(
 
 pub fn stop(id: &str) {
     let _ = with(id, |session| {
-        session.target.connection.kill(session.process)
+        session.adapter.kill();
+        Ok(())
     });
 }
 
@@ -262,21 +197,5 @@ mod tests {
             back["body"]["stackFrames"][0]["source"]["path"],
             "mozaik-remote://box/w/a.cpp"
         );
-    }
-
-    #[test]
-    fn chunks_read_as_one_stream_of_messages() {
-        let (send, received) = mpsc::channel();
-        let message = frame(r#"{"seq":1}"#);
-        let (a, b) = message.split_at(7);
-        send.send(a.to_vec()).unwrap();
-        send.send(b.to_vec()).unwrap();
-        drop(send);
-        let mut reader = BufReader::new(Chunks {
-            received,
-            rest: Vec::new(),
-        });
-        assert_eq!(read_message(&mut reader).unwrap().unwrap(), r#"{"seq":1}"#);
-        assert_eq!(read_message(&mut reader).unwrap(), None);
     }
 }

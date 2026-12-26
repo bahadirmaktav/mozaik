@@ -10,6 +10,8 @@ pub mod ctest;
 pub mod debug;
 mod docker;
 pub mod files;
+mod framed;
+pub mod lsp;
 mod tar;
 pub mod terminal;
 
@@ -196,6 +198,21 @@ pub async fn remote_attach(app: tauri::AppHandle, container: String) -> Result<A
 
 /// Starts `agent` in the container and registers the target when it answers.
 fn attach(info: docker::Info, agent: &[u8]) -> Result<Attached, String> {
+    let target = format!("container-{}", &info.id[..12]);
+    let label = format!("Container: {}", info.name);
+    // A container already connected keeps its connection: its terminals and sessions go on.
+    if let Ok(live) = self::target(&target) {
+        let folder = [info.working_dir.clone()]
+            .into_iter()
+            .find(|f| f.starts_with('/'))
+            .unwrap_or_else(|| "/".into());
+        drop(live);
+        return Ok(Attached::Connected {
+            target,
+            label,
+            folder,
+        });
+    }
     let container = info.id.clone();
     let ident = docker::ident(agent);
     let Started {
@@ -213,8 +230,6 @@ fn attach(info: docker::Info, agent: &[u8]) -> Result<Attached, String> {
             };
         }
     };
-    let target = format!("container-{}", &info.id[..12]);
-    let label = format!("Container: {}", info.name);
     let folder = [info.working_dir, hello.home.unwrap_or_default()]
         .into_iter()
         .find(|f| f.starts_with('/'))
@@ -281,7 +296,8 @@ mod tests {
 
     /// A real container, run by hand: start one (`docker run -d --name probe alpine:3 sleep
     /// 600`), build the agent (`node scripts/remote-agent.mjs`), then
-    /// `MOZAIK_TEST_CONTAINER=probe cargo test remote::tests::container -- --ignored`.
+    /// `MOZAIK_TEST_CONTAINER=probe cargo test remote::tests -- --ignored --test-threads=1`
+    /// (the tests share the container's connection).
     #[test]
     #[ignore = "needs Docker and a running container"]
     fn container_attach_install_and_files() {
@@ -376,7 +392,7 @@ mod tests {
 
     /// CMake in a container with `cmake`, `make` and `g++` (`docker run -d --name build
     /// alpine:3 sleep 900`, `docker exec build apk add cmake make g++`), run by hand:
-    /// `MOZAIK_TEST_CONTAINER=build cargo test remote::tests::cmake -- --ignored`.
+    /// `MOZAIK_TEST_CONTAINER=build cargo test remote::tests -- --ignored --test-threads=1`.
     #[test]
     #[ignore = "needs Docker and a running container with CMake"]
     fn cmake_configures_lists_targets_and_builds_in_a_container() {
@@ -475,6 +491,7 @@ mod tests {
         assert_ne!(all.code, Some(0));
         assert!(output.lock().unwrap().contains("fails"));
         debug_session(&root, &program);
+        language_server(&root, &place.build);
         remote_disconnect(target).unwrap();
     }
 
@@ -529,6 +546,42 @@ mod tests {
             "arguments": {"threadId": thread}}));
         next("event", "exited");
         debug::stop("debug-test");
+    }
+
+    /// clangd with the build folder's compilation database: an unknown name in an opened
+    /// file comes back as a diagnostic of that file's remote URI.
+    fn language_server(root: &str, build: &str) {
+        use serde_json::{Value, json};
+        let (sender, events) = std::sync::mpsc::channel();
+        let args = vec![format!("--compile-commands-dir={build}")];
+        lsp::start_with("lsp-test", root, args, move |e| drop(sender.send(e))).unwrap();
+        let send = |value: Value| lsp::send("lsp-test", &value.to_string()).unwrap();
+        let root_uri = format!("{root}/");
+        let file = format!("{root}/main.cpp");
+        send(json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"processId": null, "rootUri": root_uri, "capabilities": {}}}));
+        send(json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}));
+        send(
+            json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+            "textDocument": {"uri": file, "languageId": "cpp", "version": 1,
+                "text": "int main() { return not_declared(); }\n"}}}),
+        );
+        let diagnostics = loop {
+            let crate::ide::lsp::LspEvent::Message { data } = events
+                .recv_timeout(std::time::Duration::from_secs(30))
+                .unwrap()
+            else {
+                panic!("clangd ended");
+            };
+            let value: Value = serde_json::from_str(&data).unwrap();
+            if value["method"] == "textDocument/publishDiagnostics" {
+                break value;
+            }
+        };
+        assert_eq!(diagnostics["params"]["uri"], file.as_str(), "{diagnostics}");
+        let text = diagnostics["params"]["diagnostics"].to_string();
+        assert!(text.contains("not_declared"), "{text}");
+        lsp::stop("lsp-test");
     }
 
     /// The test's folder, empty: through a throwaway `docker exec`, since Mozaik itself

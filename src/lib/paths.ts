@@ -60,8 +60,15 @@ export function relative(root: string, path: string) {
     .replace(/\\/g, "/");
 }
 
-/** `file://` URI as language servers expect it (drive letters as `/C:/`). */
+/** `file://` URI as language servers expect it (drive letters as `/C:/`). A remote path
+ * keeps its scheme (`mozaik-remote://<target>/a%20b.cpp`); Rust makes it `file:///` for the
+ * target's server and back (`remote/lsp.rs`). */
 export function toUri(path: string) {
+  if (isRemote(path)) {
+    const target = remoteTarget(path);
+    const rest = path.slice(REMOTE.length + target.length);
+    return REMOTE + target + rest.split("/").map(encodeURIComponent).join("/");
+  }
   const plain = path.replace(VERBATIM, "").replace(/\\/g, "/");
   const absolute = plain.startsWith("/") ? plain : `/${plain}`;
   return (
@@ -78,6 +85,14 @@ export function toUri(path: string) {
   );
 }
 export function fromUri(uri: string) {
+  if (uri.startsWith(REMOTE)) {
+    const target = remoteTarget(uri);
+    return (
+      REMOTE +
+      target +
+      decodeURIComponent(uri.slice(REMOTE.length + target.length))
+    );
+  }
   const url = new URL(uri);
   if (url.protocol !== "file:") throw new Error(`Unsupported location ${uri}`);
   const path = decodeURIComponent(url.pathname);
