@@ -49,13 +49,31 @@ if (isTauri())
   void listen<{ id: string; prompt: string; secret: boolean }>(
     "remote-askpass",
     ({ payload }) =>
-      void askText({
-        title: "Remote - SSH",
-        placeholder: payload.prompt,
-        action: payload.secret ? "Answer (typed hidden)" : "Answer",
-        secret: payload.secret,
-      }).then((answer) => remoteBackend.askpassAnswer(payload.id, answer)),
+      void answerSsh(payload.prompt, payload.secret).then((answer) =>
+        remoteBackend.askpassAnswer(payload.id, answer),
+      ),
   );
+
+/**
+ * One of `ssh`'s questions. A yes/no one (a host seen for the first time, with its key's
+ * fingerprint) is shown whole in a dialog; a password or code is typed, hidden.
+ */
+async function answerSsh(prompt: string, secret: boolean) {
+  if (/\(yes\/no/i.test(prompt)) {
+    const choice = await host().ask(
+      "Remote - SSH",
+      `${prompt.replace(/\s*\(yes\/no[^)]*\)\??\s*$/i, "")}\n\nContinue only if this is the host you expect.`,
+      ["Continue", "Cancel"],
+    );
+    return choice === "Continue" ? "yes" : "no";
+  }
+  return askText({
+    title: "Remote - SSH",
+    placeholder: prompt,
+    action: secret ? `${prompt} (typed hidden)` : prompt,
+    secret,
+  });
+}
 
 /** Disconnects the targets no project uses and none is opening; their agents exit. */
 function release() {

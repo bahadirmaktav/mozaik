@@ -479,7 +479,11 @@ pub fn project_set_settings(
             .add_line(None, pattern)
             .map_err(|e| format!("Invalid exclude pattern {pattern}: {e}"))?;
     }
-    let root = self::root(&root)?;
+    // A remote project's settings are kept under its address, as `settings_for` reads them.
+    let root = match crate::remote::location(&root) {
+        Some(_) => PathBuf::from(root),
+        None => self::root(&root)?,
+    };
     let _guard = SETTINGS.lock().map_err(|e| e.to_string())?;
     let path = settings_path(&app)?;
     let mut all = stored(&path)?;
