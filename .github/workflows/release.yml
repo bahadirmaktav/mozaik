@@ -12,7 +12,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check branch, version and existing releases
         id: version
         env:
@@ -50,15 +50,15 @@ jobs:
       matrix:
         arch: [x86_64, aarch64]
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
         if: matrix.arch == 'aarch64'
         with:
           platforms: arm64
       - run: node scripts/remote-agent.mjs ${{ matrix.arch }}
       - name: Check the binary
         run: file src-tauri/target/remote-agent/${{ matrix.arch }}/mozaik-remote | tee /dev/stderr | grep -Eq 'static(-pie)? linked|statically linked'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: remote-agent-${{ matrix.arch }}
           path: src-tauri/target/remote-agent/${{ matrix.arch }}/mozaik-remote
@@ -70,23 +70,23 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: remote-agent-x86_64
           path: src-tauri/target/remote-agent/x86_64
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: remote-agent-aarch64
           path: src-tauri/target/remote-agent/aarch64
       - run: npm run package:windows -- -- --locked
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: src-tauri/target/release/bundle/nsis/Mozaik_${{ env.VERSION }}_x64-setup.exe
@@ -101,8 +101,8 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -111,16 +111,16 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y build-essential file patchelf libwebkit2gtk-4.1-dev libssl-dev libdbus-1-dev librsvg2-dev
       - run: npm ci
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: remote-agent-x86_64
           path: src-tauri/target/remote-agent/x86_64
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: remote-agent-aarch64
           path: src-tauri/target/remote-agent/aarch64
       - run: npm run package:linux -- -- --locked
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux
           path: |
@@ -141,7 +141,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: packages
           merge-multiple: true
