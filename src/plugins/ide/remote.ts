@@ -58,19 +58,24 @@ if (isTauri())
  * One of `ssh`'s questions. A yes/no one (a host seen for the first time, with its key's
  * fingerprint) is shown whole in a dialog; a password or code is typed, hidden.
  */
-async function answerSsh(prompt: string, secret: boolean) {
-  if (/\(yes\/no/i.test(prompt)) {
+export async function answerSsh(prompt: string, secret: boolean) {
+  const question = prompt.trim();
+  // A yes/no question (a host seen for the first time, with its key's fingerprint): whole,
+  // with its answers as buttons.
+  if (/\(yes\/no/i.test(question)) {
     const choice = await host().ask(
-      "Remote - SSH",
-      `${prompt.replace(/\s*\(yes\/no[^)]*\)\??\s*$/i, "")}\n\nContinue only if this is the host you expect.`,
-      ["Continue", "Cancel"],
+      "Remote - SSH: new host",
+      `${question.replace(/\s*\(yes\/no[^)]*\)\??\s*$/i, "?")}\n\nAnswer Yes only if this is the host you expect: ssh then remembers its key.`,
+      ["Yes", "No"],
     );
-    return choice === "Continue" ? "yes" : "no";
+    return choice === "Yes" ? "yes" : "no";
   }
+  // A password, passphrase or code: the question above the field, the answer typed.
   return askText({
     title: "Remote - SSH",
-    placeholder: prompt,
-    action: secret ? `${prompt} (typed hidden)` : prompt,
+    message: question,
+    placeholder: secret ? "Typed hidden" : "Answer",
+    action: secret ? "Send (typed hidden)" : "Send",
     secret,
   });
 }

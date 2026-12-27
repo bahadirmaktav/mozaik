@@ -230,22 +230,36 @@ test("Remote-SSH connects to a typed host after the agent is copied", async ({
     "ssh dev@box:2222 false",
     "ssh dev@box:2222 true",
   ]);
-  // ssh's password is typed hidden.
-  await page.evaluate(async () => {
-    const loaded = (path: string) =>
-      performance
-        .getEntriesByType("resource")
-        .map((e) => e.name)
-        .find((url) => new URL(url).pathname === path) ?? path;
-    const { askText } = await import(loaded("/src/components/askText.tsx"));
-    void askText({
-      title: "Remote - SSH",
-      placeholder: "dev@box's password:",
-      action: "Answer",
-      secret: true,
-    });
-  });
-  await expect(
-    page.getByRole("textbox", { name: "dev@box's password:" }),
-  ).toHaveAttribute("type", "password");
+  // ssh's questions: the new host's whole text with Yes/No, the password above its field.
+  const ask = (prompt: string, secret: boolean) =>
+    page.evaluate(
+      async ([prompt, secret]) => {
+        const loaded = (path: string) =>
+          performance
+            .getEntriesByType("resource")
+            .map((e) => e.name)
+            .find((url) => new URL(url).pathname === path) ?? path;
+        const { answerSsh } = await import(
+          loaded("/src/plugins/ide/remote.ts")
+        );
+        (window as any).__answer = answerSsh(prompt, secret);
+      },
+      [prompt, secret] as const,
+    );
+  const answer = () => page.evaluate(() => (window as any).__answer);
+  await ask(
+    "The authenticity of host '[127.0.0.1]:2222 ([127.0.0.1]:2222)' can't be established.\nED25519 key fingerprint is SHA256:abcdef.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ",
+    false,
+  );
+  await expect(page.getByText("SHA256:abcdef", { exact: false })).toBeVisible();
+  await expect(page.getByText(/can't be established/)).toBeVisible();
+  await page.getByRole("button", { name: "Yes", exact: true }).click();
+  expect(await answer()).toBe("yes");
+  await ask("dev@127.0.0.1's password: ", true);
+  await expect(page.getByText("dev@127.0.0.1's password:")).toBeVisible();
+  const field = page.getByRole("textbox", { name: "Typed hidden" });
+  await expect(field).toHaveAttribute("type", "password");
+  await field.fill("secret");
+  await page.keyboard.press("Enter");
+  expect(await answer()).toBe("secret");
 });

@@ -13,6 +13,7 @@ export function NamePrompt({
   selectStem = false,
   maxLength,
   secret = false,
+  message,
   action,
   existing = [],
   existingCaption,
@@ -27,6 +28,8 @@ export function NamePrompt({
   maxLength?: number;
   /** A password or code: typed hidden, never filled in by the browser. */
   secret?: boolean;
+  /** A question shown whole above the field (ssh's prompts), wrapped, never cut. */
+  message?: string;
   /** What Enter does with the trimmed name, e.g. `Save “Daily” as a template`. */
   action: (name: string) => string;
   existing?: string[];
@@ -71,12 +74,21 @@ export function NamePrompt({
         if (event.target === ref.current) onCancel();
       }}
     >
+      {message && (
+        <p id="name-prompt-message" className="name-prompt-message">
+          {message}
+        </p>
+      )}
       <input
         className="palette-search"
         autoFocus
         placeholder={placeholder}
         aria-label={placeholder}
-        aria-describedby="name-prompt-action"
+        aria-describedby={
+          message
+            ? "name-prompt-message name-prompt-action"
+            : "name-prompt-action"
+        }
         spellCheck={false}
         type={secret ? "password" : "text"}
         autoComplete={secret ? "off" : undefined}

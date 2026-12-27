@@ -11,6 +11,8 @@ export function askText(options: {
   placeholder: string;
   action: string;
   secret?: boolean;
+  /** The question, shown whole above the field. */
+  message?: string;
   /** Choices listed under the field; a click fills it in. */
   existing?: string[];
   existingCaption?: string;
@@ -29,6 +31,7 @@ export function askText(options: {
         title={options.title}
         placeholder={options.placeholder}
         secret={options.secret}
+        message={options.message}
         existing={options.existing}
         existingCaption={options.existingCaption}
         action={() => options.action}
