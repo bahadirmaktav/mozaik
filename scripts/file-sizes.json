@@ -1,7 +1,7 @@
 {
   "src-tauri/src/ide/analysis.rs": 1108,
   "src-tauri/src/ide/cargo.rs": 990,
-  "src-tauri/src/ide/debug.rs": 1099,
+  "src-tauri/src/ide/debug.rs": 1089,
   "src-tauri/src/ide/sonar.rs": 975,
   "src-tauri/src/tasks/agent_processes/mod.rs": 873,
   "src-tauri/src/tasks/agent_terminals.rs": 925,

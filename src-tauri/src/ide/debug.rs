@@ -753,21 +753,8 @@ async fn blocking<T: Send + 'static>(
 
 #[tauri::command]
 pub async fn debug_debuggers(app: tauri::AppHandle, root: String) -> Result<DebuggersInfo, String> {
-    // A remote project debugs with the target's GDB (decision 058).
     if crate::remote::location(&root).is_some() {
-        return Ok(DebuggersInfo {
-            choice: Choice::Gdb,
-            compiler: None,
-            adapters: vec![AdapterInfo {
-                adapter: Adapter::Gdb,
-                label: "GDB",
-                path: Some("gdb on the remote target".into()),
-                chosen: false,
-                problem: None,
-            }],
-            selected: Some(Adapter::Gdb),
-            error: None,
-        });
+        return Ok(adapters::remote_debuggers());
     }
     blocking(move || Ok(resolve(&app, &crate::ide::project::root(&root)?, None)?.info)).await
 }
@@ -897,14 +884,8 @@ fn config_info(root: &Path) -> ConfigInfo {
 }
 #[tauri::command]
 pub async fn debug_config(root: String) -> Result<ConfigInfo, String> {
-    // A remote project's debug.json is not used yet (decision 058): none, and nothing to read.
     if crate::remote::location(&root).is_some() {
-        return Ok(ConfigInfo {
-            path: format!("{}/{CONFIG}", root.trim_end_matches('/')),
-            exists: false,
-            file: None,
-            error: None,
-        });
+        return Ok(adapters::remote_config(&root));
     }
     blocking(move || Ok(config_info(&crate::ide::project::root(&root)?))).await
 }

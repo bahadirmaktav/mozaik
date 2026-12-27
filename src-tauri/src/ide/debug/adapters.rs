@@ -105,3 +105,29 @@ impl DebugAdapters {
         self.processes.close_all();
     }
 }
+
+/// A remote project debugs with the target's GDB (decision 058).
+pub(super) fn remote_debuggers() -> DebuggersInfo {
+    DebuggersInfo {
+        choice: Choice::Gdb,
+        compiler: None,
+        adapters: vec![AdapterInfo {
+            adapter: Adapter::Gdb,
+            label: "GDB",
+            path: Some("gdb on the remote target".into()),
+            chosen: false,
+            problem: None,
+        }],
+        selected: Some(Adapter::Gdb),
+        error: None,
+    }
+}
+/// A remote project's debug.json is not used yet (decision 058): none, and nothing to read.
+pub(super) fn remote_config(root: &str) -> ConfigInfo {
+    ConfigInfo {
+        path: format!("{}/{CONFIG}", root.trim_end_matches('/')),
+        exists: false,
+        file: None,
+        error: None,
+    }
+}
