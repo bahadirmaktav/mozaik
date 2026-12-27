@@ -308,7 +308,10 @@ export async function connectSsh() {
           { id: "cancel", label: "Cancel" },
         ],
       );
-      if (answer !== "copy") return null;
+      if (answer !== "copy") {
+        void remoteBackend.sshCancel(spec).catch(() => {});
+        return null;
+      }
       attached = await remoteBackend.sshAttach(spec, true);
     }
     if (attached.status !== "connected")

@@ -302,6 +302,7 @@ pub fn run() {
             remote::connect::remote_askpass_answer,
             remote::connect::remote_ssh_hosts,
             remote::connect::remote_ssh_attach,
+            remote::connect::remote_ssh_cancel,
             remote::up::devcontainer_plan,
             remote::up::devcontainer_up,
             remote::up::devcontainer_command,

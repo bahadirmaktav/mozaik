@@ -58,8 +58,13 @@ pub fn remote_ssh_hosts() -> Vec<String> {
     ssh::configured()
 }
 
+/// Sessions waiting for the user to confirm copying the agent: the same connection goes on
+/// after the answer, so `ssh` does not ask for a password again.
+static WAITING: LazyLock<Mutex<HashMap<String, (std::process::Child, ssh::Probe)>>> =
+    LazyLock::new(Default::default);
+
 /// Connects to `host`; `NeedsAgent` when Mozaik's agent is not there and `install` was not
-/// given (the user confirms copying it).
+/// given (the user confirms copying it, on the same connection).
 #[tauri::command]
 pub async fn remote_ssh_attach(
     app: tauri::AppHandle,
@@ -80,6 +85,24 @@ pub async fn remote_ssh_attach(
     .map_err(|e| e.to_string())?
 }
 
+/// The user did not want the agent copied: the waiting session ends.
+#[tauri::command]
+pub fn remote_ssh_cancel(host: String) -> Result<(), String> {
+    let id = target_id(&ssh::host(&host)?);
+    let waiting = WAITING.lock().map_err(|e| e.to_string())?.remove(&id);
+    if let Some((child, _)) = waiting {
+        ssh::end(child);
+    }
+    Ok(())
+}
+
+fn target_id(host: &ssh::Host) -> String {
+    format!(
+        "ssh-{}",
+        &files_core::digest(host_key(host).as_bytes())[..12]
+    )
+}
+
 /// `remote_ssh_attach` with its askpass program, answerer and agents given (tests).
 pub(super) fn attach(
     spec: &str,
@@ -89,10 +112,7 @@ pub(super) fn attach(
     agent_for: impl Fn(&str) -> Result<std::path::PathBuf, String>,
 ) -> Result<Attached, String> {
     let host = ssh::host(spec)?;
-    let id = format!(
-        "ssh-{}",
-        &files_core::digest(host_key(&host).as_bytes())[..12]
-    );
+    let id = target_id(&host);
     let label = format!("SSH: {spec}");
     if target(&id).is_ok() {
         return Ok(Attached::Connected {
@@ -101,17 +121,39 @@ pub(super) fn attach(
             folder: "/".into(),
         });
     }
-    let askpass = Askpass::start(askpass_program.to_owned(), ask)?;
-    let probe = ssh::probe(&host, &askpass)?;
-    let agent = std::fs::read(agent_for(&probe.arch)?).map_err(|e| e.to_string())?;
-    let ident = docker::ident(&agent);
-    if !probe.installed.contains(&ident) {
-        if !install {
-            return Ok(Attached::NeedsAgent);
+    // A session left waiting for this answer goes on; a new attach starts over.
+    let waiting = WAITING.lock().map_err(|e| e.to_string())?.remove(&id);
+    let (mut child, probe) = match waiting {
+        Some(session) if install => session,
+        other => {
+            if let Some((child, _)) = other {
+                ssh::end(child);
+            }
+            let askpass = Askpass::start(askpass_program.to_owned(), ask)?;
+            ssh::open(&host, &askpass)?
         }
-        ssh::install(&host, &askpass, &ident, &agent)?;
+    };
+    let agent = match std::fs::read(agent_for(&probe.arch)?) {
+        Ok(agent) => agent,
+        Err(e) => {
+            ssh::end(child);
+            return Err(e.to_string());
+        }
+    };
+    let ident = docker::ident(&agent);
+    let missing = !probe.installed.contains(&ident);
+    if missing && !install {
+        WAITING
+            .lock()
+            .map_err(|e| e.to_string())?
+            .insert(id, (child, probe));
+        return Ok(Attached::NeedsAgent);
     }
-    let Started { child, connection } = start(ssh::start(&host, &askpass, &ident)?)?;
+    if let Err(error) = ssh::proceed(&mut child, &ident, missing.then_some(&agent[..])) {
+        ssh::end(child);
+        return Err(error);
+    }
+    let Started { child, connection } = start(child)?;
     let hello = match connection.hello() {
         Ok(hello) => hello,
         Err(_) => {

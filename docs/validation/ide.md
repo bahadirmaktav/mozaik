@@ -393,6 +393,8 @@ Run on Windows 11 with Docker Desktop 29.10.2 (linux/amd64), 2026-12-26, outside
   marked secret), the first probe reported the agent missing, the confirmed copy put it in
   `~/.mozaik-server`, a file saved and read back in `/home/dev`, and the next connection copied
   nothing. The test used its own `known_hosts` and an empty config; the user's were untouched.
+  After the change to one session (2026-12-27) it passed again with the password asked exactly
+  once across the probe, the confirmed copy and the agent's start.
 
 - Packaging (2026-12-27): both agents built with `scripts/remote-agent.mjs` on Windows (aarch64
   under Docker Desktop's emulation, about 6 minutes; `file`: x86_64 static-pie, aarch64

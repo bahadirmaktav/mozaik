@@ -56,6 +56,8 @@ export const remoteBackend = {
   /** Connects over SSH; `needsAgent` unless `install` (the user confirmed the copy). */
   sshAttach: (host: string, install: boolean) =>
     native<Attached>("remote_ssh_attach", { host, install }),
+  /** The agent was not to be copied: the connection waiting for that answer ends. */
+  sshCancel: (host: string) => native<void>("remote_ssh_cancel", { host }),
   /** The answer to an `ssh` question; null cancels it. */
   askpassAnswer: (id: string, answer: string | null) =>
     native<void>("remote_askpass_answer", { id, answer }),

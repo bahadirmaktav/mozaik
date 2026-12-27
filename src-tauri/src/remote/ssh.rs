@@ -6,9 +6,9 @@ use super::askpass::Askpass;
 use crate::background::NoWindow;
 use std::{
     env,
-    io::Write,
+    io::{Read, Write},
     path::PathBuf,
-    process::{Child, Command, Stdio},
+    process::{Child, ChildStdout, Command, Stdio},
 };
 
 /// `ssh` on PATH, else Windows' own OpenSSH client.
@@ -121,86 +121,110 @@ pub struct Probe {
     pub installed: Vec<String>,
 }
 
-pub fn probe(host: &Host, askpass: &Askpass) -> Result<Probe, String> {
-    let output = ssh(
-        host,
-        askpass,
-        "uname -s; uname -m; ls -1 ~/.mozaik-server 2>/dev/null; true",
-    )?
-    .stdin(Stdio::null())
-    .output()
-    .map_err(|e| format!("ssh could not be started: {e}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "ssh: {}",
-            String::from_utf8_lossy(&output.stderr)
-                .trim()
-                .lines()
-                .last()
-                .unwrap_or("connection failed")
-        ));
-    }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let mut lines = text.lines();
-    if lines.next() != Some("Linux") {
-        return Err("Mozaik works on Linux hosts only".into());
-    }
-    let arch = match lines.next() {
-        Some("x86_64" | "amd64") => "x86_64",
-        Some("aarch64" | "arm64") => "aarch64",
-        other => {
-            return Err(format!(
-                "Mozaik works on x86_64 and arm64 hosts, not {}",
-                other.unwrap_or("?")
-            ));
+/// The one shell session of a connection, as VS Code's Remote - SSH opens it, so `ssh`
+/// authenticates (and asks for a password) once. It reports the host, then waits for one line:
+/// `start <id>`, `install <id> <size>` followed by the agent's bytes, or anything else to end.
+/// Then the same session becomes the agent's stdio. Fixed text: `sh -c` keeps the user's login
+/// shell (fish, csh) out of it, and it has no single quote.
+const SESSION: &str = "uname -s; uname -m; ls -1 \"$HOME/.mozaik-server\" 2>/dev/null; \
+echo MOZAIK-READY; read cmd id size || exit 0; \
+case \"$id\" in \"\"|*[!0-9a-f]*) exit 2;; esac; d=\"$HOME/.mozaik-server/$id\"; \
+if [ \"$cmd\" = install ]; then case \"$size\" in \"\"|*[!0-9]*) exit 2;; esac; umask 077; \
+mkdir -p \"$HOME/.mozaik-server/locks\" \"$d\" && head -c \"$size\" > \"$d/.part\" && \
+chmod 755 \"$d/.part\" && mv \"$d/.part\" \"$d/mozaik-remote\" || exit 3; echo MOZAIK-INSTALLED; \
+elif [ \"$cmd\" != start ]; then exit 0; fi; exec \"$d/mozaik-remote\" --stdio";
+
+/// A line of the session's output, read a byte at a time so nothing of the agent's output
+/// after it is taken; `None` when `ssh` ended first.
+fn line(out: &mut ChildStdout) -> Option<String> {
+    let mut bytes = Vec::new();
+    let mut byte = [0u8; 1];
+    loop {
+        match out.read(&mut byte) {
+            Ok(1) if byte[0] == b'\n' => return Some(String::from_utf8_lossy(&bytes).into_owned()),
+            Ok(1) => bytes.push(byte[0]),
+            _ => return None,
         }
-    };
-    Ok(Probe {
-        arch: arch.into(),
-        installed: lines.map(str::to_owned).collect(),
-    })
+        if bytes.len() > 4096 {
+            return None;
+        }
+    }
 }
 
-/// Copies the agent to `~/.mozaik-server/<ident>/`, through a part file renamed at the end.
-pub fn install(host: &Host, askpass: &Askpass, ident: &str, agent: &[u8]) -> Result<(), String> {
-    let script = format!(
-        "set -e; umask 077; d=~/.mozaik-server/{ident}; mkdir -p ~/.mozaik-server/locks \"$d\"; \
-         cat > \"$d/.part\"; chmod 755 \"$d/.part\"; mv \"$d/.part\" \"$d/mozaik-remote\""
-    );
-    let mut child = ssh(host, askpass, &script)?
+/// Opens the session and reads the host's report; `ssh`'s questions come through `askpass`
+/// until then. A host Mozaik cannot serve ends the session.
+pub fn open(host: &Host, askpass: &Askpass) -> Result<(Child, Probe), String> {
+    let mut child = ssh(host, askpass, &format!("sh -c '{SESSION}'"))?
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("ssh could not be started: {e}"))?;
-    let written = child
-        .stdin
-        .take()
-        .ok_or("ssh has no input")?
-        .write_all(agent);
-    let result = child.wait_with_output().map_err(|e| e.to_string())?;
-    if result.status.success() && written.is_ok() {
-        Ok(())
-    } else {
-        Err(format!(
-            "The agent could not be copied: {}",
-            String::from_utf8_lossy(&result.stderr).trim()
-        ))
+    let out = child.stdout.as_mut().ok_or("ssh has no output")?;
+    let mut lines = Vec::new();
+    loop {
+        match line(out) {
+            Some(l) if l == "MOZAIK-READY" => break,
+            Some(l) => lines.push(l),
+            None => return Err(super::failure(child)),
+        }
     }
+    let refuse = |child: Child, why: String| {
+        end(child);
+        Err(why)
+    };
+    if lines.first().map(String::as_str) != Some("Linux") {
+        return refuse(child, "Mozaik works on Linux hosts only".into());
+    }
+    let arch = match lines.get(1).map(String::as_str) {
+        Some("x86_64" | "amd64") => "x86_64",
+        Some("aarch64" | "arm64") => "aarch64",
+        other => {
+            let why = format!(
+                "Mozaik works on x86_64 and arm64 hosts, not {}",
+                other.unwrap_or("?")
+            );
+            return refuse(child, why);
+        }
+    };
+    let probe = Probe {
+        arch: arch.into(),
+        installed: lines[2..].to_vec(),
+    };
+    Ok((child, probe))
 }
 
-/// The agent on stdio; its locks are `~/.mozaik-server/locks`, beside it.
-pub fn start(host: &Host, askpass: &Askpass, ident: &str) -> Result<Child, String> {
-    ssh(
-        host,
-        askpass,
-        &format!("exec ~/.mozaik-server/{ident}/mozaik-remote --stdio"),
-    )?
-    .stdin(Stdio::piped())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::piped())
-    .spawn()
-    .map_err(|e| format!("ssh could not be started: {e}"))
+/// Tells the session to start agent `ident`, after copying it when `agent` is given.
+pub fn proceed(child: &mut Child, ident: &str, agent: Option<&[u8]>) -> Result<(), String> {
+    if ident.is_empty() || !ident.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Invalid agent id".into());
+    }
+    let input = child.stdin.as_mut().ok_or("ssh has no input")?;
+    let sent = match agent {
+        Some(agent) => input
+            .write_all(format!("install {ident} {}\n", agent.len()).as_bytes())
+            .and_then(|_| input.write_all(agent)),
+        None => input.write_all(format!("start {ident}\n").as_bytes()),
+    };
+    sent.and_then(|_| input.flush())
+        .map_err(|e| format!("ssh: {e}"))?;
+    if agent.is_some() {
+        // Nothing more is sent until the copy is done, so `head` takes the agent's bytes only.
+        let out = child.stdout.as_mut().ok_or("ssh has no output")?;
+        if line(out).as_deref() != Some("MOZAIK-INSTALLED") {
+            return Err("The agent could not be copied to the host".into());
+        }
+    }
+    Ok(())
+}
+
+/// Ends a session that will not start an agent.
+pub fn end(mut child: Child) {
+    if let Some(input) = child.stdin.as_mut() {
+        let _ = input.write_all(b"quit\n");
+    }
+    drop(child.stdin.take());
+    let _ = child.wait();
 }
 
 #[cfg(test)]

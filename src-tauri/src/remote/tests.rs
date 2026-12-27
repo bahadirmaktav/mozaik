@@ -619,8 +619,16 @@ fn ssh_asks_through_askpass_copies_the_agent_once_and_connects() {
     else {
         panic!("not connected");
     };
+    // One connection: the host key and the password were asked once, the copy confirmed on it.
+    let questions = asked.lock().unwrap().clone();
+    let passwords = questions
+        .iter()
+        .filter(|(p, _)| p.contains("password"))
+        .count();
+    assert_eq!(passwords, 1, "{questions:?}");
     assert_eq!(folder, "/home/dev");
-    let file = address(&target, "/home/dev/hello.txt");
+    let name = format!("hello-{}.txt", uuid::Uuid::new_v4().simple());
+    let file = address(&target, &format!("/home/dev/{name}"));
     files::save(
         &file,
         &crate::files::SaveRequest {
@@ -630,12 +638,13 @@ fn ssh_asks_through_askpass_copies_the_agent_once_and_connects() {
             bom: false,
             ending: "lf".into(),
             encoding: "UTF-8".into(),
-            name: "hello.txt".into(),
+            name: name.clone(),
             excluded_paths: vec![],
         },
     )
     .unwrap();
     assert_eq!(files::read(&file, None).unwrap().text, "over ssh\n");
+    files::delete(&file).unwrap();
     remote_disconnect(target.clone()).unwrap();
     // The agent stays: the next connection copies nothing.
     let again = attach(&spec, false, &program, ask, agents).unwrap();

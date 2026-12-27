@@ -87,10 +87,14 @@ SSH management, remote or container builds, and remote or container debugging, f
   `core.fsmonitor` off, the repository's own clean filters off for status, no prompts or
   optional locks, pathspecs checked lexically against the repository folder.
 - **Remote - SSH.** "Remote-SSH: Connect to Host…" lists `~/.ssh/config`'s hosts without
-  wildcards or takes `user@host[:port]`, checked before it reaches `ssh` after `--`. One
-  `ssh` probes the host (Linux, its machine, the agents copied before); a missing agent is
-  copied to `~/.mozaik-server/<id>/` through a part file after the user's confirmation; then
-  the agent runs over `ssh -T`. `ssh`'s questions come through `SSH_ASKPASS`, which names
+  wildcards or takes `user@host[:port]`, checked before it reaches `ssh` after `--`. A
+  connection is one `ssh -T` session, as VS Code's, so `ssh` authenticates and asks once: a
+  fixed `sh -c` script reports the host (Linux, its machine, the agents copied before) and waits
+  for one line, `start <id>` or `install <id> <size>` with the agent's bytes (written to
+  `~/.mozaik-server/<id>/` through a part file), then runs the agent on the same session. While
+  the user decides about copying the agent the session waits, and Cancel ends it. The palette
+  asks every question with its whole text above the choices (a new host's fingerprint: Yes,
+  connect or No; copying the agent: Copy Agent or Cancel). `ssh`'s questions come through `SSH_ASKPASS`, which names
   Mozaik's own program: in that mode it hands the prompt to the running Mozaik over a loopback
   listener that lives only while that `ssh` runs and answers only its random token, and the
   palette asks it (passwords and codes typed hidden). Nothing is stored; keys and the agent
