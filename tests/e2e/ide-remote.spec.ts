@@ -221,7 +221,8 @@ test("Remote-SSH connects to a typed host after the agent is copied", async ({
     .getByRole("textbox", { name: "user@host[:port] or an ssh_config host" })
     .fill("dev@box:2222");
   await page.keyboard.press("Enter");
-  await page.getByRole("button", { name: "Copy Agent" }).click();
+  await expect(page.getByText(/not on dev@box:2222 yet/)).toBeVisible();
+  await page.getByRole("option", { name: /^Copy Agent/ }).click();
   await page.getByRole("option", { name: /^Open This Folder/ }).click();
   await expect(
     tree(page).getByRole("treeitem", { name: /^src/ }),
@@ -253,7 +254,7 @@ test("Remote-SSH connects to a typed host after the agent is copied", async ({
   );
   await expect(page.getByText("SHA256:abcdef", { exact: false })).toBeVisible();
   await expect(page.getByText(/can't be established/)).toBeVisible();
-  await page.getByRole("button", { name: "Yes", exact: true }).click();
+  await page.getByRole("option", { name: /^Yes, connect/ }).click();
   expect(await answer()).toBe("yes");
   await ask("dev@127.0.0.1's password: ", true);
   await expect(page.getByText("dev@127.0.0.1's password:")).toBeVisible();

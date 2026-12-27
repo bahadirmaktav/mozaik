@@ -13,6 +13,7 @@ import { appendOutput } from "./channels";
 import { activeProject } from "./build/cmake";
 import { busy } from "./features";
 import { askText } from "../../components/askText";
+import { askChoice } from "../../components/askChoice";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
@@ -63,12 +64,21 @@ export async function answerSsh(prompt: string, secret: boolean) {
   // A yes/no question (a host seen for the first time, with its key's fingerprint): whole,
   // with its answers as buttons.
   if (/\(yes\/no/i.test(question)) {
-    const choice = await host().ask(
+    const choice = await askChoice(
       "Remote - SSH: new host",
-      `${question.replace(/\s*\(yes\/no[^)]*\)\??\s*$/i, "?")}\n\nAnswer Yes only if this is the host you expect: ssh then remembers its key.`,
-      ["Yes", "No"],
+      `${question.replace(/\s*\(yes\/no[^)]*\)\??\s*$/i, "?")}`
+        .replace(/\.\s+/g, ".\n")
+        .trim(),
+      [
+        {
+          id: "yes",
+          label: "Yes, connect",
+          detail: "only if this is the host you expect; ssh remembers its key",
+        },
+        { id: "no", label: "No" },
+      ],
     );
-    return choice === "Yes" ? "yes" : "no";
+    return choice === "yes" ? "yes" : "no";
   }
   // A password, passphrase or code: the question above the field, the answer typed.
   return askText({
@@ -288,12 +298,15 @@ export async function connectSsh() {
     host().report(`Connecting to ${spec}…`);
     let attached = await remoteBackend.sshAttach(spec, false);
     if (attached.status === "needsAgent") {
-      const answer = await host().ask(
+      const answer = await askChoice(
         "Remote - SSH",
-        `Mozaik's remote agent is not on ${spec} yet. Copy it to ~/.mozaik-server there? It runs only while a project of that host is open.`,
-        ["Copy Agent", "Cancel"],
+        `Mozaik's remote agent is not on ${spec} yet. Copy it to ~/.mozaik-server there?\nIt runs only while a project of that host is open.`,
+        [
+          { id: "copy", label: "Copy Agent", detail: "about 2.5 MB" },
+          { id: "cancel", label: "Cancel" },
+        ],
       );
-      if (answer !== "Copy Agent") return null;
+      if (answer !== "copy") return null;
       attached = await remoteBackend.sshAttach(spec, true);
     }
     if (attached.status !== "connected")

@@ -100,6 +100,7 @@ export function CommandPalette({
   title,
   selected: first,
   onActive,
+  message,
 }: {
   commands: Command[];
   modes?: PaletteMode[];
@@ -111,6 +112,8 @@ export function CommandPalette({
   selected?: string;
   /** Follows the selected entry (a theme previews), null when nothing matches. */
   onActive?: (id: string | null) => void;
+  /** A question shown whole above a pick list (ssh's new host), wrapped, never cut. */
+  message?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState(initial),
@@ -185,6 +188,7 @@ export function CommandPalette({
         if (event.target === ref.current) onCancel();
       }}
     >
+      {message && <p className="name-prompt-message">{message}</p>}
       <input
         className="palette-search"
         autoFocus

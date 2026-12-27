@@ -402,7 +402,9 @@ Run on Windows 11 with Docker Desktop 29.10.2 (linux/amd64), 2026-12-26, outside
   workflow's `agent` job, the Linux packages, and a Dev Containers or SSH connection from an
   installed Mozaik.
 
-The user attached to a container in the app (2026-12-26). Not yet run in the app: opening and
+The user attached to a container in the app (2026-12-26), and on 2026-12-27 in
+`npm run tauri dev` on Windows ran a CMake target and debugged it in a container (after the
+fixes that let a remote project save its run target and read no `debug.json`). Not yet run in the app: opening and
 saving a remote file in a code editor, the IDE's Terminal view in a remote project, the Settings switch held while a remote project is open, Linux
 Wayland with Docker or Podman.
 
