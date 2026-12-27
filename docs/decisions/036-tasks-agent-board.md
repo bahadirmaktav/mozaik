@@ -233,7 +233,10 @@ boundaries of `AGENTS.md`. This record is the specification of what was built on
   description limit. Code and noformat blocks may start and end anywhere in a line, as in
   JIRA. Description and prompt previews scroll in their own box; the details never scroll
   sideways.
-- A remote JIRA task's merge request description links the issue.
+- A remote JIRA task's merge request description links the issue and says `Closes <key>`
+  (2026-12-27): GitLab's JIRA integration then transitions the issue when the merge request
+  is merged into the default branch. The key stays bare, as the integration matches no link;
+  commits keep only their `JIRA: <key>` footer, so one merge closes the issue once.
 - **The merge request's description has a fixed form** (2026-12-18): `## Summary`, `## Changes`
   and `## Tests` (only checks the agent really ran), in the task's language. A remote task's
   first prompt asks for it in a fenced `merge-request` block beside the `commit` block; without

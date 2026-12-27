@@ -679,7 +679,12 @@ fn the_merge_request_gets_the_agents_description_and_the_issue_link() {
     assert_eq!(summary, "Done.");
     assert_eq!(
         merge_request_description(written.as_deref(), &summary, Some(("A-1", "https://j/A-1"))),
-        "JIRA: [A-1](https://j/A-1)\n\n## Summary\nA fix.\n\n## Tests\n- none"
+        "JIRA: [A-1](https://j/A-1)\n\nCloses A-1\n\n## Summary\nA fix.\n\n## Tests\n- none"
+    );
+    // An empty answer still closes the issue.
+    assert_eq!(
+        merge_request_description(None, "", Some(("A-1", "https://j/A-1"))),
+        "JIRA: [A-1](https://j/A-1)\n\nCloses A-1"
     );
     // Without the block the answer is the summary; another block is left alone.
     let (summary, written) = split_merge_request("See\n```rust\nlet a = 1;\n```");

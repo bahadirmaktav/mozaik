@@ -170,8 +170,11 @@ pub fn split_merge_request(answer: &str) -> (String, Option<String>) {
     (rest.trim().to_owned(), (!text.is_empty()).then_some(text))
 }
 
-/// The merge request's description: the JIRA issue's link, then what the agent wrote for it
-/// or, without that, its answer as the summary.
+/// The merge request's description: the JIRA issue's link and a `Closes <key>` line, then
+/// what the agent wrote for it or, without that, its answer as the summary. GitLab's JIRA
+/// integration reads `Closes <key>` (a bare key: a link is not matched) and transitions the
+/// issue when the merge request is merged into the default branch; the commits only carry a
+/// `JIRA: <key>` reference.
 pub fn merge_request_description(
     written: Option<&str>,
     summary: &str,
@@ -183,7 +186,9 @@ pub fn merge_request_description(
         None => format!("## Summary\n\n{}", summary.trim()),
     };
     match jira {
-        Some((key, url)) => format!("JIRA: [{key}]({url})\n\n{body}").trim().to_owned(),
+        Some((key, url)) => format!("JIRA: [{key}]({url})\n\nCloses {key}\n\n{body}")
+            .trim()
+            .to_owned(),
         None => body,
     }
 }
