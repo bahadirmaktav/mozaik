@@ -70,6 +70,14 @@ const env =
       };
 
 const target = `/src/target/remote-agent/build-${arch}`;
+const build = `cargo build --locked --release -p mozaik-remote --target-dir ${target}`;
+// The container runs as root. On a Linux host (the release workflow's runner) what it creates
+// in the mounted folder would stay root's, and the copy below, run as the user, could not make
+// its folder: hand the build's folders back to the user, whether the build passed or not.
+const owner = process.getuid ? `${process.getuid()}:${process.getgid()}` : null;
+const script = owner
+  ? `${build}; status=$?; chown ${owner} /src/target && chown -R ${owner} /src/target/remote-agent; exit $status`
+  : build;
 const run = spawnSync(
   docker,
   [
@@ -85,14 +93,9 @@ const run = spawnSync(
     "-w",
     "/src",
     "rust:1-alpine",
-    "cargo",
-    "build",
-    "--locked",
-    "--release",
-    "-p",
-    "mozaik-remote",
-    "--target-dir",
-    target,
+    "sh",
+    "-c",
+    script,
   ],
   { stdio: "inherit", env },
 );
