@@ -250,24 +250,16 @@ export async function openInContainer(rebuild: boolean) {
  */
 export async function connectSsh() {
   try {
-    const TYPE = "\0type"; // never a host: those are checked names
+    // One field, as VS Code's: type a host, or click one of ~/.ssh/config's below it.
     const hosts = await remoteBackend.sshHosts();
-    const picked = await host().pick("Connect to Host", [
-      {
-        id: TYPE,
-        label: "Enter user@host…",
-        detail: "or an ssh_config alias, with :port if needed",
-      },
-      ...hosts.map((h) => ({ id: h, label: h, detail: "~/.ssh/config" })),
-    ]);
     const spec = (
-      picked === TYPE
-        ? await askText({
-            title: "Connect to Host",
-            placeholder: "user@host[:port]",
-            action: "Connect",
-          })
-        : picked
+      await askText({
+        title: "Connect to Host",
+        placeholder: "user@host[:port] or an ssh_config host",
+        action: "Connect",
+        existing: hosts,
+        existingCaption: "~/.ssh/config",
+      })
     )?.trim();
     if (!spec) return null;
     host().report(`Connecting to ${spec}…`);

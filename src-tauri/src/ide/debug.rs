@@ -897,6 +897,15 @@ fn config_info(root: &Path) -> ConfigInfo {
 }
 #[tauri::command]
 pub async fn debug_config(root: String) -> Result<ConfigInfo, String> {
+    // A remote project's debug.json is not used yet (decision 058): none, and nothing to read.
+    if crate::remote::location(&root).is_some() {
+        return Ok(ConfigInfo {
+            path: format!("{}/{CONFIG}", root.trim_end_matches('/')),
+            exists: false,
+            file: None,
+            error: None,
+        });
+    }
     blocking(move || Ok(config_info(&crate::ide::project::root(&root)?))).await
 }
 /// Replaces one target's entry (an empty one removes it); the file is created on the first

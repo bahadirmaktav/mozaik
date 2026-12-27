@@ -11,6 +11,9 @@ export function askText(options: {
   placeholder: string;
   action: string;
   secret?: boolean;
+  /** Choices listed under the field; a click fills it in. */
+  existing?: string[];
+  existingCaption?: string;
 }): Promise<string | null> {
   const host = document.createElement("div");
   document.body.append(host);
@@ -26,6 +29,8 @@ export function askText(options: {
         title={options.title}
         placeholder={options.placeholder}
         secret={options.secret}
+        existing={options.existing}
+        existingCaption={options.existingCaption}
         action={() => options.action}
         onSubmit={(text) => done(text)}
         onCancel={() => done(null)}

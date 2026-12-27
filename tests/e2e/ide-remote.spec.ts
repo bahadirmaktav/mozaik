@@ -215,10 +215,10 @@ test("Remote-SSH connects to a typed host after the agent is copied", async ({
     };
   });
   await palette(page, "Remote-SSH: Connect to Host…");
-  await expect(page.getByRole("option", { name: /^build-box/ })).toBeVisible();
-  await page.getByRole("option", { name: /^Enter user@host/ }).click();
+  // ~/.ssh/config's hosts are listed under the field; a typed host is taken as it is.
+  await expect(page.getByText("build-box")).toBeVisible();
   await page
-    .getByRole("textbox", { name: "user@host[:port]" })
+    .getByRole("textbox", { name: "user@host[:port] or an ssh_config host" })
     .fill("dev@box:2222");
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Copy Agent" }).click();

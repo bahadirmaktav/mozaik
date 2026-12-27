@@ -99,7 +99,7 @@ pub struct Started {
 pub async fn remote_create_terminal(
     app: tauri::AppHandle,
     id: String,
-    directory: String,
+    directory: Option<String>,
     run: Option<Run>,
     cols: u16,
     rows: u16,
@@ -107,6 +107,10 @@ pub async fn remote_create_terminal(
 ) -> Result<Started, String> {
     let size = size(cols, rows)?;
     tauri::async_runtime::spawn_blocking(move || {
+        // A run target's session names its project, not a folder.
+        let directory = directory
+            .or_else(|| run.as_ref().map(|r| r.root.clone()))
+            .ok_or("Not a remote folder")?;
         let place = location(&directory).unwrap_or_else(|| Err("Not a remote folder".into()))?;
         let remote = target(place.target)?;
         let ledger = Arc::new(Mutex::new(Ledger::default()));
