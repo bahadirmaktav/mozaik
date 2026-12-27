@@ -406,7 +406,10 @@ Run on Windows 11 with Docker Desktop 29.10.2 (linux/amd64), 2026-12-26, outside
 
 The user attached to a container in the app (2026-12-26), and on 2026-12-27 in
 `npm run tauri dev` on Windows ran a CMake target and debugged it in a container (after the
-fixes that let a remote project save its run target and read no `debug.json`). Not yet run in the app: opening and
+fixes that let a remote project save its run target and read no `debug.json`). The same day the user
+connected over Remote - SSH to an OpenSSH server in a container from the app (the new host and
+password questions in the palette, the password asked once after the one-session change) and
+reported the Dev Containers and Remote - SSH checks done. Not yet run in the app: opening and
 saving a remote file in a code editor, the IDE's Terminal view in a remote project, the Settings switch held while a remote project is open, Linux
 Wayland with Docker or Podman.
 

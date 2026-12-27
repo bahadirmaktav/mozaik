@@ -6,7 +6,7 @@ section per change. What each release delivered and the checks run for it up to 
 The manual checks are listed in [VALIDATION](VALIDATION.md), the reasons in
 [the decisions](decisions/README.md).
 
-Current release: **v0.30.0** (2026-12-21).
+Current release: **v0.31.0** (2026-12-27).
 
 ## Automated checks
 
@@ -19,16 +19,17 @@ WebKitGTK behavior. CI runs the same checks on Windows and Ubuntu 24.04.
 Every module below is implemented and covered by unit or browser tests. "Native" says what was
 exercised in the desktop app or with the real tools; everything else is still open there.
 
-| Module                     | Native evidence                                                                                                                                  | Open                                                                                         |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| Workspace                  | The app builds and starts on Windows                                                                                                             | Two windows, modifier keys and AltGr, crash recovery, a module opened in a new window        |
-| Text Editor                | File reads, saves and encodings in Rust tests                                                                                                    | Dialogs, drag and drop, IME, recent lists                                                    |
-| Terminal                   | -                                                                                                                                                | [Terminal](validation/terminal.md)                                                           |
-| File Manager               | File operations in Rust tests                                                                                                                    | [File Manager](validation/file-manager.md)                                                   |
-| Tasks                      | The sandbox's fake `claude` and JIRA mock in the Windows app: start, commit, interrupt, Stop, failed turn, Continue, Done, restart after a crash | A real Claude, Codex or OpenCode turn, GitLab, a real JIRA, a second Claude profile          |
-| Excalidraw, Mermaid, Notes | -                                                                                                                                                | [Excalidraw](validation/excalidraw.md), [Mermaid and Notes](validation/notes-and-mermaid.md) |
-| Calculator                 | -                                                                                                                                                | [Calculator](validation/calculator.md)                                                       |
-| IDE                        | Outside the app: a GDB 16.3 session on a MinGW program, real Cargo and lldb-dap                                                                  | [IDE](validation/ide.md), [debugging](validation/ide-debugging.md), a SonarQube Server       |
+| Module                     | Native evidence                                                                                                                                  | Open                                                                                              |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| Workspace                  | The app builds and starts on Windows                                                                                                             | Two windows, modifier keys and AltGr, crash recovery, a module opened in a new window             |
+| Text Editor                | File reads, saves and encodings in Rust tests                                                                                                    | Dialogs, drag and drop, IME, recent lists                                                         |
+| Terminal                   | -                                                                                                                                                | [Terminal](validation/terminal.md)                                                                |
+| File Manager               | File operations in Rust tests                                                                                                                    | [File Manager](validation/file-manager.md)                                                        |
+| Tasks                      | The sandbox's fake `claude` and JIRA mock in the Windows app: start, commit, interrupt, Stop, failed turn, Continue, Done, restart after a crash | A real Claude, Codex or OpenCode turn, GitLab, a real JIRA, a second Claude profile               |
+| Excalidraw, Mermaid, Notes | -                                                                                                                                                | [Excalidraw](validation/excalidraw.md), [Mermaid and Notes](validation/notes-and-mermaid.md)      |
+| Calculator                 | -                                                                                                                                                | [Calculator](validation/calculator.md)                                                            |
+| IDE                        | Outside the app: a GDB 16.3 session on a MinGW program, real Cargo and lldb-dap                                                                  | [IDE](validation/ide.md), [debugging](validation/ide-debugging.md), a SonarQube Server            |
+| IDE remote targets         | In the Windows app: a container's CMake target run and debugged, an SSH connection (one password question); Rust tests on real Docker and SSH    | Linux, an installed package's agents, the release workflow's agent job ([IDE](validation/ide.md)) |
 
 ## Platform checks still required
 

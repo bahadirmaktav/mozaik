@@ -1,6 +1,6 @@
 [package]
 name = "files-core"
-version = "0.30.0"
+version = "0.31.0"
 description = "Mozaik's byte-level file safety: bounded reads, revisions, atomic replace and save locks"
 license = "GPL-3.0-or-later"
 edition = "2024"

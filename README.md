@@ -28,6 +28,10 @@ leaving the workspace or sending a line of code anywhere.
   issues and Quality Gate.
 - **Git:** Source Control with staging, discarding, a commit graph and side-by-side
   comparisons.
+- **Remote:** open a folder in a Linux container (Dev Containers, a running container or a
+  project's `devcontainer.json`) or on a Linux host over SSH (Remote - SSH). Files, terminals,
+  CMake, CTest, GDB, clangd and Git then work there, through a small agent Mozaik ships and
+  copies only after you confirm it.
 - **Coding agents:** Claude Code, Codex or OpenCode in a panel beside the code, in your own
   shell and in the project folder.
 
@@ -128,6 +132,8 @@ anything. Each one is optional and only unlocks its own feature:
 | [Cargo](https://rustup.rs) (through rustup)              | Build, check, Clippy, run and debug Rust targets               |
 | Claude Code, Codex or OpenCode, signed in                | Coding agents beside the code and on the Tasks board           |
 | A GitLab or JIRA personal access token                   | Tasks that publish a merge request, or adding JIRA issues      |
+| [Docker](https://www.docker.com) (Docker Desktop)        | Dev Containers: open a folder in a Linux container             |
+| OpenSSH's `ssh` (built into Windows 10/11 and Linux)     | Remote - SSH: open a folder on a Linux host                    |
 
 ## Build from source
 
@@ -151,8 +157,10 @@ On PowerShell with script execution disabled, use `npm.cmd` instead of `npm`.
 
 ## Security
 
-Mozaik works offline: no accounts, telemetry, updater or remote assets. There are two
-exceptions, both only when you act: the IDE's SonarQube view sends read-only requests to the
+Mozaik works offline: no accounts, telemetry, updater or remote assets. There are three
+exceptions, all only when you act: Remote - SSH connects with your own OpenSSH, keys and
+`ssh_config` to the host you enter (its password or code questions are asked in the palette and
+never stored); the IDE's SonarQube view sends read-only requests to the
 server you enter when you connect or refresh, and the Tasks board talks to the GitLab or JIRA
 server you entered when you connect, search, start, publish or finish a task, search for or
 add a JIRA issue, or refresh the JIRA tasks (also when the panel opens). If you enable the
@@ -186,7 +194,7 @@ Settings, tasks and notes live in your local app data folder.
 
 ## Status
 
-The current release is **v0.30.0**. It's developed and tested on Windows, where the automated
+The current release is **v0.31.0**. It's developed and tested on Windows, where the automated
 tests pass. Linux Wayland builds and several native flows (dialogs, drag and drop, the
 installer) haven't been checked by hand yet, so expect rough edges there. [STATUS](docs/STATUS.md) and [VALIDATION](docs/VALIDATION.md) track
 exactly what has been verified, and [docs/decisions](docs/decisions/) explains why things work

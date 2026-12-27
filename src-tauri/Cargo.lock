@@ -1108,7 +1108,7 @@ dependencies = [
 
 [[package]]
 name = "files-core"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "fs2",
  "ignore",
@@ -2326,7 +2326,7 @@ dependencies = [
 
 [[package]]
 name = "mozaik"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "chardetng",
  "encoding_rs",
@@ -2354,7 +2354,7 @@ dependencies = [
 
 [[package]]
 name = "mozaik-remote"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "files-core",
  "libc",
