@@ -99,8 +99,32 @@ describe("coverage reports", () => {
     ]);
     expect(percent(totals(report.files).lines)).toBe("50%");
   });
+  it("place MSYS2, Cygwin and OpenCppCoverage file names in a Windows project", () => {
+    const root = "C:\\work\\p";
+    const lcov = (name: string) => `SF:${name}\nDA:1,1\nend_of_record\n`;
+    expect(parseReport(lcov("/c/work/p/a.cpp"), root).files[0].path).toBe(
+      "C:\\work\\p\\a.cpp",
+    );
+    expect(
+      parseReport(lcov("/cygdrive/c/work/p/a.cpp"), root).files[0].path,
+    ).toBe("C:\\work\\p\\a.cpp");
+    // A POSIX project keeps such a path as it is.
+    expect(parseReport(lcov("/c/a.cpp"), "/home/u").files[0].path).toBe(
+      "/c/a.cpp",
+    );
+    // OpenCppCoverage: one drive per source, file names without it.
+    const xml =
+      '<coverage><sources><source>D:</source><source>C:</source></sources><packages><package><classes><class filename="work\\p\\a.cpp"><lines><line number="1" hits="1"/></lines></class></classes></package></packages></coverage>';
+    expect(parseReport(xml, root).files[0].path).toBe("C:\\work\\p\\a.cpp");
+  });
   it("refuse other files and name line states", () => {
     expect(() => parseReport("<html></html>", "/p")).toThrow("Cobertura");
+    expect(() =>
+      parseReport(
+        '<coverage version="1"><file path="a.cpp"><lineToCover lineNumber="1" covered="true"/></file></coverage>',
+        "/p",
+      ),
+    ).toThrow("SonarQube");
     expect(() => parseReport("hello", "/p")).toThrow("LCOV");
     expect(lineState({ hits: 0 })).toBe("uncovered");
     expect(lineState({ hits: 2, branches: { covered: 1, total: 2 } })).toBe(

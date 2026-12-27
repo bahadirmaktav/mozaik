@@ -29,6 +29,11 @@ line by line, with the sources opened read only. Coverage left the excluded feat
   `cobertura`), so GCC, Clang and MSVC projects are covered. Records of the same file add up
   (several test programs in one LCOV file). Relative file names resolve against Cobertura's
   `<source>`, else the project root. A report is at most 64 MB and UTF-8.
+  In a Windows project, MSYS2 and Cygwin names (`/c/…`, `/cygdrive/c/…`) become drive paths,
+  and of OpenCppCoverage's drive-only sources (`C:`) the one holding the project is used
+  (2026-12-27: such files had resolved outside the project, so their code tab said "No
+  project"). SonarQube's generic format (gcovr `--sonarqube`) is refused with its name
+  rather than read as an empty Cobertura report.
 - **Chosen once per project in a native dialog.** Rust keeps the path in app data, never in
   the repository; the renderer never names the file. The view reads it again when it is first
   shown in a session and whenever the file changes on disk (the report's folder is watched),

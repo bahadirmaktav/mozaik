@@ -1,4 +1,4 @@
-import { baseName, join, pathKey, relative } from "../../../lib/paths";
+import { baseName, join, pathKey, relative, within } from "../../../lib/paths";
 
 /**
  * The Coverage view's pure part: LCOV (`.info`: lcov, gcovr --lcov, llvm-cov export) and
@@ -36,8 +36,19 @@ export interface CoverageReport {
 }
 
 const absolute = (path: string) => /^([A-Za-z]:[\\/]|[\\/])/.test(path);
+/**
+ * A Windows project's report may name its files as MSYS2 or Cygwin tools do (`/c/src`,
+ * `/cygdrive/c/src`), and OpenCppCoverage gives a drive alone (`C:`) as a source folder.
+ */
+function native(base: string, path: string) {
+  if (/^[A-Za-z]:$/.test(path)) return `${path}\\`;
+  if (!/^[A-Za-z]:/.test(base)) return path;
+  const msys = /^\/(?:cygdrive\/)?([A-Za-z])(?:\/|$)(.*)$/.exec(path);
+  return msys ? `${msys[1].toUpperCase()}:\\${msys[2]}` : path;
+}
 /** An absolute path for a report's file name: Windows separators, no `.` or `..` parts. */
-function resolve(base: string, path: string) {
+function resolve(base: string, name: string) {
+  const path = native(base, name);
   const full = absolute(path) ? path : join(base, path);
   const windows = /^[A-Za-z]:/.test(full);
   const parts: string[] = [];
@@ -194,10 +205,12 @@ function attributes(text: string) {
  */
 export function parseCobertura(text: string, root: string): CoverageReport {
   const files = new Files();
-  const sources = [...text.matchAll(/<source>([^<]*)<\/source>/g)].map((m) =>
-    decode(m[1].trim()),
-  );
-  const base = sources.find(absolute) ?? root;
+  const sources = [...text.matchAll(/<source>([^<]*)<\/source>/g)]
+    .map((m) => native(root, decode(m[1].trim())))
+    .filter(absolute);
+  // OpenCppCoverage gives one source per drive: the one that holds the project, if any.
+  const base =
+    sources.find((source) => within(source, root)) ?? sources[0] ?? root;
   let file: FileCoverage | null = null;
   let method: { name: string; line: number; hits: number } | null = null;
   for (const [, close, tag, rest] of text.matchAll(
@@ -244,6 +257,10 @@ export function parseReport(text: string, root: string): CoverageReport {
   if (start.startsWith("<")) {
     if (!/<coverage[\s>]/.test(text))
       throw new Error("This XML file is not a Cobertura coverage report");
+    if (/<file\s+path=/.test(text) && !/<class[\s>]/.test(text))
+      throw new Error(
+        "This is SonarQube's generic coverage format; open an LCOV or Cobertura report (gcovr --lcov or --cobertura)",
+      );
     return parseCobertura(text, root);
   }
   if (!/^(TN|SF):/m.test(text))
