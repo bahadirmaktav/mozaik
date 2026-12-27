@@ -754,7 +754,7 @@ pub async fn create_terminal(
                 }
             };
             let mut script = prompt.map_or_else(String::new, |prompt| prompt + "\n");
-            script.push_str(REPORT_FOLDER);
+            script.extend([SELECTION_COLOR, REPORT_FOLDER]);
             script.push_str(&command.unwrap_or_default().join(" "));
             shell.args.extend(prompt_args(&script));
         } else if interactive {

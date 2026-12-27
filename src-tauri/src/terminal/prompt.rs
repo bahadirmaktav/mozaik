@@ -14,6 +14,15 @@ function global:prompt {
 }
 "#;
 
+/// PSReadLine marks a completion menu's chosen entry, and selected text, black on white
+/// (`ESC[30;47m`), a solid light block in the terminal. While that default stands, the entry is
+/// bold underlined cyan instead: text only, as the light themes swap the palette's black and
+/// white. A selection color of the user's own is kept.
+pub(super) const SELECTION_COLOR: &str = r#"if ((Get-Module PSReadLine) -and (Get-PSReadLineOption).SelectionColor -eq "$([char]27)[30;47m") {
+  Set-PSReadLineOption -Colors @{ Selection = "$([char]27)[1;4;36m" }
+}
+"#;
+
 /// The variable that makes Command Prompt or Bash print its folder with each prompt. Other
 /// shells take none; those that report their folder themselves (OSC 7) are heard too.
 pub(super) fn folder_env(program: &str) -> Option<(String, String)> {
