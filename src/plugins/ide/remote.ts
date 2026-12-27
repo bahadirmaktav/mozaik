@@ -82,10 +82,12 @@ export async function answerSsh(prompt: string, secret: boolean) {
   }
   // A password, passphrase or code: the question above the field, the answer typed.
   return askText({
-    title: "Remote - SSH",
+    title: "Remote - SSH: type the answer and press Enter",
     message: question,
-    placeholder: secret ? "Typed hidden" : "Answer",
-    action: secret ? "Send (typed hidden)" : "Send",
+    placeholder: secret
+      ? "Remote - SSH: password (typed hidden)"
+      : "Remote - SSH",
+    action: "Send",
     secret,
   });
 }

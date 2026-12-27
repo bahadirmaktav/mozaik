@@ -258,7 +258,9 @@ test("Remote-SSH connects to a typed host after the agent is copied", async ({
   expect(await answer()).toBe("yes");
   await ask("dev@127.0.0.1's password: ", true);
   await expect(page.getByText("dev@127.0.0.1's password:")).toBeVisible();
-  const field = page.getByRole("textbox", { name: "Typed hidden" });
+  const field = page.getByRole("textbox", {
+    name: "Remote - SSH: password (typed hidden)",
+  });
   await expect(field).toHaveAttribute("type", "password");
   await field.fill("secret");
   await page.keyboard.press("Enter");

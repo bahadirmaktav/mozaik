@@ -78,10 +78,14 @@ dialog.palette::backdrop {
   right: 0;
   border-top: 1px solid var(--border);
 }
+/* A question above a palette's field: the size and padding of its rows, not a heading. */
 .name-prompt-message {
-  margin: 0;
-  padding: 10px 12px 6px;
+  margin: 0 0 6px;
+  padding: 6px 8px;
   color: var(--text);
+  font-weight: normal;
+  font-size: inherit;
+  line-height: 1.45;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
