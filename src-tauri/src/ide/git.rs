@@ -10,11 +10,7 @@ use std::{
 /// files. Only fixed `git` subcommands run, with paths as literal pathspecs.
 /// Without the `\\?\` prefix of canonical Windows paths, which external tools may reject.
 pub fn plain(path: &Path) -> PathBuf {
-    let text = path.to_string_lossy();
-    match text.strip_prefix(r"\\?\") {
-        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
-        _ => path.to_path_buf(),
-    }
+    PathBuf::from(crate::directory::plain_text(&path.to_string_lossy()))
 }
 /// Settings of every Git command, here and on a remote target. A repository's fsmonitor hook
 /// is a program; status must not start it.

@@ -97,8 +97,19 @@ pub fn resolve(input: &str) -> Result<PathBuf, String> {
     }
     Ok(normalize(&path))
 }
+/// A path as the user reads and types it. Windows' canonical form (`\\?\C:\…`, `\\?\UNC\…`) is
+/// shown without its `\\?\` prefix, as Explorer and VS Code show it.
 pub fn display(path: &Path) -> String {
-    path.to_string_lossy().into_owned()
+    plain_text(&path.to_string_lossy())
+}
+pub fn plain_text(text: &str) -> String {
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{rest}");
+    }
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => rest.to_owned(),
+        _ => text.to_owned(),
+    }
 }
 fn crumbs(path: &Path) -> Vec<Crumb> {
     let mut current = PathBuf::new();

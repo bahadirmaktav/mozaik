@@ -80,6 +80,27 @@ fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
 pub fn display(path: &Path) -> String {
     crate::directory::display(path)
 }
+/// The key a project had in the app's stores (settings, SonarQube, coverage, debugging) before
+/// roots were shown without Windows' `\\?\` prefix (2027-01-01): read when the new key is
+/// missing, dropped when the entry is written again.
+pub fn old_key(root: &Path) -> String {
+    root.to_string_lossy().into_owned()
+}
+/// A project's entry taken out of a store by its key, else by its old one.
+pub fn take<V>(all: &mut BTreeMap<String, V>, root: &Path) -> Option<V> {
+    all.remove(&display(root))
+        .or_else(|| all.remove(&old_key(root)))
+}
+/// A project's entry in a store, moved from its old key if it had one.
+pub fn entry<'a, V: Default>(all: &'a mut BTreeMap<String, V>, root: &Path) -> &'a mut V {
+    let kept = take(all, root).unwrap_or_default();
+    all.entry(display(root)).or_insert(kept)
+}
+/// Stores a project's entry under its key; one under its old key goes.
+pub fn put<V>(all: &mut BTreeMap<String, V>, root: &Path, value: V) {
+    all.remove(&old_key(root));
+    all.insert(display(root), value);
+}
 
 /// Files under the root, honouring `.gitignore` (also outside Git repositories), the
 /// project's exclude patterns and skipping `.git`.
@@ -257,9 +278,8 @@ fn stored(path: &Path) -> Result<BTreeMap<String, ProjectSettings>, String> {
 }
 pub fn settings_for(app: &tauri::AppHandle, root: &Path) -> Result<ProjectSettings, String> {
     let _guard = SETTINGS.lock().map_err(|e| e.to_string())?;
-    Ok(stored(&settings_path(app)?)?
-        .remove(&display(root))
-        .unwrap_or_default())
+    let mut all = stored(&settings_path(app)?)?;
+    Ok(take(&mut all, root).unwrap_or_default())
 }
 
 async fn blocking<T: Send + 'static>(
@@ -365,12 +385,20 @@ pub fn recent_folders(app: &tauri::AppHandle) -> Vec<String> {
     read_recent(app)
 }
 fn read_recent(app: &tauri::AppHandle) -> Vec<String> {
-    recent_path(app)
+    let listed = recent_path(app)
         .ok()
         .and_then(|path| fs::read(path).ok())
         .and_then(|bytes| serde_json::from_slice::<Recent>(&bytes).ok())
         .map(Recent::list)
-        .unwrap_or_default()
+        .unwrap_or_default();
+    // Earlier versions kept Windows' `\\?\` form; each folder once, as it is shown.
+    let mut roots: Vec<String> = Vec::new();
+    for root in listed.iter().map(|r| crate::directory::plain_text(r)) {
+        if !roots.iter().any(|r| same_root(r, &root)) {
+            roots.push(root);
+        }
+    }
+    roots
 }
 /// The remembered folders that still exist, without tasks' own worktrees and clones.
 fn offered_recent(app: &tauri::AppHandle) -> impl Iterator<Item = String> {
@@ -487,6 +515,7 @@ pub fn project_set_settings(
     let _guard = SETTINGS.lock().map_err(|e| e.to_string())?;
     let path = settings_path(&app)?;
     let mut all = stored(&path)?;
+    all.remove(&old_key(&root));
     if settings == ProjectSettings::default() {
         all.remove(&display(&root));
     } else {

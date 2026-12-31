@@ -5,6 +5,7 @@
 //! the server it was entered for.
 
 use crate::files::atomic_write;
+use crate::ide::project::{put, take};
 use reqwest::{StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -222,7 +223,7 @@ fn save(path: &Path, all: &BTreeMap<String, Binding>) -> Result<(), String> {
 }
 fn binding_of(app: &tauri::AppHandle, root: &Path) -> Result<Option<Binding>, String> {
     let _guard = lock();
-    Ok(stored(&stored_path(app)?)?.remove(&crate::ide::project::display(root)))
+    Ok(take(&mut stored(&stored_path(app)?)?, root))
 }
 
 fn stored_token(url: &str) -> Result<Option<String>, String> {
@@ -904,13 +905,11 @@ pub async fn sonar_connect(
         let _guard = lock();
         let path = stored_path(&app)?;
         let mut all = stored(&path)?;
-        all.insert(
-            crate::ide::project::display(&root),
-            Binding {
-                url,
-                project_key: key,
-            },
-        );
+        let binding = Binding {
+            url,
+            project_key: key,
+        };
+        put(&mut all, &root, binding);
         save(&path, &all)?;
         drop(_guard);
         info(&app, &root)
@@ -926,7 +925,7 @@ pub async fn sonar_disconnect(app: tauri::AppHandle, root: String) -> Result<Inf
         let _guard = lock();
         let path = stored_path(&app)?;
         let mut all = stored(&path)?;
-        if let Some(binding) = all.remove(&crate::ide::project::display(&root)) {
+        if let Some(binding) = take(&mut all, &root) {
             save(&path, &all)?;
             if !all.values().any(|b| b.url == binding.url) {
                 forget_token(&binding.url)?;

@@ -334,9 +334,8 @@ fn state_root(root: &str) -> Result<PathBuf, String> {
 }
 fn state_for(app: &tauri::AppHandle, root: &Path) -> Result<DebugState, String> {
     let _guard = lock(&STATE);
-    Ok(read_states(&state_path(app)?)?
-        .remove(&crate::ide::project::display(root))
-        .unwrap_or_default())
+    let mut all = read_states(&state_path(app)?)?;
+    Ok(crate::ide::project::take(&mut all, root).unwrap_or_default())
 }
 fn update_state(
     app: &tauri::AppHandle,
@@ -346,7 +345,7 @@ fn update_state(
     let _guard = lock(&STATE);
     let path = state_path(app)?;
     let mut all = read_states(&path)?;
-    let state = all.entry(crate::ide::project::display(root)).or_default();
+    let state = crate::ide::project::entry(&mut all, root);
     change(state);
     state.validate()?;
     let result = state.clone();

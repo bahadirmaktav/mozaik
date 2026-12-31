@@ -131,7 +131,8 @@ pub fn decode_as(
         "lf"
     };
     Ok(FileData {
-        path: path.to_string_lossy().into_owned(),
+        // Shown and typed as the user knows it: no `\\?\` prefix of Windows' canonical form.
+        path: crate::directory::display(path),
         name: path
             .file_name()
             .unwrap_or_default()

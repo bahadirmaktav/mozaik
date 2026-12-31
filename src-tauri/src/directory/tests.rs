@@ -170,3 +170,13 @@ fn only_programs_are_started_never_scripts() {
     }
     assert!(!file("notes.txt", b"text"));
 }
+
+#[test]
+fn windows_canonical_paths_are_shown_without_their_prefix() {
+    assert_eq!(plain_text(r"\\?\C:\Work\api"), r"C:\Work\api");
+    assert_eq!(plain_text(r"\\?\C:\"), r"C:\");
+    assert_eq!(plain_text(r"\\?\UNC\server\share\x"), r"\\server\share\x");
+    assert_eq!(plain_text(r"\\?\Volume{1234}\x"), r"\\?\Volume{1234}\x");
+    assert_eq!(plain_text("/home/me/api"), "/home/me/api");
+    assert_eq!(display(Path::new(r"\\?\D:\a")), r"D:\a");
+}

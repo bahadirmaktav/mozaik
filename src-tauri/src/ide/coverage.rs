@@ -76,6 +76,7 @@ fn update_store(path: &Path, root: &Path, report: Option<PathBuf>) -> Result<(),
     let _guard = STORE.lock().unwrap_or_else(|e| e.into_inner());
     let mut all = read_store(path)?;
     let key = crate::ide::project::display(root);
+    all.remove(&crate::ide::project::old_key(root));
     match report {
         Some(report) => all.insert(key, report),
         None => all.remove(&key),
@@ -89,7 +90,7 @@ fn update_store(path: &Path, root: &Path, report: Option<PathBuf>) -> Result<(),
 }
 fn stored(path: &Path, root: &Path) -> Result<Option<PathBuf>, String> {
     let _guard = STORE.lock().unwrap_or_else(|e| e.into_inner());
-    Ok(read_store(path)?.remove(&crate::ide::project::display(root)))
+    Ok(crate::ide::project::take(&mut read_store(path)?, root))
 }
 
 async fn blocking<T: Send + 'static>(
