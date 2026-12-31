@@ -1,14 +1,13 @@
 {
   "src-tauri/src/ide/analysis.rs": 1108,
   "src-tauri/src/ide/cargo.rs": 990,
-  "src-tauri/src/ide/debug.rs": 1089,
-  "src-tauri/src/ide/sonar.rs": 975,
+  "src-tauri/src/ide/debug.rs": 1088,
+  "src-tauri/src/ide/sonar.rs": 974,
   "src-tauri/src/tasks/agent_processes/mod.rs": 873,
   "src-tauri/src/tasks/agent_terminals.rs": 925,
   "src-tauri/src/tasks/agents.rs": 815,
   "src-tauri/src/tasks/mod.rs": 1039,
-  "src-tauri/src/terminal.rs": 833,
-  "src/App.tsx": 2234,
+  "src/App.tsx": 2209,
   "src/plugins/file-manager/FileManager.tsx": 1173,
   "src/plugins/ide/debug/RunAndDebug.tsx": 880,
   "src/plugins/ide/debug/debug.ts": 1279,
@@ -18,8 +17,8 @@
   "src/plugins/tasks/StartWorkForm.tsx": 944,
   "src/plugins/tasks/tasks.css": 1239,
   "src/workspace/WorkspaceView.tsx": 843,
-  "src/workspace/keybindings.ts": 811,
+  "src/workspace/keybindings.ts": 804,
   "tests/e2e/file-manager.spec.ts": 1348,
   "tests/e2e/ide-support.ts": 1196,
-  "tests/e2e/ide-window.spec.ts": 1093
+  "tests/e2e/ide-window.spec.ts": 915
 }

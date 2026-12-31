@@ -45,6 +45,8 @@ export type MarkdownNode = {
   /** A diagram's language and source. */
   diagram?: DiagramKind;
   code?: string;
+  /** A fenced code block's language, as its fence names it (lower case). */
+  language?: string;
 };
 export type DiagramKind = "mermaid" | "plantuml" | "svg";
 /** The languages of code blocks that are diagrams. */
@@ -511,6 +513,7 @@ export function parseMarkdown(
     if (name === "FencedCode" || name === "CodeBlock")
       return {
         tag: "pre",
+        language: language || undefined,
         children: [
           node
             .getChildren("CodeText")

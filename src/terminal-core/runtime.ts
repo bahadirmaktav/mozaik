@@ -267,10 +267,6 @@ export async function start(id: string, shell: string | null = null) {
       void flush(id, runtime);
       return;
     }
-    const session = getSession(id);
-    // Coding agents never run on a remote target.
-    if (remote(id) && session.agent)
-      throw new Error("This does not run in a remote project yet");
     const started = await native<{
       shell: string;
       cwd: string;
@@ -280,8 +276,6 @@ export async function start(id: string, shell: string | null = null) {
       shell,
       directory: getSession(id).directory,
       run: getSession(id).run,
-      agent: getSession(id).agent,
-      conversation: getSession(id).conversation ?? null,
       cols: runtime.term.cols,
       rows: runtime.term.rows,
       events,

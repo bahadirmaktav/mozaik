@@ -19,7 +19,6 @@ export type Feature =
   | "analysis"
   | "sonarqube"
   | "todos"
-  | "agents"
   | "devContainers"
   | "remoteSsh";
 
@@ -92,12 +91,6 @@ export const FEATURES: {
     id: "todos",
     name: "TODOs",
     description: "The TODOs view of the project's TODO and FIXME comments.",
-  },
-  {
-    id: "agents",
-    name: "Coding Agents (Claude Code, Codex, OpenCode)",
-    description:
-      "Buttons and commands that run claude, codex or opencode in a terminal beside the code.",
   },
   {
     id: "devContainers",

@@ -1,0 +1,14 @@
+/* The coding agents' marks (`components/AgentIcon.tsx`), in their own colors. */
+.agent-icon {
+  flex: none;
+  display: block;
+  width: calc(15px * var(--ide-zoom));
+  height: calc(15px * var(--ide-zoom));
+}
+.agent-icon.claude {
+  color: #d97757;
+}
+.agent-icon.codex,
+.agent-icon.opencode {
+  color: var(--text);
+}

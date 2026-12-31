@@ -18,7 +18,6 @@ import {
   codeEditor,
   ideStatus,
   idePanel,
-  ideAgent,
 } from "../../plugins/registry";
 import { ideBackend } from "../../services/ide";
 import { baseName } from "../../lib/paths";
@@ -37,7 +36,6 @@ import {
   allProjects,
   getProject,
 } from "../../plugins/ide/project/projects";
-import { agentProject } from "../../plugins/ide/agents";
 import { hasDocument, getDocument, dirty } from "../../documents/documents";
 
 /** What the IDEs need from the App. */
@@ -259,8 +257,7 @@ export function createIdes({
         (t) =>
           t.id === project ||
           (t.plugin === idePanel.id && getPanel(t.id)?.project === project) ||
-          (t.plugin === ideStatus.id && statusProject(t.id) === project) ||
-          (t.plugin === ideAgent.id && agentProject(t.id) === project),
+          (t.plugin === ideStatus.id && statusProject(t.id) === project),
       )
       .map((t) => t.id);
   }

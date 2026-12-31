@@ -1,19 +1,10 @@
 import type { RefObject } from "react";
-import { type AgentName } from "../../terminal-core/sessions";
 import {
   getProject,
   projectFor,
   setView,
 } from "../../plugins/ide/project/projects";
 import {
-  ensureAgentPanel,
-  agentPanelOf,
-  openAgentSessions,
-  sessionsOf,
-  rememberCodeShare,
-} from "../../plugins/ide/agents";
-import {
-  ideAgent,
   idePanel,
   pluginLimits,
   codeEditor,
@@ -21,7 +12,6 @@ import {
   type FileModule,
 } from "../../plugins/registry";
 import {
-  parentOf,
   allPanels,
   geometry,
   type Panel as PanelNode,
@@ -60,7 +50,6 @@ interface IdePanelsContext {
     plugin?: PluginDefinition,
   ) => boolean;
   blank: (id: string) => boolean;
-  codeGroups: () => PanelNode[];
   codePanel: (project?: string | null) => PanelNode | undefined;
   currentProject: () => string | null;
   dispatch: (action: Action, quiet?: boolean) => boolean;
@@ -77,11 +66,10 @@ interface IdePanelsContext {
   state: RefObject<Workspace>;
 }
 
-/** The panels around the code: coding agents, the bottom panel, the sidebar and their places. */
+/** The panels around the code: the bottom panel, the sidebar and their places. */
 export function createIdePanels({
   attach,
   blank,
-  codeGroups,
   codePanel,
   currentProject,
   dispatch,
@@ -91,70 +79,6 @@ export function createIdePanels({
   report,
   state,
 }: IdePanelsContext) {
-  /**
-   * The Claude Code and Codex buttons and commands, as VS Code's extensions: a project has one
-   * agents panel, in the layout only while it is shown. Opening it shows the agent's last
-   * session, or starts one in the project's folder; `fresh` always starts one.
-   */
-  function openAgent(agent: AgentName, fresh = false) {
-    const project = currentProject();
-    const root = project && getProject(project)?.root;
-    if (!project || !root)
-      return report("Open a folder in the IDE to run a coding agent there");
-    const id = ensureAgentPanel(project, root);
-    const shown = panelWith(id);
-    if (shown) dispatch({ type: "activate", panelId: shown.id });
-    else {
-      const beside = codeGroups().pop() ?? idePanelOf(project)?.panel;
-      const remembered = agentPanelOf(project)?.codeShare;
-      const opens = (ratio: number) =>
-        openAt(beside!.id, {
-          tab: { id, plugin: ideAgent.id },
-          panelId: crypto.randomUUID(),
-          splitId: crypto.randomUUID(),
-          mode: "x",
-          ratio,
-        });
-      if (!beside || !((remembered && opens(remembered)) || opens(0.6)))
-        return report("There is no room beside the code for a coding agent");
-    }
-    void openAgentSessions(id, agent, fresh).catch(report);
-  }
-  function currentAgents() {
-    const project = currentProject();
-    return project ? agentPanelOf(project) : null;
-  }
-  /** While the panel is shown, the icons are on it instead of on the code panels. */
-  function agentsShown() {
-    const known = currentAgents();
-    return !!known && !!panelWith(known.id);
-  }
-  /** A command's toggle: the agent shown minimizes the panel, any other opens. */
-  function toggleAgent(agent: AgentName) {
-    const known = currentAgents();
-    if (
-      known &&
-      panelWith(known.id) &&
-      known.agent === agent &&
-      sessionsOf(known, agent).length
-    )
-      hideAgents(known.id);
-    else openAgent(agent);
-  }
-  /** Takes the panel out of the layout, without ending its sessions, and keeps its width. */
-  function hideAgents(id: string) {
-    const panel = panelWith(id);
-    if (!panel) return;
-    const split = parentOf(state.current.root, panel.id);
-    if (split)
-      rememberCodeShare(
-        id,
-        split.second.id === panel.id ? split.ratio : 1 - split.ratio,
-      );
-    dispatch({ type: "close", tabId: id });
-    const editor = codePanel();
-    if (editor) dispatch({ type: "activate", panelId: editor.id });
-  }
   /** A visible IDE bottom panel: the project's, else (without one) any. */
   function idePanelOf(project: string | null) {
     for (const panel of allPanels(state.current))
@@ -368,15 +292,11 @@ export function createIdePanels({
   return {
     ideOpen,
     toggleTerminal,
-    toggleAgent,
-    openAgent,
     openAt,
     sidebarRatio,
     openIdePanel,
     place,
     showPanel,
-    hideAgents,
     showSidebar,
-    agentsShown,
   };
 }

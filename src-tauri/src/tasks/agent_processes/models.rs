@@ -33,7 +33,7 @@ pub struct ClaudeProfile {
     pub(super) is_default: bool,
 }
 
-pub(super) fn claude_profiles(home: &Path, default: Option<&Path>) -> Vec<ClaudeProfile> {
+pub(crate) fn claude_profiles(home: &Path, default: Option<&Path>) -> Vec<ClaudeProfile> {
     let mut found: Vec<ClaudeProfile> = std::fs::read_dir(home)
         .into_iter()
         .flatten()
@@ -177,7 +177,7 @@ pub(super) fn claude_models() -> Vec<AgentModel> {
 }
 
 /// The models of Codex's `model/list` answer that its own picker shows.
-pub(super) fn codex_model_list(result: &Value) -> Vec<AgentModel> {
+pub(crate) fn codex_model_list(result: &Value) -> Vec<AgentModel> {
     result
         .get("data")
         .and_then(Value::as_array)
@@ -299,7 +299,7 @@ pub(super) fn opencode_model_list(output: &str) -> Vec<AgentModel> {
         .collect()
 }
 
-pub(super) fn opencode_models() -> Result<Vec<AgentModel>, String> {
+pub(crate) fn opencode_models() -> Result<Vec<AgentModel>, String> {
     let mut child = Command::new(agent_program("opencode"))
         .no_window()
         .arg("models")

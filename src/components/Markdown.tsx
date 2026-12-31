@@ -1,5 +1,6 @@
 import { isWebAddress, openWebAddress } from "../services/web";
 import {
+  Fragment,
   createElement,
   useEffect,
   useMemo,
@@ -29,6 +30,10 @@ export type DiagramLoader = (
   wanted: () => boolean,
 ) => Promise<string>;
 
+/** Draws a code block itself (highlighted, with its own actions); without it a block is a
+ * plain `pre`. */
+export type CodeRenderer = (code: string, language: string) => ReactNode;
+
 /** Safe Markdown preview: a fixed set of elements and plain text. Without `onLink` and
  * `image` (Tasks and Notes), links and images never navigate or load anything; with them,
  * the owner decides what a link opens and which local pictures are read (as blobs). */
@@ -41,6 +46,7 @@ export function Markdown({
   onLink,
   image,
   diagram,
+  code,
 }: {
   source: string;
   className: string;
@@ -52,9 +58,10 @@ export function Markdown({
   image?: ImageLoader;
   /** Draws Mermaid, PlantUML and SVG blocks; without it they stay code. */
   diagram?: DiagramLoader;
+  code?: CodeRenderer;
 }) {
   const nodes = useMemo(() => parseMarkdown(source, { html }), [source, html]);
-  const context: Context = { onLink, image, diagram };
+  const context: Context = { onLink, image, diagram, code };
   return (
     <div className={`markdown ${className}`} aria-label={label}>
       {nodes.length ? render(nodes, context) : <p className="muted">{empty}</p>}
@@ -65,6 +72,7 @@ interface Context {
   onLink?: (href: string) => void;
   image?: ImageLoader;
   diagram?: DiagramLoader;
+  code?: CodeRenderer;
 }
 const size = (value: string | undefined) =>
   value && /^\d+(\.\d+)?$/.test(value) ? `${value}px` : value;
@@ -131,6 +139,18 @@ function render(
           <Diagram key={key} node={node} load={context.diagram} />
         ) : (
           <pre key={key}>{node.code}</pre>
+        );
+      case "pre":
+        if (context.code && node.children.every((c) => typeof c === "string"))
+          return (
+            <Fragment key={key}>
+              {context.code(node.children.join(""), node.language ?? "")}
+            </Fragment>
+          );
+        return createElement(
+          node.tag,
+          { key, style: style(node), title: node.title },
+          ...children,
         );
       case "task":
         return (

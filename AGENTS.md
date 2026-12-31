@@ -37,12 +37,12 @@ This file holds what every change needs. The complete rules are in `docs/agents/
 module, in its folder's `AGENTS.md` (with a `CLAUDE.md` that includes it), as
 binding as this file. Before you edit, read the sections that match the change, not the whole files:
 
-| Before changing                                                                   | Read                             |
-| --------------------------------------------------------------------------------- | -------------------------------- |
-| Tasks, File Manager, Excalidraw, Mermaid, Notes or the IDE, with their Rust files | `src/plugins/<module>/AGENTS.md` |
-| Windows, network requests, started processes                                      | `docs/agents/boundaries.md`      |
-| The workspace, shared layers and the other modules, or where new code belongs     | `docs/agents/architecture.md`    |
-| Layout, tabs, shortcuts, the top strip, the palette, styling                      | `docs/agents/interaction.md`     |
+| Before changing                                                                              | Read                             |
+| -------------------------------------------------------------------------------------------- | -------------------------------- |
+| Tasks, File Manager, Excalidraw, Mermaid, Notes, the IDE or the Agent, with their Rust files | `src/plugins/<module>/AGENTS.md` |
+| Windows, network requests, started processes                                                 | `docs/agents/boundaries.md`      |
+| The workspace, shared layers and the other modules, or where new code belongs                | `docs/agents/architecture.md`    |
+| Layout, tabs, shortcuts, the top strip, the palette, styling                                 | `docs/agents/interaction.md`     |
 
 `grep -n '^## ' docs/agents/*.md` lists their sections. Put new module detail in the
 module's file, and keep only rules that apply to every change here.
@@ -60,11 +60,12 @@ These invariants must remain true; their exact terms and exceptions are in
   layout at startup; crash recovery restores document content only.
 - The plugins are trusted built-in modules compiled into the application and listed in
   `src/plugins/registry.ts`: today Text Editor, Terminal, File Manager, Tasks, Excalidraw,
-  Diagrams (Mermaid and PlantUML), Notes, Calculator and the IDE. A new module is added the same
-  way, with its plan in `.plans/`, a decision record and its own `AGENTS.md`, and keeps every
+  Diagrams (Mermaid and PlantUML), Notes, Calculator, the IDE and the Agent. A new module is added
+  the same way, specified by a plan in `.plans/` or its decision record, with its own `AGENTS.md`, and keeps every
   other invariant here. No runtime plugin loader or speculative SDK.
 - The application is offline: no accounts, sync, telemetry, updater, remote assets or implicit
-  requests. Only Rust makes requests, only for the IDE's SonarQube view and the Tasks agent
+  requests. Only Rust makes requests (the coding agents Tasks and the Agent start make their own),
+  only for the IDE's SonarQube view and the Tasks agent
   board (GitLab, JIRA, Git remotes) and the IDE's SSH remote target (decision 058), and only on the user's action. Nothing polls.
 - Only the processes listed under "Processes" may run, started as described there. Rust builds
   every command line from validated choices; the renderer never supplies a program. Add no

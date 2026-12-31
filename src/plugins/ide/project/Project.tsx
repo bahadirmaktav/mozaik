@@ -31,6 +31,27 @@ import {
   type Project as ProjectState,
 } from "./projects";
 import { useFeatures, type Feature } from "../features";
+import { pick } from "../../contract/workspace";
+import { isRemote } from "../../../lib/paths";
+import { agentBackend, type Kind } from "../../../services/agent";
+import { windowBackend } from "../../../services/windows";
+
+/** The Agent module's new session in this folder (decision 059): its agent picked in the
+ * palette, then the Agent's panel opened or raised in a workspace window of its own. */
+async function openInAgent(folder: string) {
+  const kind = await pick("Open in Agent", [
+    { id: "claude", label: "Claude Code" },
+    { id: "codex", label: "Codex" },
+    { id: "opencode", label: "OpenCode" },
+  ]);
+  if (!kind) return;
+  try {
+    await agentBackend.requestSession(kind as Kind, folder);
+    await windowBackend.openModule("agent");
+  } catch (error) {
+    host().report(message(error));
+  }
+}
 import { Explorer } from "./Explorer";
 import { Search, ResultList } from "./Search";
 import { SourceControl } from "./SourceControl";
@@ -136,6 +157,14 @@ function Sidebar({
           label: "Refresh",
           action: () => void reload(project.id).catch(report),
         },
+        ...(isRemote(project.root)
+          ? []
+          : [
+              {
+                label: "Open in Agent…",
+                action: () => openInAgent(project.root!),
+              },
+            ]),
         "separator",
         { label: "Problems", action: () => host().showProblems(project.root) },
         { label: "Project Settings…", action: () => setDialog("settings") },

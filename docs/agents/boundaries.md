@@ -34,7 +34,7 @@ These invariants must remain true:
 - The trusted built-in plugins are Text Editor, Terminal, File Manager, Tasks, Excalidraw,
   Mermaid, Notes, Calculator and the IDE. The IDE is one launcher entry whose panels (project sidebar,
   Code Editor, bottom panel with Problems/Output/Debug Console/Terminal/Run, status bar,
-  Changes, file tabs, coding agents) open together or
+  Changes, file tabs) open together or
   from it; only the sidebar is `listed`. A window with an IDE holds only the IDE: other
   modules are added in a new window, only the File Manager and Text Editor it opens on a folder
   float beside it, and an IDE does not join other modules
@@ -75,11 +75,8 @@ These invariants must remain true:
   shown Markdown preview's PlantUML block, in its SANDBOX profile, ended after 30 seconds. Mozaik downloads neither.
 - Shell execution exists only as user-driven interactive PTY sessions in the Terminal plugin,
   the IDE bottom panel's Terminal view (the same sessions, started in the project folder
-  the first time that view is shown) and the IDE's coding agent panels, where the user's press
-  makes the user's shell run `claude`, `codex` or `opencode` in the project folder, names Rust checks
-  (`docs/decisions/027-ide-as-a-whole.md`). The press that opens the panel also continues the
-  Claude Code and Codex conversations the project was left with (`--resume`, `resume`, IDs checked as
-  UUIDs); opening a project starts none (`docs/decisions/057-agent-sessions-return.md`).
+  the first time that view is shown). The IDE runs no coding agent itself: its Open in Agent
+  command hands the folder to the Agent module (decision 059).
   The File Manager starts the programs the user opens in it (decision 045).
   The only other processes are language servers Rust knows by name (clangd, rust-analyzer),
   found on `PATH` (rust-analyzer also through rustup's `rustup which`, never another app's copy)
@@ -132,14 +129,21 @@ These invariants must remain true:
   046 and the Notes tools of decision 009, and sends authenticated requests to a running Mozaik process; it opens no port and starts
   work only on an explicit MCP tool call. Settings → General → MCP may run `codex`/`claude`
   `--version` and their fixed `mcp get/add/remove mozaik` commands, or edit OpenCode's global
-  config, only to register that server on the user's press (`tasks/mcp_clients.rs`). Do not add background command runners, shell integration
+  config, only to register that server on the user's press (`tasks/mcp_clients.rs`). An Agent
+  session (`agent.rs`, decision 059) runs the user's `claude` with its fixed stream-json arguments, or
+  `codex app-server --stdio` with Tasks' Codex limits, or `opencode serve` on a loopback port with
+  its own password and the mode's permissions, in the local folder the user chose, started by
+  the session's first message (or by the next one after a choice that needs a new start) and ended
+  with its row, tab or window; a short-lived `codex app-server` lists Codex's models and a folder's
+  threads, reads, names or archives one, as a short-lived `opencode serve` (and `opencode models`)
+  does for OpenCode's, on the user's action. Do not add background command runners, shell integration
   (except the folder report that names a terminal's tab, `docs/decisions/054-terminal-tab-names.md`),
   terminal path/Git indicators, session persistence, SSH management or remote and container
   builds and debugging beyond decision 058's IDE targets, custom drawing tools,
   PlantUML or other external renderers, MSVC debugging, attach-to-process, several debug sessions, debugger downloads, test frameworks other than CTest's tests,
   coverage collection or merging, other Git write operations (commit, push, branches outside the task folders above), language server
-  downloads, or other post-V0.8 modules (the Calculator is the one added since, by
-  `docs/decisions/035-calculator.md`: Scientific and Programmer modes, session-only, no Rust).
+  downloads, or a module without its decision record (the Calculator, 035, and the Agent, 059,
+  are the ones added since V0.8).
 
 - Decision 058 lets the IDE run on a Linux container or SSH host
   through Mozaik's shipped `mozaik-remote` agent, started by `docker exec -i`/`podman exec -i`

@@ -1,5 +1,10 @@
 # 057: The IDE's agent sessions return with their project
 
+**Replaced on 2027-01-01:** the IDE no longer runs coding agents (decision 059: the Agent module
+keeps its own list of sessions, and the IDE's Open in Agent opens one). `agent_sessions.rs` and
+`agentSaved.ts` were removed; what is kept in app data's `agent-sessions` folder stays there,
+unused.
+
 User's request, 2026-12-19: closing the window by mistake lost the open Claude Code and Codex
 sessions. Opening the project in the IDE again brings them back.
 

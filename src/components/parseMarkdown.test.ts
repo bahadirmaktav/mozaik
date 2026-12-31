@@ -164,7 +164,7 @@ describe("Markdown diagrams", () => {
         children: [],
       },
       { tag: "diagram", diagram: "svg", code: "<svg/>", children: [] },
-      { tag: "pre", children: ["x()"] },
+      { tag: "pre", language: "js", children: ["x()"] },
     ]);
   });
 

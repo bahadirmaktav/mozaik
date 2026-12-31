@@ -1,4 +1,3 @@
-import { loadSaved } from "../agentSaved";
 import { useSyncExternalStore } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -13,7 +12,7 @@ import {
 } from "../../../services/ide";
 import { message } from "../editor/editors";
 import { sortEntries, type Entry } from "../../../lib/tree";
-import { isRemote, join, parent, pathKey, within } from "../../../lib/paths";
+import { join, parent, pathKey, within } from "../../../lib/paths";
 import { enabled, onFeatures } from "../features";
 import { onFileHistory } from "../../../files/history";
 
@@ -338,9 +337,6 @@ export async function openFolder(id: string, path: string | null = null) {
   watch(id, opened.root, true);
   // `.git` changes (commits, checkouts) refresh the branch and states.
   watch(id, join(opened.root, ".git"), true);
-  // Not awaited: the project opens whatever becomes of its old agent sessions.
-  // Coding agents never run on a remote target (decision 058).
-  if (enabled("agents") && !isRemote(opened.root)) loadSaved(id, opened.root);
   await Promise.all([load(id, opened.root), refreshGit(id)]);
   return true;
 }

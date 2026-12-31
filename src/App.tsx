@@ -131,8 +131,6 @@ import {
 } from "./plugins/ide/editor/editors";
 import { createCodeView, viewDocument } from "./plugins/ide/editor/codeViews";
 import { createFileTab, fileTabFor } from "./plugins/ide/fileTabs";
-import { AGENTS } from "./plugins/ide/agents";
-import { AgentButton } from "./plugins/ide/AgentPanel";
 import { debugShortcut, isDebugging } from "./plugins/ide/debug/debug";
 import { DebugToolbar } from "./plugins/ide/debug/DebugConsole";
 import { setIdeZoom } from "./workspace/ideZoom";
@@ -661,20 +659,15 @@ export default function App() {
   const {
     ideOpen,
     toggleTerminal,
-    toggleAgent,
-    openAgent,
     openAt,
     sidebarRatio,
     openIdePanel,
     place,
     showPanel,
-    hideAgents,
     showSidebar,
-    agentsShown,
   } = createIdePanels({
     attach,
     blank,
-    codeGroups,
     codePanel,
     currentProject,
     dispatch,
@@ -691,7 +684,6 @@ export default function App() {
     dispatch,
     grouped: (...args) => grouped(...args),
     hasIde: (...args) => hasIde(...args),
-    hideAgents,
     ideOf,
     ideRegion,
     ideTabs,
@@ -742,7 +734,6 @@ export default function App() {
     keyLabel,
     newFile,
     open,
-    openAgent,
     openBound,
     openFolderIn,
     openLauncher,
@@ -758,7 +749,6 @@ export default function App() {
     setAbout,
     setSettings,
     textPanel,
-    toggleAgent,
     toggleTerminal,
     windowAction,
     workspace,
@@ -1188,7 +1178,6 @@ export default function App() {
           .map((t) => t.id);
         if (ids.length) void close(ids);
       },
-      hideAgents,
       closeIde: (project) => void close(ideTabs(project)),
       ask,
       // IDE messages go to Output → IDE and the IDE status bar, not over the workspace;
@@ -2077,20 +2066,6 @@ export default function App() {
                   isEmptyArea(panel.active) && codeGroups().length > 1
                   ? () => void close(panel.tabs.map((t) => t.id))
                   : null
-            }
-            tools={(panel) =>
-              isCode(panel) && enabled("agents") && !agentsShown()
-                ? AGENTS.map((agent) => (
-                    <AgentButton
-                      key={agent.id}
-                      agent={agent.id}
-                      label={`Open ${agent.name}`}
-                      project={currentProject()}
-                      pressed={false}
-                      onClick={() => openAgent(agent.id)}
-                    />
-                  ))
-                : null
             }
             split={splitTab}
             splittable={splittable}

@@ -52,12 +52,6 @@ import {
   fileTabTitle,
   subscribe as subscribeFileTabs,
 } from "./fileTabs";
-import {
-  agentTitle,
-  disposeAgentPanel,
-  disposeAgentsOf,
-  subscribe as subscribeAgents,
-} from "./agents";
 
 /** The IDE is several panels in the ordinary workspace: a docked project sidebar (explorer,
  * search, source control, outline), code editors over the shared text documents, a docked
@@ -84,7 +78,6 @@ export const ideProject: PluginDefinition = {
     disposeAnalysis(id);
     disposeSonar(id);
     disposeProject(id);
-    disposeAgentsOf(id);
     // A language server lives as long as some panel shows its project.
     if (root && !allProjects().some((p) => p.root === root))
       void import("./editor/lsp").then((lsp) => lsp.restart(root));
@@ -150,24 +143,6 @@ export const fileTab: PluginDefinition = {
   beforeClose: () => true,
   dispose: disposeFileTab,
   listed: false,
-};
-/** The coding agents' terminals beside the code editors; App creates it with its project. */
-export const ideAgent: PluginDefinition = {
-  id: "ide-agent",
-  name: "Coding Agent",
-  minimum: { width: 280, height: 160 },
-  create() {
-    throw new Error("An agent panel is created from its project");
-  },
-  loadView: () => import("./AgentPanel"),
-  title: agentTitle,
-  modified: () => false,
-  subscribe: subscribeAgents,
-  beforeClose: () => true,
-  dispose: disposeAgentPanel,
-  listed: false,
-  // Alone in its panel with its own bar. Minimized it leaves the layout, so it is never a bar.
-  dock: { axis: "x", size: 34 },
 };
 export const idePanel: PluginDefinition = {
   id: "ide-panel",

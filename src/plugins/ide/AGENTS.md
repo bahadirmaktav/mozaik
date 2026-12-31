@@ -44,8 +44,8 @@ and network" there.
 
 - Remote targets (`docs/decisions/058-remote-targets.md`): the
   Dev Containers and Remote - SSH features open an IDE project on a Linux container or SSH
-  host through the `mozaik-remote` agent. The target belongs to the project; the coding agent
-  panels are unavailable in a remote project. Remote files keep every save, revision,
+  host through the `mozaik-remote` agent. The target belongs to the project; Open in Agent
+  is not offered in a remote project. Remote files keep every save, revision,
   encoding and recovery rule; recovery and settings stay local. A feature cannot be turned off
   while one of its connections is open.
 
@@ -54,9 +54,7 @@ and network" there.
 - The root holds the IDE as a whole: `definition.ts` (its panels), `panels.ts` and `Panel.tsx` (a
   project's bottom panel: view, output channel, terminals; its status bars), `Status.tsx`,
   `Sections.tsx`, `fileTabs.ts` and `FileTab.tsx` (images and other files that are not text),
-  `agents.ts` and `AgentPanel.tsx` (Claude Code, Codex and OpenCode sessions; minimized, the panel
-  leaves the layout and the sessions go on), `agentSaved.ts` (the sessions a project was left with;
-  nothing of it may hold or fail the IDE's opening), `quick.ts` (the palette's file and symbol modes),
+  `quick.ts` (the palette's file and symbol modes),
   `channels.ts` and `Output.tsx`, `features.ts`, `IdeSettings.tsx`, pure `model.ts`, `remote.ts`
   (Dev Containers: attach, the agent's copy after confirmation, the folder walk, disconnecting
   targets no project uses).
@@ -110,8 +108,8 @@ and network" there.
   `src-tauri/src/ide/analysis.rs`: clang-tidy detection and settings (`analysis.json`), runs on
   `cmake::jobs` with `--export-fixes` read by a small LLVM-YAML reader, text fallback,
   protocol positions and SHA-256 checks before fixes apply.
-- `src-tauri/src/ide/agent_sessions.rs`: which agent conversations a project was left with, which
-  process shows them, and whether their files are still there (decision 057).
+- The IDE runs no coding agent: its palette's `IDE: Open in Agent…` (`project/Project.tsx`) asks
+  the Agent module for a session in the project's folder (decision 059).
 - `src-tauri/src/remote.rs` with `remote/`: `mozaik-remote://` locations, the connected targets,
   `docker.rs` (the CLI with fixed argument vectors, hex container ids, the agent copied as a tar
   stream), `files.rs` (remote read, save, listing with `files.rs`'s decoding), `terminal.rs`

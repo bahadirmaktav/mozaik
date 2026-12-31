@@ -15,7 +15,6 @@ import {
   codeView,
   fileModules,
   diff as diffPlugin,
-  ideAgent,
 } from "../../plugins/registry";
 import {
   viewsOfDocument,
@@ -41,7 +40,6 @@ interface ClosingContext {
   dispatch: (action: Action, quiet?: boolean) => boolean;
   grouped: (panel: PanelNode | undefined) => Split | null;
   hasIde: () => boolean;
-  hideAgents: (id: string) => void;
   ideOf: (id: string) => string | null;
   ideRegion: (project: string) => string[];
   ideTabs: (project: string) => string[];
@@ -61,7 +59,6 @@ export function createClosing({
   dispatch,
   grouped,
   hasIde,
-  hideAgents,
   ideOf,
   ideRegion,
   ideTabs,
@@ -274,8 +271,6 @@ export function createClosing({
       (p) => p.id === state.current.focused,
     );
     if (!panel) return;
-    // The agents panel only minimizes: closing it would end every session in it.
-    if (pluginOf(panel.active) === ideAgent) return hideAgents(panel.active);
     const part = panel.tabs.map((t) => ideOf(t.id)).find(Boolean);
     const path =
       pluginOf(panel.active) === codeEditor

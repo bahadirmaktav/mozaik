@@ -1,3 +1,4 @@
+mod agent;
 mod background;
 mod directory;
 mod drawings;
@@ -41,7 +42,7 @@ enum Start {
     Module(String),
 }
 /// The modules a window can be opened for; an IDE opens on a folder instead.
-const MODULES: [&str; 8] = [
+const MODULES: [&str; 9] = [
     "text-editor",
     "terminal",
     "file-manager",
@@ -50,6 +51,7 @@ const MODULES: [&str; 8] = [
     "mermaid",
     "notes",
     "calculator",
+    "agent",
 ];
 /// A new window's size, and what a module's own size is kept within.
 const WINDOW_SIZE: (f64, f64) = (1100.0, 760.0);
@@ -173,12 +175,11 @@ fn release_window(app: &tauri::AppHandle, label: &str) {
     remote::watching::remove_window(label);
     app.state::<terminal::TerminalSessions>()
         .close_window(label);
-    app.state::<ide::agent_sessions::AgentSessions>()
-        .release_window(label);
     app.state::<ide::lsp::LanguageServers>().close_window(label);
     app.state::<ide::cmake::jobs::Jobs>().close_window(label);
     app.state::<ide::analysis::Analyses>().close_window(label);
     app.state::<ide::debug::DebugAdapters>().close_window(label);
+    app.state::<agent::AgentChats>().close_window(label);
     app.state::<panels::PanelOwner>().release_window(label);
 }
 /// Windows start hidden and the page shows its window once its theme is applied, so the
@@ -229,13 +230,11 @@ pub fn run() {
                 watching::Watches::new(app.handle().clone()).map_err(std::io::Error::other)?,
             );
             app.manage(terminal::TerminalSessions::default());
-            app.manage(ide::agent_sessions::AgentSessions::new(
-                app.path().app_data_dir()?.join("agent-sessions"),
-            ));
             app.manage(ide::lsp::LanguageServers::default());
             app.manage(ide::cmake::jobs::Jobs::default());
             app.manage(ide::analysis::Analyses::default());
             app.manage(ide::debug::DebugAdapters::default());
+            app.manage(agent::AgentChats::default());
             app.manage(operations::Operations::default());
             app.manage(ide::search::Searches::default());
             app.manage(file_clipboard::FileClipboard::default());
@@ -434,11 +433,6 @@ pub fn run() {
             terminal::resize_terminal,
             terminal::ack_terminal,
             terminal::close_terminal,
-            ide::agent_sessions::agent_sessions_list,
-            ide::agent_sessions::agent_sessions_put,
-            ide::agent_sessions::agent_sessions_remove,
-            ide::agent_sessions::agent_sessions_release,
-            ide::agent_sessions::agent_sessions_take,
             ide::project::project_open,
             ide::project::project_files,
             ide::project::project_search,
@@ -509,7 +503,31 @@ pub fn run() {
             ide::sonar::sonar_info,
             ide::sonar::sonar_connect,
             ide::sonar::sonar_disconnect,
-            ide::sonar::sonar_fetch
+            ide::sonar::sonar_fetch,
+            agent::agent_info,
+            agent::agent_codex_models,
+            agent::agent_opencode_models,
+            agent::recents::agent_defaults,
+            agent::agent_request_session,
+            agent::agent_take_request,
+            agent::recents::agent_recents,
+            agent::recents::agent_remember,
+            agent::recents::agent_forget,
+            agent::recents::agent_folders,
+            agent::recents::agent_remember_folder,
+            agent::recents::agent_claim_panel,
+            agent::recents::agent_release_panel,
+            agent::agent_start,
+            agent::agent_send,
+            agent::agent_command,
+            agent::agent_permission,
+            agent::agent_interrupt,
+            agent::agent_set_mode,
+            agent::agent_stop,
+            agent::history::agent_conversations,
+            agent::history::agent_transcript,
+            agent::history::agent_rename_conversation,
+            agent::history::agent_delete_conversation
         ])
         .build(tauri::generate_context!())
         .expect("failed to build Mozaik")
@@ -520,6 +538,7 @@ pub fn run() {
                 app.state::<ide::cmake::jobs::Jobs>().close_all();
                 app.state::<ide::analysis::Analyses>().close_all();
                 app.state::<ide::debug::DebugAdapters>().close_all();
+                app.state::<agent::AgentChats>().close_all();
                 app.state::<tasks::agent_processes::AgentProcesses>()
                     .stop_all();
                 file_clipboard::clear_own(app);

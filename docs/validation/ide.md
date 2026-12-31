@@ -174,7 +174,7 @@ inside a Git repository, plus one folder without Git. Note the clangd version.
    folder each open a new window with an IDE; the first window is unchanged.
 3. `mozaik -i .`, `mozaik --ide .` and `mozaik -ide .` each open an IDE on the folder.
 4. In a Terminal panel, `mozaik -t notes.txt` opens a Text Editor tab in that panel; in the IDE
-   bottom panel's terminal and in a coding agent session it opens among the code editors; in
+   bottom panel's terminal it opens among the code editors; in
    the other window's terminal it opens there. No extra process remains (Task Manager / `ps`).
 5. `mozaik -t notes.txt` from a terminal outside Mozaik, and from a shell whose Mozaik was
    closed, opens a new window with the file. A binary file shows the notice and opens nothing.
@@ -335,19 +335,12 @@ inside a Git repository, plus one folder without Git. Note the clangd version.
 3. Ctrl+Shift+W closes the window after its usual questions about unsaved documents;
    Ctrl+Shift+E no longer does.
 
-## Agent sessions return with their project (decision 057)
+## Open in Agent (decision 059)
 
-1. With each shell as the default: start two Claude Code sessions and a Codex one, say something in each,
-   name one, close the window, start Mozaik and open the project. The IDE opens without the panel and the
-   icons show 2 and 1, dimmed. Press one: all three open on their own conversations, one after another.
-2. Close one with ✕ and leave a new one untouched; after closing the IDE and opening the project again
-   neither returns.
-3. End Mozaik from the Task Manager: the sessions return as well.
-4. Open the same project in a second Mozaik while the first shows the sessions: it counts and opens none.
-5. Delete one conversation's file under `~/.claude/projects`: the notice names that session, it leaves the
-   list and the others open.
-6. Start two new Codex sessions and send a message in both at once: they return on their own conversations
-   or on Codex's list, never on each other's.
+1. In an IDE on a local folder, run `IDE: Open in Agent…` and pick Claude Code: the Agent comes
+   forward (or opens in a new window) with a new Claude Code session in that folder.
+2. The same with the Agent already open in another window, and with Codex and OpenCode.
+3. In a remote (container or SSH) project the command is not offered.
 
 ## Dev Containers, first step (decision 058)
 

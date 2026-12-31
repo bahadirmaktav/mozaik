@@ -86,6 +86,10 @@ view focused last; another view shows them when it gets focus.
 
 ## Coding agents
 
+**Replaced on 2027-01-01 by the Agent module (`059-agent-module.md`):** the IDE's agent panel,
+its icons and commands are gone; the IDE's palette has Open in Agent instead. What follows
+describes what it was.
+
 The Claude Code, Codex and OpenCode icons in a code panel's header open a project's one agents panel beside
 the code area, with the bottom panel still under both. The plugin `ide-agent` is a docked tool
 (alone in its panel, with its own bar), on terminal sessions that run `claude`, `codex` or `opencode` in the

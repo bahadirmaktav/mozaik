@@ -27,7 +27,8 @@ export type Tab =
   | "tasks"
   | "notes"
   | "diagrams"
-  | "calculator";
+  | "calculator"
+  | "agent";
 
 export type SettingsTab = Tab;
 
@@ -42,6 +43,7 @@ export const TABS: [Tab, string][] = [
   ["notes", "Notes"],
   ["diagrams", "Diagrams"],
   ["calculator", "Calculator"],
+  ["agent", "Agent"],
 ];
 
 export const tabName = (t: Tab) => TABS.find(([id]) => id === t)![1];
@@ -56,6 +58,7 @@ export const SCOPE_TABS: Record<Scope, Tab[]> = {
   Notes: ["notes"],
   "Tasks and Notes": ["tasks", "notes"],
   Calculator: ["calculator"],
+  Agent: ["agent"],
 };
 
 /** Everything Save writes; nothing applies before (window opacity and the theme are

@@ -4,16 +4,6 @@ import { native } from "../services/native";
 import { isRemote } from "../lib/paths";
 
 export type TerminalStatus = "starting" | "running" | "exited" | "failed";
-/** A coding agent Rust knows by name; its shell runs it first (see `terminal.rs`). */
-export type AgentName = "claude" | "codex" | "opencode";
-/** The agent's conversation in it, which the IDE keeps (`agentSaved.ts`). */
-export interface Conversation {
-  /** The kept session's ID. */
-  entry: string;
-  /** The agent's own ID of the conversation, when it is known. */
-  id: string | null;
-  resume: boolean;
-}
 export interface TerminalSession {
   id: string;
   status: TerminalStatus;
@@ -30,9 +20,6 @@ export interface TerminalSession {
   run: { root: string; target: string } | null;
   /** A detected shell to start instead of the default one. */
   request: string | null;
-  /** The coding agent the shell starts with. */
-  agent: AgentName | null;
-  conversation?: Conversation | null;
   /**
    * No process: the owner writes text into it (a debugged program's output). It takes no
    * input.
@@ -86,8 +73,6 @@ export function createSession(
   run: TerminalSession["run"] = null,
   request: string | null = null,
   output: string | null = null,
-  agent: AgentName | null = null,
-  conversation: Conversation | null = null,
 ) {
   const id = crypto.randomUUID();
   sessions.set(id, {
@@ -101,8 +86,6 @@ export function createSession(
     directory,
     run,
     request,
-    agent,
-    conversation,
     output: output !== null,
   });
   emit();
@@ -123,7 +106,6 @@ export function adoptSession(id: string, shell: string) {
     directory: null,
     run: null,
     request: null,
-    agent: null,
     output: false,
     adopted: true,
   });
@@ -183,9 +165,8 @@ export function setSessionFolder(id: string, text: string) {
 }
 export function sessionTitle(id: string) {
   const session = getSession(id);
-  // A coding agent, a program and an output are named by what runs, not by where.
-  const shell =
-    !session.agent && !session.run && !session.output && !session.adopted;
+  // A program and an output are named by what runs, not by where.
+  const shell = !session.run && !session.output && !session.adopted;
   const name =
     session.name ??
     (shell && session.folder ? folderName(session.folder) : session.shell);

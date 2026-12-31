@@ -21,6 +21,7 @@ test("settings are module tabs with searchable sections, saved or reset explicit
     "Notes",
     "Diagrams",
     "Calculator",
+    "Agent",
   ]);
   await expect(
     settings.getByRole("slider", { name: "Window opacity" }),

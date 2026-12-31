@@ -27,8 +27,4 @@ it("names a tab by the shell's folder until the user names it", () => {
   expect(sessionTitle(id)).toBe("Build");
   renameSession(id, " ");
   expect(sessionTitle(id)).toBe("web");
-  // A coding agent keeps its own name.
-  const agent = createSession(null, null, null, null, "claude");
-  setSessionFolder(agent, "/home/me/web");
-  expect(sessionTitle(agent)).toBe("Terminal");
 });

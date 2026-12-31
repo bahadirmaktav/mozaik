@@ -412,15 +412,6 @@ impl TerminalSessions {
     pub fn window_of(&self, id: &str) -> Option<String> {
         lock(&self.sessions).get(id).map(|s| s.window.clone())
     }
-    pub fn running(&self, id: &str) -> bool {
-        let session = lock(&self.sessions).get(id).cloned();
-        session.is_some_and(|session| !*lock(&session.exited.0))
-    }
-    /// Whether the user pressed Enter in it.
-    pub fn asked(&self, id: &str) -> bool {
-        let session = lock(&self.sessions).get(id).cloned();
-        session.is_some_and(|session| session.asked.load(Ordering::SeqCst))
-    }
     pub fn close_window(&self, window: &str) {
         self.close_where(|session| session.window != window);
     }
@@ -710,8 +701,6 @@ pub async fn create_terminal(
     shell: Option<String>,
     directory: Option<String>,
     run: Option<RunTarget>,
-    agent: Option<Agent>,
-    conversation: Option<Conversation>,
     cols: u16,
     rows: u16,
     events: Channel<TerminalEvent>,
@@ -741,10 +730,6 @@ pub async fn create_terminal(
         };
         let mut shell = shell;
         let mut warning = None;
-        let agent = agent.filter(|_| interactive);
-        let command = agent
-            .map(|agent| agent_command(agent, conversation.as_ref()))
-            .transpose()?;
         if interactive && powershell(&shell.id) {
             let prompt = match crate::preferences::powershell_prompt(&app) {
                 Ok(script) => script,
@@ -755,31 +740,17 @@ pub async fn create_terminal(
             };
             let mut script = prompt.map_or_else(String::new, |prompt| prompt + "\n");
             script.extend([SELECTION_COLOR, REPORT_FOLDER]);
-            script.push_str(&command.unwrap_or_default().join(" "));
             shell.args.extend(prompt_args(&script));
         } else if interactive {
             shell.env.extend(folder_env(&shell.id));
-            if let Some(command) = command {
-                shell.args.extend(agent_args(&shell.id, &command));
-                shell.env.extend(agent_env(&shell.id));
-            }
-        }
-        if let Some(agent) = agent {
-            shell.name = agent.name().to_owned();
         }
         // A canonical `\\?\C:\…` folder makes Command Prompt fall back to the Windows
         // folder and PowerShell show a provider path: shells get the plain one.
         let cwd = crate::ide::git::plain(&cwd);
-        let follower = agent
-            .zip(conversation)
-            .and_then(|(agent, conversation)| Follower::new(&app, &cwd, agent, &conversation));
         sessions.start(&label, &id, &shell, &cwd, cols, rows, move |event| {
             // The renderer may already be gone; the session is closed through its own path.
             let _ = events.send(event);
         })?;
-        if let Some(follower) = follower {
-            follower.start(app, sessions, id);
-        }
         Ok(Started {
             shell: shell.name,
             cwd: cwd.to_string_lossy().into_owned(),
@@ -822,11 +793,7 @@ pub fn close_terminal(window: WebviewWindow, sessions: State<TerminalSessions>, 
     sessions.close(window.label(), &id);
 }
 
-mod agents;
 mod prompt;
-use crate::ide::agent_sessions::Follower;
-pub use agents::{Agent, Conversation};
-use agents::{agent_args, agent_command, agent_env};
 use prompt::*;
 
 #[cfg(test)]

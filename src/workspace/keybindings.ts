@@ -19,7 +19,8 @@ export type Scope =
   /** Rows of both Tasks and Notes; listed in both tabs. */
   | "Tasks and Notes"
   | "Terminal"
-  | "Calculator";
+  | "Calculator"
+  | "Agent";
 export interface Shortcut {
   id: string;
   scope: Scope;
@@ -449,18 +450,8 @@ export const shortcuts: Shortcut[] = [
     label: "Delete",
     keys: "Delete",
   },
-  {
-    id: "items.rename",
-    scope: "Notes",
-    label: "Rename",
-    keys: "F2",
-  },
-  {
-    id: "items.up",
-    scope: "Tasks",
-    label: "Move up",
-    keys: "Ctrl+ArrowUp",
-  },
+  { id: "items.rename", scope: "Notes", label: "Rename", keys: "F2" },
+  { id: "items.up", scope: "Tasks", label: "Move up", keys: "Ctrl+ArrowUp" },
   {
     id: "items.down",
     scope: "Tasks",
@@ -565,6 +556,8 @@ export const shortcuts: Shortcut[] = [
     keys: "& | ^ ~ < >",
     fixed: true,
   },
+  { id: "agent.send", scope: "Agent", label: "Send", keys: "Enter" },
+  { id: "agent.interrupt", scope: "Agent", label: "Stop", keys: "Escape" },
 ];
 export const scopes = [...new Set(shortcuts.map((s) => s.scope))];
 

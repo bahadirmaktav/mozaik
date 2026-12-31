@@ -2,7 +2,6 @@ import type { RefObject } from "react";
 import {
   idePanel,
   ideStatus,
-  ideAgent,
   codeEditor,
   codeView,
   fileTab,
@@ -72,7 +71,6 @@ export function createTemplates({
     [
       idePanel,
       ideStatus,
-      ideAgent,
       codeEditor,
       codeView,
       fileTab,

@@ -21,7 +21,6 @@ import {
   connectSsh,
   openInContainer,
 } from "../../plugins/ide/remote";
-import { AGENTS } from "../../plugins/ide/agents";
 import { moduleCommands } from "../commands";
 import { commands as cmakeCommands } from "../../plugins/ide/build/cmake";
 import { cargoCommands } from "../../plugins/ide/build/cargo";
@@ -35,7 +34,6 @@ import {
 } from "../../plugins/ide/debug/debug";
 import { type PluginDefinition } from "../../plugins/contract";
 import { type BoundFile } from "../../plugins/shared/boundFiles";
-import { type AgentName } from "../../terminal-core/sessions";
 import { type Preferences } from "../../services/preferences";
 
 /** What the palette's commands need from the App. */
@@ -65,7 +63,6 @@ interface CommandsContext {
   keyLabel: (id: string) => string;
   newFile: (mode: "tab" | "auto") => void;
   open: (path?: string) => Promise<undefined>;
-  openAgent: (agent: AgentName, fresh?: boolean) => void;
   openBound: (module: FileModule, path?: string | null) => Promise<void>;
   openFolderIn: (panelId?: string) => void;
   openLauncher: () => void;
@@ -81,7 +78,6 @@ interface CommandsContext {
   setAbout: React.Dispatch<React.SetStateAction<boolean>>;
   setSettings: React.Dispatch<React.SetStateAction<SettingsTab | null>>;
   textPanel: (panelId: string) => boolean;
-  toggleAgent: (agent: AgentName) => void;
   toggleTerminal: () => void;
   windowAction: (action: "maximize" | "minimize" | "close") => void;
   workspace: Workspace;
@@ -109,7 +105,6 @@ export function appCommands({
   keyLabel,
   newFile,
   open,
-  openAgent,
   openBound,
   openFolderIn,
   openLauncher,
@@ -125,7 +120,6 @@ export function appCommands({
   setAbout,
   setSettings,
   textPanel,
-  toggleAgent,
   toggleTerminal,
   windowAction,
   workspace,
@@ -300,20 +294,6 @@ export function appCommands({
             run: toggleTerminal,
           },
           ...groupCommands(),
-          ...(enabled("agents")
-            ? AGENTS.flatMap((agent) => [
-                {
-                  id: `agent.${agent.id}`,
-                  label: `IDE: Toggle ${agent.name}`,
-                  run: () => toggleAgent(agent.id),
-                },
-                {
-                  id: `agent.${agent.id}.new`,
-                  label: `IDE: New ${agent.name} Session`,
-                  run: () => openAgent(agent.id, true),
-                },
-              ])
-            : []),
           {
             id: "ide.zoom.in",
             label: "IDE: Zoom In",

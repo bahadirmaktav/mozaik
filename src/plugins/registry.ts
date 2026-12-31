@@ -8,13 +8,13 @@ import { excalidraw } from "./excalidraw/definition";
 import { mermaid } from "./mermaid/definition";
 import { notesPlugin } from "./notes/definition";
 import { calculatorPlugin } from "./calculator/definition";
+import { agentPlugin } from "./agent/definition";
 import {
   codeEditor,
   codeView,
   coverage,
   diff,
   fileTab,
-  ideAgent,
   idePanel,
   ideProject,
   ideStatus,
@@ -25,6 +25,7 @@ import { diagramFiles } from "./mermaid/diagrams";
 // The workspace's modules: each defines itself in its own `definition.ts`; this list and the
 // App assemble them (docs/decisions/034-module-boundaries.md).
 export {
+  agentPlugin,
   calculatorPlugin,
   codeEditor,
   codeView,
@@ -33,7 +34,6 @@ export {
   excalidraw,
   fileManager,
   fileTab,
-  ideAgent,
   idePanel,
   ideProject,
   ideStatus,
@@ -60,11 +60,11 @@ export const registry = new Map([
   [mermaid.id, mermaid],
   [notesPlugin.id, notesPlugin],
   [calculatorPlugin.id, calculatorPlugin],
+  [agentPlugin.id, agentPlugin],
   [ideProject.id, ideProject],
   [codeEditor.id, codeEditor],
   [codeView.id, codeView],
   [fileTab.id, fileTab],
-  [ideAgent.id, ideAgent],
   [idePanel.id, idePanel],
   [ideStatus.id, ideStatus],
   [diff.id, diff],

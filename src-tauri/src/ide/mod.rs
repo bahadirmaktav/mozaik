@@ -1,5 +1,4 @@
 //! The IDE's commands: one file per feature.
-pub mod agent_sessions;
 pub mod analysis;
 pub mod cargo;
 pub mod cmake;

@@ -19,6 +19,7 @@
 @import "../plugins/ide/editor/code-editor.css";
 @import "../components/pan-zoom.css";
 @import "../components/toast.css";
+@import "../components/agent-icon.css";
 @import "../plugins/mermaid/mermaid.css";
 @import "../editor-core/find.css";
 @import "../plugins/ide/git/git.css";
@@ -28,3 +29,5 @@
 @import "../plugins/ide/ide.css";
 @import "../plugins/ide/debug/debug.css";
 @import "../plugins/calculator/calculator.css";
+@import "../plugins/agent/agent.css";
+@import "../plugins/agent/sessions.css";
