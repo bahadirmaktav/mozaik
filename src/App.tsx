@@ -168,6 +168,7 @@ import {
 import { SearchIcon } from "./components/Icons";
 import { readingTime, Toast } from "./components/Toast";
 import { within } from "./lib/paths";
+import { createBoundOpener } from "./workspace/app/boundFiles";
 import {
   DEFAULT_ICON_THEME,
   ICON_THEMES,
@@ -1219,21 +1220,19 @@ export default function App() {
       noteProject((path && projectFor(path)?.id) || null);
     } else if (focused.active) noteProject(ideOf(focused.active));
   }, [focused?.id, focused?.active]);
-  /** Opens a drawing or diagram file; `null` shows the module's open dialog. */
-  async function openBound(module: FileModule, path: string | null = null) {
-    try {
-      const id = await module.files.openFile(path);
-      // An already open file is only activated; never dispose it.
-      const shown =
-        !id ||
-        (ideOpen()
-          ? place(id, module.plugin, false, path)
-          : attach(id, "tab", module.plugin));
-      if (id && !shown && hidden(id)) module.plugin.dispose(id);
-    } catch (e) {
-      report(e);
-    }
+  // Declared as a function: the commands built above take it before this line runs.
+  function openBound(module: FileModule, path: string | null = null) {
+    return boundOpener(module, path);
   }
+  const boundOpener = createBoundOpener({
+    choose,
+    show: (id, module, path) =>
+      ideOpen()
+        ? place(id, module.plugin, false, path)
+        : attach(id, "tab", module.plugin),
+    hidden,
+    report,
+  });
   async function save(id: string, as = false) {
     try {
       return await saveDocument(id, as);

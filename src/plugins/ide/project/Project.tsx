@@ -32,18 +32,43 @@ import {
 } from "./projects";
 import { useFeatures, type Feature } from "../features";
 import { pick } from "../../contract/workspace";
-import { isRemote } from "../../../lib/paths";
+import { baseName, isRemote } from "../../../lib/paths";
+import { ideBackend } from "../../../services/ide";
 import { agentBackend, type Kind } from "../../../services/agent";
 import { windowBackend } from "../../../services/windows";
 
+/** The folders the IDE opened before, newest first, then Browse…; only Browse… while there are
+ * none. */
+async function chooseFolder() {
+  const BROWSE = "<browse>"; // never a path: those are absolute
+  const recents = await ideBackend.recents().catch(() => [] as string[]);
+  const choice = recents.length
+    ? await pick("Open Folder", [
+        { id: BROWSE, label: "Browse…", detail: "type or browse to a folder" },
+        ...recents.map((root) => ({
+          id: root,
+          label: baseName(root),
+          detail: root,
+        })),
+      ])
+    : BROWSE;
+  return choice === BROWSE ? host().browseFolder("Open Folder") : choice;
+}
+
 /** The Agent module's new session in this folder (decision 059): its agent picked in the
- * palette, then the Agent's panel opened or raised in a workspace window of its own. */
+ * palette (the last used one picked), then the Agent's panel opened or raised in a workspace window of its own. */
 async function openInAgent(folder: string) {
-  const kind = await pick("Open in Agent", [
-    { id: "claude", label: "Claude Code" },
-    { id: "codex", label: "Codex" },
-    { id: "opencode", label: "OpenCode" },
-  ]);
+  // The agent of the Agent's last used session comes picked.
+  const last = (await agentBackend.recents().catch(() => []))[0]?.kind;
+  const kind = await pick(
+    "Open in Agent",
+    [
+      { id: "claude", label: "Claude Code" },
+      { id: "codex", label: "Codex" },
+      { id: "opencode", label: "OpenCode" },
+    ],
+    { selected: last },
+  );
   if (!kind) return;
   try {
     await agentBackend.requestSession(kind as Kind, folder);
@@ -129,10 +154,9 @@ function Sidebar({
   const [dialog, setDialog] = useState<"settings" | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const report = (e: unknown) => host().report(message(e));
-  // A folder typed in the palette, not a system dialog (`FolderBrowser`).
+  // A folder opened before, or one typed in the palette (`FolderBrowser`), as Open Project.
   const open = () =>
-    void host()
-      .browseFolder("Open Folder")
+    void chooseFolder()
       .then((folder) => (folder ? openFolder(project.id, folder) : false))
       .catch(report);
   const cmakeInfo = useCMake(project.id).info;

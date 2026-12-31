@@ -154,7 +154,7 @@ specification. The first version works with Claude Code only; Codex may follow t
   files. Claude Code itself may run the same conversation in a terminal at that moment: an
   appended line is one write, as Claude's own appends are.
 - **Open in Agent.** The IDE's palette command `IDE: Open in Agent…` (local projects only) picks
-  the agent, then asks Rust for that session (`agent_request_session`: one waiting request,
+  the agent (the one of the Agent's last used session comes picked), then asks Rust for that session (`agent_request_session`: one waiting request,
   the folder checked) and opens or raises the Agent's panel; the panel takes the request when it
   shows, or on the `agent-session-request` event if it shows already, and opens a new session
   of that agent in the folder. The IDE's own agent panels (027, 057), which ran the agents'

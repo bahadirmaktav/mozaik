@@ -56,7 +56,10 @@ terminals in the IDE bottom panel; and Kanban-like task dragging.
   the panel's folder, else its file's folder. The recent files and folders are the Text Editor's
   own (user's request, 2026-12-17; before, Open Folder listed the IDE's): ten of each in
   `text-recent.json` (`text_recents.rs`), however they were opened there, and only those that
-  still exist are offered. Without any, Browse… opens at once.
+  still exist are offered. Without any, Browse… opens at once. Since 2027-01-01 the same holds
+  for Excalidraw's and Diagrams' Open… (their files, however they were opened, in the file's
+  `drawings` list; each module offers its own extensions, and Browse… is its open dialog) and
+  for the IDE's Open Folder… (the IDE's recent folders, as Open Project lists them).
   The system dialogs stay for the IDE's code panels.
   The folder shows at the left of that panel while its active tab is a Text Editor: a lazy,
   watched tree (the File Manager's listing, the IDE explorer's rows; no Git, search or file

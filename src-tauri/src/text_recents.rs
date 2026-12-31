@@ -1,5 +1,6 @@
-//! The files and folders the Text Editor opened last (`text-recent.json`), apart from the IDE's
-//! folders (`ide-recent.json` in `project.rs`).
+//! The files and folders the Text Editor opened last, and the drawings and diagrams Excalidraw
+//! and Diagrams did (`text-recent.json`), apart from the IDE's folders (`ide-recent.json` in
+//! `project.rs`).
 use crate::{files::atomic_write, ide::project::remembered};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -15,12 +16,15 @@ use tauri::Manager;
 pub struct TextRecents {
     files: Vec<String>,
     folders: Vec<String>,
+    /// Excalidraw's and Diagrams' files: each module offers those with its extensions.
+    drawings: Vec<String>,
 }
 #[derive(Deserialize, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     File,
     Folder,
+    Drawing,
 }
 
 // Every window shares the file: one read and write at a time.
@@ -36,13 +40,14 @@ fn read(store: &Path) -> TextRecents {
 fn offered(store: &Path) -> TextRecents {
     let mut recents = read(store);
     recents.files.retain(|p| Path::new(p).is_file());
+    recents.drawings.retain(|p| Path::new(p).is_file());
     recents.folders.retain(|p| Path::new(p).is_dir());
     recents
 }
 fn remember(store: &Path, kind: Kind, path: &str) -> Result<(), String> {
     let opened = Path::new(path);
     let exists = match kind {
-        Kind::File => opened.is_file(),
+        Kind::File | Kind::Drawing => opened.is_file(),
         Kind::Folder => opened.is_dir(),
     };
     if !opened.is_absolute() || !exists {
@@ -53,6 +58,7 @@ fn remember(store: &Path, kind: Kind, path: &str) -> Result<(), String> {
     let list = match kind {
         Kind::File => &mut recents.files,
         Kind::Folder => &mut recents.folders,
+        Kind::Drawing => &mut recents.drawings,
     };
     *list = remembered(std::mem::take(list), path);
     fs::create_dir_all(store.parent().ok_or("Invalid settings directory")?)

@@ -562,3 +562,50 @@ test("a moved floating drawing still draws under the pointer", async ({
   expect(Math.round(second.x - first.x)).toBe(30);
   expect(Math.round(second.y - first.y)).toBe(30);
 });
+
+test("Open… offers the drawings opened before, then the open dialog, and keeps what opens", async ({
+  page,
+}) => {
+  await start(page, {
+    "/d/box.excalidraw": rectangle,
+    "/d/plan.excalidraw": rectangle,
+  });
+  await page.evaluate(async () => {
+    const loaded = (path: string) =>
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find((url) => new URL(url).pathname === path) ?? path;
+    const recents = (await import(loaded("/src/services/textRecents.ts")))
+      .textRecentsBackend;
+    const w = window as any;
+    w.__added = [];
+    // A diagram of the same list is the Diagrams module's, not offered here.
+    recents.list = async () => ({
+      files: [],
+      folders: [],
+      drawings: ["/d/plan.excalidraw", "/d/flow.mmd"],
+    });
+    recents.add = async (kind: string, path: string) =>
+      void w.__added.push([kind, path]);
+  });
+  await launch(page);
+  await expect(canvas(page)).toBeVisible();
+  await focusCanvas(page);
+  await page.keyboard.press("Control+o");
+  const list = page.getByRole("dialog", { name: "Open Excalidraw File" });
+  await expect(list.getByRole("option")).toHaveCount(2);
+  await list.getByRole("option", { name: /plan\.excalidraw/ }).click();
+  await expect(tab(page, "plan.excalidraw")).toBeVisible();
+  // Browse… is the module's open dialog, as before.
+  await pick(page, "/d/box.excalidraw");
+  await tab(page, "Untitled").click();
+  await focusCanvas(page);
+  await page.keyboard.press("Control+o");
+  await list.getByRole("option", { name: /^Browse…/ }).click();
+  await expect(tab(page, "box.excalidraw")).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__added)).toEqual([
+    ["drawing", "/d/plan.excalidraw"],
+    ["drawing", "/d/box.excalidraw"],
+  ]);
+});
