@@ -58,9 +58,11 @@ These invariants must remain true; their exact terms and exceptions are in
 
 - One OS window is one independent workspace and starts empty. Never restore a previous panel
   layout at startup; crash recovery restores document content only.
-- The plugins are the trusted built-in ones: Text Editor, Terminal, File Manager, Tasks,
-  Excalidraw, Diagrams (Mermaid and PlantUML), Notes, Calculator and the IDE. No runtime plugin loader, speculative SDK
-  or new module.
+- The plugins are trusted built-in modules compiled into the application and listed in
+  `src/plugins/registry.ts`: today Text Editor, Terminal, File Manager, Tasks, Excalidraw,
+  Diagrams (Mermaid and PlantUML), Notes, Calculator and the IDE. A new module is added the same
+  way, with its plan in `.plans/`, a decision record and its own `AGENTS.md`, and keeps every
+  other invariant here. No runtime plugin loader or speculative SDK.
 - The application is offline: no accounts, sync, telemetry, updater, remote assets or implicit
   requests. Only Rust makes requests, only for the IDE's SonarQube view and the Tasks agent
   board (GitLab, JIRA, Git remotes) and the IDE's SSH remote target (decision 058), and only on the user's action. Nothing polls.
