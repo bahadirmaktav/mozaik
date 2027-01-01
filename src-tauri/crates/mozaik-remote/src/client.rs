@@ -160,12 +160,20 @@ impl Connection {
             .writer
             .lock()
             .map_err(|e| e.to_string())
-            .and_then(|mut w| frame::write(&mut *w, &header, body).map_err(|_| CLOSED.into()));
+            .map(|mut w| frame::write(&mut *w, &header, body))?;
         if let Err(error) = written {
+            // A frame over the limits was not sent: the connection still works.
+            let refused = error.kind() == std::io::ErrorKind::InvalidData;
             if let Ok(mut pending) = self.pending.lock() {
                 pending.waiting.remove(&id);
+                // The reader may notice the end only later.
+                pending.closed |= !refused;
             }
-            return Err(error);
+            return Err(if refused {
+                error.to_string()
+            } else {
+                CLOSED.into()
+            });
         }
         match receiver.recv().map_err(|_| CLOSED.to_string())?? {
             (Reply::Error { message }, _) => Err(message),

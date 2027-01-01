@@ -99,6 +99,39 @@ fn requests_fail_once_the_agent_is_gone() {
     assert_eq!(agent.call(request, &[]).unwrap_err(), CLOSED);
 }
 
+/// The agent's input is gone while its output has not ended yet.
+#[test]
+fn a_failed_write_closes_the_connection_before_the_reader_notices() {
+    struct Broken;
+    impl std::io::Write for Broken {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let (output, _still_open) = std::io::pipe().unwrap();
+    let agent = Connection::new(output, Broken);
+    assert!(!agent.is_closed());
+    let request = Request::Stat { path: "/".into() };
+    assert_eq!(agent.call(request, &[]).unwrap_err(), CLOSED);
+    assert!(agent.is_closed());
+}
+
+#[test]
+fn a_file_over_the_limit_is_refused_and_the_connection_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let (agent, _child) = start(&dir.path().join("locks"));
+    let body = vec![0; mozaik_remote::frame::MAX_BODY as usize + 1];
+    let error = agent
+        .replace(&text(&dir.path().join("big")), None, &body)
+        .unwrap_err();
+    assert_ne!(error, CLOSED);
+    assert!(!agent.is_closed());
+    agent.hello().unwrap();
+}
+
 #[cfg(unix)]
 mod terminals {
     use super::*;
