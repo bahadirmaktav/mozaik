@@ -612,6 +612,7 @@ export async function fakeAgents(page: Page, recents: unknown[] = []) {
             );
             return null;
           case "agent_transcript":
+            if (w.__transcript) return w.__transcript;
             if (args.kind === "codex")
               return [
                 {

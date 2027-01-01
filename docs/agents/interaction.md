@@ -80,7 +80,7 @@ matching section before changing layout, tabs, shortcuts, the top strip, the pal
   focused Tasks row adds Delete (confirmed) and Ctrl+Up/Down reorder; Tasks adds no Ctrl+N.
   In a drawing, Excalidraw's own shortcuts apply only while it has focus; Ctrl+O/S/Shift+S
   open and save drawings through Mozaik and Left Ctrl+K stays Excalidraw's link shortcut;
-  Mermaid uses the same Ctrl+O/S/Shift+S. A focused Notes row adds Delete (Trash, confirmed) and
+  Mermaid uses the same Ctrl+O/S/Shift+S. A focused Agent adds Alt+O (all steps with their output) and Alt+Up/Down (the user's messages). A focused Notes row adds Delete (Trash, confirmed) and
   F2 (rename); a note's editor has the Text Editor's editing shortcuts and Find / Replace. A focused
   Calculator takes typed digits and operators, Enter, Escape, Delete and Backspace, and its
   rebindable Alt+2/Alt+4 (mode), F5–F8 (base), F9 (sign), Ctrl+C/Ctrl+V (`keys.ts`). The Code Editor keeps CodeMirror's standard keys without its Ctrl+Alt

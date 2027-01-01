@@ -7,6 +7,9 @@ Needs Claude Code, Codex and OpenCode installed and logged in. These use the acc
     folder its branch. Opening the ring twice does not change the limits.
 86. Ask for a small change to a file: the permission shows, **Allow** writes the file, and the
     answer's table and code show. Ask for something long and press Escape: it stops.
+    The steps between two answers are one line that counts them, MCP calls by server; it opens with a click,
+    and Alt+O opens and closes all with their output while the text being read keeps its place.
+    Alt+Up and Alt+Down go between your messages, also during an answer.
 87. Paste a screenshot with Ctrl+V and ask what it shows.
 88. `/mcp` opens the servers; turn one off and on, and compare with `claude`'s own `/mcp`.
 89. Pick another model, then one under **More models**, and send a message with each.

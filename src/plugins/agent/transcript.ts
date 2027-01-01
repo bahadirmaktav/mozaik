@@ -671,14 +671,14 @@ export function replay(lines: Json[]): ChatState {
   return { ...expire(state), busy: false };
 }
 
-/** A tool call in a few words: the file, command or pattern it works on. */
+/** A tool call in a few words: the file it works on, a command's description or itself, a pattern. */
 export function toolSummary(input: Json): string {
   const pick = (...keys: string[]) =>
     keys.map((k) => input[k]).find((v) => typeof v === "string" && v) as
       string | undefined;
   const value =
     pick("file_path", "notebook_path", "path") ??
-    pick("command") ??
+    (pick("command") && pick("description", "command")) ??
     pick("pattern", "query", "url") ??
     pick("description", "prompt") ??
     "";

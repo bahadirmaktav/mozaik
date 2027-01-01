@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   chordStart,
-  conflicts,
   keysOf,
   label,
   matches,
@@ -10,6 +9,7 @@ import {
   record,
   setCustom,
 } from "./keybindings";
+import { conflicts } from "./shortcutConflicts";
 
 const key = (
   key: string,

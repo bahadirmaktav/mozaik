@@ -17,7 +17,6 @@
   "src/plugins/tasks/StartWorkForm.tsx": 944,
   "src/plugins/tasks/tasks.css": 1239,
   "src/workspace/WorkspaceView.tsx": 843,
-  "src/workspace/keybindings.ts": 804,
   "tests/e2e/file-manager.spec.ts": 1348,
   "tests/e2e/ide-support.ts": 1196,
   "tests/e2e/ide-window.spec.ts": 915

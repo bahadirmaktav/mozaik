@@ -279,6 +279,9 @@ describe("the Agent's transcript", () => {
 
   it("names a tool call by what it works on", () => {
     expect(toolSummary({ command: "npm test\nmore" })).toBe("npm test");
+    expect(
+      toolSummary({ command: "npm test", description: "Run the tests" }),
+    ).toBe("Run the tests");
     expect(toolSummary({ file_path: "/a/b.ts" })).toBe("/a/b.ts");
   });
 

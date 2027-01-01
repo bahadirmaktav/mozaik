@@ -1,13 +1,13 @@
 import { useState } from "react";
 import {
   chordParts,
-  conflicts,
   keyName,
   keysOf,
   label,
   record,
   type Shortcut,
 } from "./keybindings";
+import { conflicts } from "./shortcutConflicts";
 
 /**
  * One shortcut in Workspace Settings: click its keys and press new ones; Escape cancels.

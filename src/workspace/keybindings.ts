@@ -558,6 +558,19 @@ export const shortcuts: Shortcut[] = [
   },
   { id: "agent.send", scope: "Agent", label: "Send", keys: "Enter" },
   { id: "agent.interrupt", scope: "Agent", label: "Stop", keys: "Escape" },
+  { id: "agent.details", scope: "Agent", label: "All details", keys: "Alt+O" },
+  {
+    id: "agent.previous",
+    scope: "Agent",
+    label: "Previous message of yours",
+    keys: "Alt+ArrowUp",
+  },
+  {
+    id: "agent.next",
+    scope: "Agent",
+    label: "Next message of yours",
+    keys: "Alt+ArrowDown",
+  },
 ];
 export const scopes = [...new Set(shortcuts.map((s) => s.scope))];
 
@@ -779,26 +792,4 @@ export function label(keys: string, workspaceKey: string) {
               : part,
     )
     .join("+");
-}
-/** Other shortcuts that the same keys would also trigger in that place. */
-export function conflicts(id: string, keys: string, custom = store.custom) {
-  const own = shortcuts.find((s) => s.id === id)!;
-  return shortcuts.filter(
-    (s) =>
-      s.id !== id &&
-      keys &&
-      keysOf(s.id, custom) === keys &&
-      (s.scope === own.scope ||
-        s.scope === "Workspace" ||
-        own.scope === "Workspace" ||
-        // Delete applies in Tasks and in Notes.
-        ([s.scope, own.scope].every((scope) =>
-          ["Tasks", "Notes", "Tasks and Notes"].includes(scope),
-        ) &&
-          [s.scope, own.scope].includes("Tasks and Notes")) ||
-        // Editing shortcuts apply in the Code Editor too.
-        [s.scope, own.scope].every((scope) =>
-          ["Editors", "Code Editor"].includes(scope),
-        )),
-  );
 }

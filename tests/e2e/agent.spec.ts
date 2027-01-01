@@ -48,6 +48,41 @@ test("the Agent sends a message, asks a permission and shows Claude's answer", a
   await expect(page.locator(".agent-answer table")).toBeVisible();
   await expect(page.getByText("Done in 4.2 s")).toBeVisible();
 
+  // The steps before the answer are one line, opened with a click.
+  const steps = page.locator(".agent-steps > button");
+  await expect(steps).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(".agent-tool")).toHaveCount(0);
+  await shoot(page, "2-steps");
+  await steps.click();
+  await expect(page.locator(".agent-tool")).toHaveCount(2);
+  await expect(
+    page.getByRole("group", { name: "Permission for Edit" }),
+  ).toContainText("Allowed");
+  await shoot(page, "2-steps-open");
+
+  // Alt+O opens every step with its output, also from the message box, and closes them again;
+  // the answer being read stays where it is.
+  await page.setViewportSize({ width: 1100, height: 420 });
+  const answer = page.locator(".agent-answer-wrap");
+  await page.locator(".agent-messages").evaluate((view) => {
+    const top = view.getBoundingClientRect().top;
+    const shown = view.querySelector(".agent-answer-wrap")!;
+    view.scrollTop += shown.getBoundingClientRect().top - top + 20;
+  });
+  await page.waitForTimeout(100);
+  const before = (await answer.boundingBox())!.y;
+  await box.focus();
+  await page.keyboard.press("Alt+o");
+  await expect(page.getByText("fn main() {}", { exact: true })).toHaveCount(1);
+  await expect(page.locator(".agent-tool-body")).toHaveCount(2);
+  expect(Math.abs((await answer.boundingBox())!.y - before)).toBeLessThan(2);
+  await shoot(page, "2-details");
+  await page.keyboard.press("Alt+o");
+  await expect(steps).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(".agent-tool")).toHaveCount(0);
+  await expect(box).toHaveValue("");
+  await page.setViewportSize({ width: 1100, height: 760 });
+
   expect((await invoked(page, "agent_start")).at(-1)).toMatchObject({
     kind: "claude",
     folder: "/work/api",
@@ -120,6 +155,8 @@ test("the Agent lists sessions of Claude and Codex and switches between them", a
   ).toBeVisible();
   await page.getByRole("button", { name: "Allow for this session" }).click();
   await expect(page.getByText("All tests pass.")).toBeVisible();
+  // The allowed request is one of the steps before the answer.
+  await page.locator(".agent-steps > button").click();
   await expect(page.getByText("Codex wants to use Shell")).toBeVisible();
   await shoot(page, "3-sessions");
 

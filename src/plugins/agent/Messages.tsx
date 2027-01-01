@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { ChevronIcon } from "../../components/Icons";
 import { Markdown } from "../../components/Markdown";
 import type { DiagramKind } from "../../components/parseMarkdown";
 import { diagramPicture } from "../../editor-core/diagrams";
@@ -7,7 +14,9 @@ import { imageType } from "../../lib/images";
 import { drawingsBackend } from "../../services/drawings";
 import { isWebAddress, openWebAddress } from "../../services/web";
 import { moduleFiles, textFiles } from "../contract/workspace";
+import { keysOf, label } from "../../workspace/keybindings";
 import { CodeBlock, CopyButton } from "./CodeBlock";
+import { currentStep, groupSteps, stepsSummary, type Block } from "./steps";
 import { answer } from "./store";
 import { toolSummary, type Item } from "./transcript";
 
@@ -81,8 +90,14 @@ function useLoaders(folder: string) {
   return { onLink, image, diagram };
 }
 
-function Tool({ item }: { item: Extract<Item, { kind: "tool" }> }) {
-  const [open, setOpen] = useState(false);
+function Tool({
+  item,
+  details,
+}: {
+  item: Extract<Item, { kind: "tool" }>;
+  details: boolean;
+}) {
+  const [open, setOpen] = useState(details);
   const summary = toolSummary(item.input);
   const edit =
     typeof item.input.old_string === "string" &&
@@ -191,12 +206,61 @@ function Permission({
   );
 }
 
-function Thinking({ text, streaming }: { text: string; streaming: boolean }) {
+function Thinking({
+  text,
+  streaming,
+  details,
+}: {
+  text: string;
+  streaming: boolean;
+  details: boolean;
+}) {
   return (
-    <details className="agent-thinking">
+    <details className="agent-thinking" open={details}>
       <summary>{streaming ? "Thinking…" : "Thought"}</summary>
       <div>{text}</div>
     </details>
+  );
+}
+
+/** The steps between two answers: one line that opens to each of them. */
+function Steps({
+  block,
+  details,
+  children,
+}: {
+  block: Extract<Block, { kind: "steps" }>;
+  details: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(details);
+  const { text, failed } = stepsSummary(block.items);
+  const current = block.live ? currentStep(block.items) : null;
+  return (
+    <div className="agent-steps">
+      <button
+        className="agent-tool-head"
+        aria-expanded={open}
+        title={`${details ? "Hide" : "Show"} all details (${label(keysOf("agent.details"), "")})`}
+        onClick={() => setOpen(!open)}
+      >
+        <span className={`agent-chevron${open ? " open" : ""}`}>
+          <ChevronIcon />
+        </span>
+        {current ? (
+          <>
+            <span className="agent-tool-name">{current.name}</span>
+            <span className="agent-tool-summary">{current.detail}</span>
+          </>
+        ) : (
+          <span className="agent-steps-summary">{text}</span>
+        )}
+        {failed > 0 && (
+          <span className="agent-steps-failed">{failed} failed</span>
+        )}
+      </button>
+      {open && <div className="agent-steps-body">{children}</div>}
+    </div>
   );
 }
 
@@ -205,15 +269,23 @@ export function Messages({
   agent,
   folder,
   items,
+  busy,
+  details,
 }: {
   id: string;
   /** The agent's name in its requests: Claude or Codex. */
   agent: string;
   folder: string;
   items: Item[];
+  /** The agent is at a turn: its last steps show the one it is at. */
+  busy: boolean;
+  /** Every step is open, with its input and result; a click still opens or closes one. */
+  details: boolean;
 }) {
   const loaders = useLoaders(folder);
-  return items.map((item) => {
+  // A step starts open or closed: switched for all, they start again.
+  const fresh = (key: string) => `${key}-${details}`;
+  const show = (item: Item) => {
     switch (item.kind) {
       case "user":
         return (
@@ -249,16 +321,16 @@ export function Messages({
           </div>
         );
       case "thinking":
-        // Claude may keep its thinking to itself: nothing to show once it ends.
-        return !item.text && !item.streaming ? null : (
+        return (
           <Thinking
-            key={item.key}
+            key={fresh(item.key)}
+            details={details}
             text={item.text}
             streaming={item.streaming}
           />
         );
       case "tool":
-        return <Tool key={item.key} item={item} />;
+        return <Tool key={fresh(item.key)} item={item} details={details} />;
       case "permission":
         return <Permission key={item.key} id={id} agent={agent} item={item} />;
       case "note":
@@ -278,5 +350,14 @@ export function Messages({
           </div>
         );
     }
-  });
+  };
+  return groupSteps(items, busy).map((block) =>
+    block.kind === "item" ? (
+      show(block.item)
+    ) : (
+      <Steps key={fresh(block.key)} block={block} details={details}>
+        {block.items.map(show)}
+      </Steps>
+    ),
+  );
 }

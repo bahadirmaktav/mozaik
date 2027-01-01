@@ -118,6 +118,12 @@ specification. The first version works with Claude Code only; Codex may follow t
   Deny, interruptions and errors. Answers are rendered by the shared safe `Markdown` component:
   links open in the browser or in Mozaik (a file in a Text Editor or its module), pictures load
   only from local files, Mermaid, PlantUML and SVG blocks are drawn. No web picture loads.
+- **The steps between two answers are one line** (2027-01-01, `steps.ts`), so that scrolling back
+  shows the answers. Two or more tool calls, thinking and allowed permissions in a row become
+  one line of what they did (`Edited store.ts, read 6 files, ran 2 commands, called serena 3
+times`, and how many failed); while the agent works it names the step it is at. A click opens
+  the steps, each with its own input and result. A failure does not open it. A permission that
+  waits, was denied or expired is never folded. A command shows the description the agent gave it.
 - **Context and limits come from Claude.** During a turn, the context is the last answer's
   input, cache and output tokens over `modelUsage.<model>.contextWindow` of the turn's result,
   and the limits are the `rate_limit_event`'s `unifiedWindows` (five hours, seven days: use
@@ -205,7 +211,10 @@ specification. The first version works with Claude Code only; Codex may follow t
 - **Lifetime.** Closing a session's row, the panel or the window ends its process; Mozaik's exit
   ends all of them. Nothing is lost: the agent has written the conversation.
 - **Shortcuts.** `agent.send` (Enter; Shift+Enter starts a new line) and `agent.interrupt`
-  (Escape while Claude works), rebindable in the Agent tab of Workspace Settings.
+  (Escape while Claude works), and `agent.details` (Alt+O: every step open with its input and
+  result, again to close them, as Claude Code's Ctrl+O; what is read keeps its place. Ctrl+O is
+  Mozaik's Open file), and `agent.previous`/`agent.next` (Alt+Up/Down: the user's message before
+  or after the view's top, past the last one the end), rebindable in the Agent tab of Workspace Settings.
 
 ## Not included
 

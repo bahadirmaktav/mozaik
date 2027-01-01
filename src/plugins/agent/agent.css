@@ -185,7 +185,8 @@
 }
 
 /* A tool call: one quiet line that opens to its input and result. */
-.agent-tool {
+.agent-tool,
+.agent-steps {
   margin: -6px 0;
 }
 .agent-tool-head {
@@ -261,6 +262,26 @@
   color: var(--error);
 }
 
+/* The steps between two answers: one line that opens to the tool calls. */
+.agent-steps-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-steps-failed {
+  flex: 0 0 auto;
+  color: var(--error);
+}
+.agent-steps-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 10px 0 10px 5px;
+  padding-left: 14px;
+  border-left: 1px solid var(--border);
+}
+
 /* A permission request. */
 .agent-permission {
   display: flex;
@@ -272,6 +293,8 @@
   background: var(--surface);
 }
 .agent-permission:not(.pending) {
+  flex-direction: row;
+  justify-content: space-between;
   padding: 6px 12px;
   border-color: var(--border);
   background: transparent;

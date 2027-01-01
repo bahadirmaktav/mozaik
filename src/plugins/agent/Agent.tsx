@@ -10,6 +10,7 @@ import { report } from "../contract/workspace";
 import { Composer } from "./Composer";
 import { Messages } from "./Messages";
 import { AgentIcon } from "../../components/AgentIcon";
+import { useReading } from "./useReading";
 import { Sidebar, agentName, folderName } from "./Sidebar";
 import {
   info,
@@ -79,6 +80,7 @@ function Chat({
     const view = scroller.current;
     if (view && stick.current) view.scrollTop = view.scrollHeight;
   }, [state.items, key]);
+  const details = useReading(focused, root, scroller, stick);
   const submit = () => {
     if (!draft.trim() && !pictures.length) return;
     stick.current = true;
@@ -156,6 +158,8 @@ function Chat({
                   agent={short}
                   folder={chat.folder}
                   items={state.items}
+                  busy={state.busy}
+                  details={details}
                 />
               )}
               {(state.busy || chat.starting) && (
