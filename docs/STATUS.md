@@ -6,7 +6,7 @@ section per change. What each release delivered and the checks run for it up to 
 The manual checks are listed in [VALIDATION](VALIDATION.md), the reasons in
 [the decisions](decisions/README.md).
 
-Current release: **v0.31.0** (2026-12-27).
+Current release: **v0.32.0** (2027-01-01).
 
 ## Automated checks
 

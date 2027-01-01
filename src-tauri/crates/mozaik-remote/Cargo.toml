@@ -1,6 +1,6 @@
 [package]
 name = "mozaik-remote"
-version = "0.31.0"
+version = "0.32.0"
 description = "Mozaik's remote agent (decision 058) and the client that talks to it"
 license = "GPL-3.0-or-later"
 edition = "2024"
