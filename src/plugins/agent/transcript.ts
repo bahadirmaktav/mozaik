@@ -310,9 +310,12 @@ function assistant(state: ChatState, line: Json): ChatState {
 
 function user(state: ChatState, line: Json): ChatState {
   const content = obj(line.message).content;
+  // What Claude Code tells the model itself (a resized picture's scale, a skill's text) is not
+  // the user's: marked `isSynthetic` live and `isMeta` in the conversation file (2.1.358).
+  const own = line.isSynthetic !== true && line.isMeta !== true;
   if (typeof content === "string") {
     const text = content.trim();
-    return text && !text.startsWith("<")
+    return own && text && !text.startsWith("<")
       ? push(state, { kind: "user", text })
       : state;
   }
@@ -347,7 +350,7 @@ function user(state: ChatState, line: Json): ChatState {
       else if (text && !text.startsWith("<")) typed.push(text);
     }
   }
-  return typed.length || pictures.length
+  return own && (typed.length || pictures.length)
     ? push(next, { kind: "user", text: typed.join("\n"), pictures })
     : next;
 }

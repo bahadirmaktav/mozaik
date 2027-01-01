@@ -204,6 +204,17 @@ describe("the Agent's transcript", () => {
     expect(state.items.map((i) => i.kind)).toEqual(["user", "text"]);
   });
 
+  it("leaves out what Claude Code tells the model itself", () => {
+    const note =
+      "[Image: original 2400x2240, displayed at 1988x1855. Multiply coordinates by 1.21 to map to original image.]";
+    const message = { content: [{ type: "text", text: note }] };
+    const state = run([
+      { type: "user", parent_tool_use_id: null, isSynthetic: true, message },
+      { type: "user", isMeta: true, message: { content: note } },
+    ]);
+    expect(state.items).toEqual([]);
+  });
+
   it("shows the pictures a saved message was sent with", () => {
     const state = replay([
       {
