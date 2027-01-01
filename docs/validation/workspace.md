@@ -46,6 +46,13 @@ mark a platform passed based on browser unit tests or a successful build alone.
     tasks and schedules remain byte-valid and visible. Uninstall/reinstall without requesting
     user-data removal and repeat. Record the app data path and compare `tasks.json`.
 
+## Copying selected text ([060](../decisions/060-copying-selected-text.md))
+
+1. Select part of an answer in the Agent, press Ctrl+C: "Copied" shows at the pointer, and the text
+   pastes into another application. The same with a right click and **Copy**.
+2. The same in a terminal with a shell's output, a Markdown preview, and a text in a dialog.
+3. In the Text Editor, a right click on a selection copies it; the selection and the focus stay.
+
 ## Adding a module in a new window ([052](../decisions/052-add-in-a-new-window.md))
 
 1. In a window in use, Ctrl+Shift+Enter in the launcher and on a palette Add command opens each

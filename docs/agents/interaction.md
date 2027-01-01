@@ -89,17 +89,18 @@ matching section before changing layout, tabs, shortcuts, the top strip, the pal
   Alt+Left/Right (back/forward), Alt+O (switch header/source), the chords Ctrl+K Ctrl+C and
   Ctrl+K Ctrl+U (add/remove line comment; the key after Ctrl+K is never typed), Ctrl+click
   (definition) and Alt+click (add cursor); IDE actions also live in menus. Ctrl+` toggles the IDE terminal
-  (read by key position). A click in the Explorer keeps the focus on the row (double click or
-  Enter goes to the editor); Escape there and in a File Manager calls off a cut. Ctrl+Shift+V
-  steps a Markdown file through source, split and preview. F5 and Ctrl+R never reload the window:
-  they are stopped without stopping the event, so modules and shells still get them. CMake
-  actions are palette commands and status bar or view buttons without default shortcuts. The
-  Debug actions have VS Code's keys (F5 start or continue, F6 pause, F10, F11 and Shift+F11
-  steps, Shift+F5 stop, Ctrl+Shift+F5 restart, F9 breakpoint) only while they can act, and
-  never in a terminal, File Manager, drawing or calculator (see decision 012, debugging);
-  breakpoints are also set in the code gutter. Check
-  OS/WebView and shell conflicts before adding shortcuts. No WebView context menu appears
-  where a tool defines none.
+(read by key position). A click in the Explorer keeps the focus on the row (double click or
+Enter goes to the editor); Escape there and in a File Manager calls off a cut. Ctrl+Shift+V
+steps a Markdown file through source, split and preview. F5 and Ctrl+R never reload the window:
+they are stopped without stopping the event, so modules and shells still get them. CMake
+actions are palette commands and status bar or view buttons without default shortcuts. The
+Debug actions have VS Code's keys (F5 start or continue, F6 pause, F10, F11 and Shift+F11
+steps, Shift+F5 stop, Ctrl+Shift+F5 restart, F9 breakpoint) only while they can act, and
+never in a terminal, File Manager, drawing or calculator (see decision 012, debugging);
+breakpoints are also set in the code gutter. Check
+OS/WebView and shell conflicts before adding shortcuts. No WebView context menu appears
+where a tool defines none, but a right click on selected text offers Copy everywhere
+(`components/CopySelection.tsx`, decision 060); it also says "Copied" for read-only and terminal text.
 
 ## Visual rules
 

@@ -1,0 +1,29 @@
+/* "Copied", above the pointer for a moment; it never takes a click. */
+.copied-tip {
+  position: fixed;
+  z-index: 100;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--popup);
+  color: var(--text);
+  font: 12px var(--font-ui);
+  box-shadow: 0 4px 14px #0007;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+  animation: copied-tip 1.2s ease-out forwards;
+}
+@keyframes copied-tip {
+  0%,
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .copied-tip {
+    animation: none;
+  }
+}

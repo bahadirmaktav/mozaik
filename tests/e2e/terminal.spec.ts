@@ -142,6 +142,35 @@ test("Ctrl+Shift+C in a terminal copies a selection and otherwise closes the pan
   await expect(page.locator(".terminal-surface")).toHaveCount(0);
 });
 
+test("a right click on a terminal's selection copies it", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/");
+  await page.evaluate(() => navigator.clipboard.writeText("before"));
+  await newFile(page);
+  await page.keyboard.press("Control+Shift+Quote");
+  await page.getByRole("combobox", { name: "Search tools" }).fill("term");
+  await page.keyboard.press("Enter");
+  // Browser runs start no shell: the selection is of a blank line.
+  const host = page.locator(".terminal-host");
+  const word = { x: 20, y: 12 };
+  await expect(async () => {
+    await host.dblclick({ position: word });
+    await expect(page.locator("[data-selection]")).toHaveCount(1, {
+      timeout: 300,
+    });
+  }).toPass();
+  await host.click({ button: "right", position: word });
+  await page.getByRole("menuitem", { name: "Copy" }).click();
+  await expect(page.getByText("Copied", { exact: true })).toBeVisible();
+  await expect(host.locator("textarea")).toBeFocused();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .not.toBe("before");
+});
+
 test("terminals and file managers start in the folder chosen in settings", async ({
   page,
 }) => {

@@ -16,6 +16,7 @@ topic. Add each new record here.
 - [044](044-window-toasts.md): Window messages as toasts
 - [052](052-add-in-a-new-window.md): Ctrl+Shift+Enter adds a module in a new window
 - [053](053-web-addresses.md): Web addresses open in the system's browser
+- [060](060-copying-selected-text.md): Copying selected text: a Copy menu and a "Copied" tip
 
 ## Text Editor and shared editor parts
 
