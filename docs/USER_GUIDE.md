@@ -75,7 +75,7 @@ window again (after asking about unsaved files) and reopens its IDE folder. From
 `mozaik -i <path>` (also `-ide` or `--ide`; for example `mozaik -i .`) opens a window with an
 IDE on that folder. `mozaik -t <file>` (also `--text`) run in a Mozaik terminal opens the file
 in that window: as a Text Editor tab beside the terminal, or among the code editors when an
-IDE terminal or coding agent ran it; run anywhere else, it opens a new window with the file.
+IDE terminal ran it; run anywhere else, it opens a new window with the file.
 With an IDE or other panels in the window, **Add to Workspace: IDE** with Ctrl+Shift+Enter
 asks for a folder (Open Folder… or a recent one) and opens it in a **new window** with its IDE.
 
@@ -174,6 +174,38 @@ moving it changes nothing in JIRA. The toolbar's refresh button (and opening the
 again, and the date and time of the last refresh show beside it; one JIRA no longer returns is marked not found. Removing a JIRA task takes only its card
 off the board. Starting the agent (or a follow-up) moves its card to In Progress, and the end
 of its turn to In Review; only you move a card to Done.
+
+## Agent
+
+**Agent** is a chat with Claude Code, Codex or OpenCode in a folder of yours. Install the agents
+yourself and log in to them; Mozaik runs the ones it finds and downloads nothing. There is one Agent
+panel in the application: adding it again shows the one there is.
+
+**Sessions.** **New session** asks for the agent, then the folder (a recent one or Browse…). The left
+list groups sessions by folder, with the branch each folder is on. A folder's row also has its
+earlier **Conversations** (open, rename, remove one or all of them), **Open in IDE** and **+** for another
+session there. Claude's removed conversations go to the Trash, the others are archived.
+Sessions you wrote to come back when Mozaik opens again, and continue with your next message; one you
+never wrote to does not. Closing the Agent or its window ends what an agent was doing.
+
+**Writing.** **Enter** sends and **Escape** stops the agent. Paste a screenshot or a picture with **Ctrl+V**.
+Type `/` for the agent's commands. Answers show tables, diagrams, pictures in your folders and
+highlighted code with a **Copy** button. When an agent needs your permission it asks in the
+conversation: allow it once, for the session, or deny it.
+
+**Under the message box:**
+
+- **Permissions**: what the agent may do without asking.
+- **Model and effort**: the agent's own models, with the older Claude models under **More models**. Changing the
+  model in a long conversation makes the agent read it all again once.
+- **Profile** (Claude): each `.claude…` folder in your home folder with its account. The icon at a
+  row's end logs in (in your browser) or out.
+- **MCP servers** (Claude, also `/mcp`): the servers you added, each with a switch; the number is how
+  many are connected.
+- **The ring**: how full the context is, and your usage limits. Looking at it uses none of them.
+
+A new Claude session starts Claude at once so these are known; nothing goes to the model until you send
+a message.
 
 ## Excalidraw
 
@@ -350,15 +382,8 @@ and clang-tidy, so an unused variable is reported without changing your build. *
 .clang-tidy** are what clang-tidy checks in a project with no `.clang-tidy` of its own. While you edit,
 clangd reads only a project's own file, so turn on **Analyze on save** to see these checks as you work.
 
-The **Claude Code** and **Codex** icons in a code panel's header open a panel of agent sessions beside
-the code. Each press runs `claude` or `codex` in your default shell, in the project folder; the shell
-stays open after it. Install the agents yourself: Mozaik downloads nothing.
-
-Claude Code and Codex sessions that closing the IDE or the window ended return with the project: after
-it opens, the icons show how many wait, dimmed, and a press on one opens the panel with all of them
-where their conversations were left. Work an agent was doing then is cut off; ask it to go on. Closing
-a session's own tab (✕) ends it for good. A notice names those whose conversation is gone, for example
-because Claude Code deleted it after a time. OpenCode sessions do not return.
+**IDE: Open in Agent…** in the command palette opens the project's folder in the [Agent](#agent) with
+Claude Code, Codex or OpenCode. Terminals in the IDE run these programs' own interfaces too.
 
 ## Rust
 
@@ -399,7 +424,7 @@ hidden entries such as `.git` may already be there, nothing is ever replaced.
 Workspace Settings → IDE → **Features** turns the IDE's features on and off, as extensions
 are in VS Code: C/C++ Language Server (clangd), Rust Language Server (rust-analyzer), Source
 Control (Git), CMake, Cargo, Run and Debug, Testing,
-Coverage, Code Analysis (clang-tidy), SonarQube, TODOs and Coding Agents (Claude Code, Codex). A
+Coverage, Code Analysis (clang-tidy), SonarQube, and TODOs. A
 feature that is off leaves the sidebar,
 status bar, bottom panel, palette and menus, and starts no process; Run and Debug and Testing
 need CMake.

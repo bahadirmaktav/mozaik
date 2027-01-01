@@ -20,7 +20,7 @@ test("the Agent sends a message, asks a permission and shows Claude's answer", a
 
   // No "Default": the model and effort Claude's settings name are the ones shown.
   await expect(
-    page.getByRole("button", { name: "Model and effort: Opus · Medium" }),
+    page.getByRole("button", { name: "Model and effort: Opus 5.6 · Medium" }),
   ).toBeVisible();
   // The model, and the effort on a slider under it, in one panel.
   await page.getByRole("button", { name: /^Model and effort/ }).click();
@@ -32,7 +32,7 @@ test("the Agent sends a message, asks a permission and shows Claude's answer", a
   await shoot(page, "2-menu");
   await page.keyboard.press("Escape");
   await expect(
-    page.getByRole("button", { name: "Model and effort: Opus · High" }),
+    page.getByRole("button", { name: "Model and effort: Opus 5.6 · High" }),
   ).toBeVisible();
   await page.getByRole("button", { name: /^Permissions/ }).click();
   await page.keyboard.press("Escape");
@@ -48,7 +48,7 @@ test("the Agent sends a message, asks a permission and shows Claude's answer", a
   await expect(page.locator(".agent-answer table")).toBeVisible();
   await expect(page.getByText("Done in 4.2 s")).toBeVisible();
 
-  expect((await invoked(page, "agent_start"))[0]).toMatchObject({
+  expect((await invoked(page, "agent_start")).at(-1)).toMatchObject({
     kind: "claude",
     folder: "/work/api",
     model: "opus",
@@ -62,11 +62,14 @@ test("the Agent sends a message, asks a permission and shows Claude's answer", a
     always: false,
   });
 
-  // The context ring opens the context and the usage limits.
-  await page.getByRole("button", { name: "Context and usage limits" }).click();
+  // The ring shows the turn's context; opened, it shows the context and the limits, read
+  // again from Claude.
+  const ring = page.getByRole("button", { name: "Context and usage limits" });
+  await expect(ring).toContainText(/2[01]%/);
+  await ring.click();
   const facts = page.getByRole("dialog", { name: "Context and usage limits" });
-  await expect(facts).toContainText("41k / 200k");
-  await expect(facts).toContainText("5-hour limit42%");
+  await expect(facts).toContainText("27k / 200k");
+  await expect(facts).toContainText("5-hour limit29%");
 });
 
 test("the Agent lists sessions of Claude and Codex and switches between them", async ({
@@ -363,6 +366,27 @@ test("the Agent shows its open sessions again, names one and opens its folder in
   ).toBeVisible();
 });
 
+test("the Agent shows each folder's branch, read again on focus", async ({
+  page,
+}) => {
+  await fakeAgents(page);
+  await page.evaluate(() => {
+    (window as any).__branches = { "/work/api": "main" };
+  });
+  await openAgent(page);
+  await start(page, "Claude Code");
+  const sessions = page.getByRole("navigation", { name: "Sessions" });
+  await expect(
+    sessions.getByRole("button", { name: "api, 1 sessions, on main" }),
+  ).toBeVisible();
+  await page.evaluate(() => {
+    (window as any).__branches = { "/work/api": "feat/agent-branches" };
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(sessions.getByText("feat/agent-branches")).toBeVisible();
+  await shoot(page, "14-branch");
+});
+
 test("the Agent folds a folder's sessions away", async ({ page }) => {
   await fakeAgents(page, [
     {
@@ -536,14 +560,37 @@ test("the Agent opens the session the IDE asked for and names Claude's profiles"
   await expect(
     page.getByRole("heading", { name: "What should Claude do in web?" }),
   ).toBeVisible();
-  // The profile in use is named, the default one too: no "Default" entry.
+  // The profile in use is named, the default one too: no "Default" entry. Each shows its
+  // account, as `claude auth status` reads it.
   await page.getByRole("button", { name: "Claude profile: .claude" }).click();
-  await expect(page.getByRole("menuitemradio")).toHaveCount(2);
-  await expect(
-    page.getByRole("menuitemradio", { name: ".claude", exact: true }),
-  ).toBeChecked();
-  await page.getByRole("menuitemradio", { name: ".claude-work" }).click();
+  const profiles = page.getByRole("menuitemradio");
+  await expect(profiles).toHaveCount(2);
+  const main = profiles.filter({ hasNotText: ".claude-work" });
+  await expect(main).toBeChecked();
+  await expect(main).toContainText("Pro");
+  await expect(main).toContainText("ada@example.com");
+  const work = profiles.filter({ hasText: ".claude-work" });
+  await expect(work).toContainText("Not logged in");
+  await shoot(page, "12-profiles");
+  // Each row logs in (Claude opens the browser) or out, the logout after a second press.
+  await page.getByRole("menuitem", { name: "Log in to .claude-work" }).click();
+  await expect(work).toContainText("lin@example.com");
+  await expect(work).toContainText("Max");
+  await page.getByRole("menuitem", { name: "Log out of .claude-work" }).click();
+  expect(await invoked(page, "agent_claude_auth")).toHaveLength(1);
+  await page
+    .getByRole("menuitem", { name: "Confirm logging out of .claude-work" })
+    .click();
+  await expect(work).toContainText("Not logged in");
+  expect(
+    (await invoked(page, "agent_claude_auth")).map((a: any) => a.login),
+  ).toEqual([true, false]);
+  // Another profile starts the empty session again with its account.
+  await work.click();
   await expect(
     page.getByRole("button", { name: "Claude profile: .claude-work" }),
   ).toBeVisible();
+  await expect
+    .poll(async () => (await invoked(page, "agent_start")).at(-1))
+    .toMatchObject({ profile: ".claude-work", resume: false });
 });

@@ -22,6 +22,9 @@ pub struct Recent {
     /// starts until the user writes to it).
     #[serde(default)]
     open: bool,
+    /// Claude's profile the conversation is in; none: the default one.
+    #[serde(default)]
+    profile: Option<String>,
 }
 
 // Every window shares the file: one read and write at a time.
@@ -112,10 +115,15 @@ pub async fn agent_remember(
     folder: String,
     session: String,
     title: String,
+    profile: Option<String>,
     touch: bool,
     open: Option<bool>,
 ) -> Result<(), String> {
     blocking(move || {
+        let profile = profile.filter(|name| kind == Kind::Claude && !name.is_empty());
+        if let Some(name) = &profile {
+            claude_home(name)?;
+        }
         let folder = check_folder(&folder)?.display().to_string();
         let recent = Recent {
             kind,
@@ -124,6 +132,7 @@ pub async fn agent_remember(
             title: tidy_title(&title),
             used: now(),
             open: false,
+            profile,
         };
         let store = store(&app)?;
         let _writing = WRITING.lock().map_err(|e| e.to_string())?;
@@ -155,6 +164,7 @@ pub(crate) fn recent(session: &str, title: &str) -> Recent {
         title: title.into(),
         used: 0,
         open: false,
+        profile: None,
     }
 }
 #[cfg(test)]
@@ -183,10 +193,19 @@ pub async fn agent_folders(app: tauri::AppHandle) -> Result<Vec<String>, String>
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
-        Ok(folders
-            .into_iter()
-            .filter(|folder| Path::new(folder).is_dir())
-            .collect())
+        // An older Mozaik kept some with Windows' `\\?\` prefix: each folder once, without it.
+        let mut shown: Vec<String> = Vec::new();
+        for folder in folders {
+            let folder = crate::directory::plain_text(&folder);
+            if Path::new(&folder).is_dir()
+                && !shown
+                    .iter()
+                    .any(|known| same_folder(Path::new(known), Path::new(&folder)))
+            {
+                shown.push(folder);
+            }
+        }
+        Ok(shown)
     })
     .await
 }

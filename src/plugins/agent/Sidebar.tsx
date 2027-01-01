@@ -10,6 +10,7 @@ import { AgentIcon } from "../../components/AgentIcon";
 import { IdeIcon, NewIcon, RenameIcon } from "./icons";
 import { Conversations } from "./Conversations";
 import { Anchored } from "./Pills";
+import { useBranches } from "./useBranches";
 import {
   addSession,
   closeSession,
@@ -355,6 +356,11 @@ export function Sidebar({
     void loadRecents().then(() => restore(panelId));
   }, [panelId]);
   const shown = groups(panel, recents ?? []);
+  const working = panel.sessions.filter((key) => find(key)?.state.busy).length;
+  const branches = useBranches(
+    shown.map((group) => group.folder),
+    working,
+  );
   return (
     <nav className="agent-sidebar" aria-label="Sessions" style={{ width }}>
       <div className="agent-sidebar-top">
@@ -382,13 +388,17 @@ export function Sidebar({
         {shown.map(({ folder, open, recent }) => {
           const closed = folded.has(folder);
           const name = folderName(folder);
+          const branch = branches[folder];
           return (
             <div key={folder} className="agent-folder-group">
-              <div className="agent-folder-head" title={folder}>
+              <div
+                className="agent-folder-head"
+                title={branch ? `${folder}\n${branch}` : folder}
+              >
                 <button
                   className="agent-folder-toggle"
                   aria-expanded={!closed}
-                  aria-label={`${name}, ${open.length + recent.length} sessions`}
+                  aria-label={`${name}, ${open.length + recent.length} sessions${branch ? `, on ${branch}` : ""}`}
                   onClick={() => toggle(folder)}
                 >
                   <span className={`agent-chevron ${closed ? "" : "open"}`}>
@@ -396,6 +406,9 @@ export function Sidebar({
                   </span>
                   <FolderIcon />
                   <span className="agent-folder-label">{name}</span>
+                  {branch && (
+                    <span className="agent-folder-branch">{branch}</span>
+                  )}
                 </button>
                 <Conversations
                   panelId={panelId}

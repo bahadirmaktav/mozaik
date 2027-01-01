@@ -11,6 +11,7 @@ based on browser tests or a successful build alone.
 - [Terminal](validation/terminal.md)
 - [File Manager](validation/file-manager.md)
 - [Tasks](validation/tasks.md)
+- [Agent](validation/agent.md)
 - [Excalidraw](validation/excalidraw.md)
 - [Mermaid, Notes and the workspace key](validation/notes-and-mermaid.md)
 - [IDE](validation/ide.md)

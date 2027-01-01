@@ -28,7 +28,7 @@ impl AgentOptions {
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaudeProfile {
-    pub(super) name: String,
+    pub(crate) name: String,
     /// The one Claude uses when none is picked.
     pub(super) is_default: bool,
 }

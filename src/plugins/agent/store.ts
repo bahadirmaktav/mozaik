@@ -2,6 +2,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { useSyncExternalStore } from "react";
 import {
   agentBackend,
+  type AgentControl,
   type AgentEvent,
   type AgentInfo,
   type AgentDefaults,
@@ -13,6 +14,7 @@ import {
 } from "../../services/agent";
 import { applyCodex, replayCodex } from "./codex";
 import { applyOpenCode, replayOpenCode } from "./opencode";
+import { kept, startKey } from "./sessionRules";
 import {
   addNote,
   addUser,
@@ -76,6 +78,8 @@ interface Store {
   recents: Recent[] | null;
   /** The slash commands Claude last reported, offered before a session's own arrive. */
   commands: Command[];
+  /** The models Claude last reported, by profile, for sessions that have not started. */
+  models?: Map<string, Pick<ChatState, "models" | "usualModel">>;
   /** The list's width in this window. */
   listWidth: number;
   /** The last choices made for each agent, for its next session. */
@@ -257,6 +261,7 @@ function remember(s: Session, touch: boolean, open: boolean | null = null) {
         folder: s.folder,
         session: s.session,
         title: s.title ?? "Untitled conversation",
+        profile: s.kind === "claude" ? s.choices.profile || null : null,
       },
       touch,
       open,
@@ -274,8 +279,10 @@ export function restore(panelId: string) {
   if (!back.length) return;
   const keys = back.map((recent) => {
     const key = crypto.randomUUID();
+    const session = blank(key, recent.kind, recent.folder);
     sessions.set(key, {
-      ...blank(key, recent.kind, recent.folder),
+      ...session,
+      choices: { ...session.choices, profile: recent.profile ?? "" },
       title: recent.title,
       session: recent.session,
       saved: true,
@@ -300,6 +307,7 @@ export const openRecent = (panelId: string, recent: Recent) =>
     recent.folder,
     recent.session,
     recent.title,
+    recent.profile,
   );
 
 /** The Agent's one panel in the application (as Tasks has one). */
@@ -373,7 +381,8 @@ function dropSession(key: string) {
 /** Ends a session's process and takes it out of the list; the conversation stays the agent's. */
 export function closeSession(panelId: string, key: string) {
   const s = sessions.get(key);
-  if (s) remember(s, false, false);
+  // One nothing was written to has no conversation to come back to.
+  if (s?.title) remember(s, false, false);
   dropSession(key);
   setPanel(panelId, (p) => {
     const index = p.sessions.indexOf(key);
@@ -385,7 +394,9 @@ export function closeSession(panelId: string, key: string) {
     return { sessions: rest, active };
   });
 }
-const fresh = (s: Session) => !s.saved && !s.state.items.length && !s.loading;
+/** Nothing was said in it yet. */
+export const fresh = (s: Session) =>
+  !s.saved && !s.state.items.length && !s.loading;
 
 /** A new conversation of the session's agent in its folder: the empty session there, or a new one. */
 export function newConversation(panelId: string, key: string) {
@@ -403,6 +414,7 @@ export async function openConversation(
   folder: string,
   id: string,
   name: string,
+  profile: string | null = null,
 ) {
   const p = panel(panelId);
   const open = p.sessions.find((k) => sessions.get(k)?.session === id);
@@ -413,7 +425,12 @@ export async function openConversation(
       ? active.key
       : addSession(panelId, kind, folder);
   selectSession(panelId, key);
-  update(key, () => ({
+  // An empty session's agent may run already, on a conversation of its own.
+  const before = sessions.get(key);
+  if (before && (before.running !== null || before.starting)) stopProcess(key);
+  update(key, ({ choices }) => ({
+    running: null,
+    choices: { ...choices, profile: profile ?? "" },
     session: id,
     title: name,
     saved: true,
@@ -470,7 +487,14 @@ export function choose(key: string, change: Partial<Choices>) {
   if (!s) return;
   const choices = { ...s.choices, ...change };
   store.last[s.kind] = choices;
-  update(key, () => ({ choices }));
+  // Another profile is another account, with its own limits and servers.
+  const moved = choices.profile !== s.choices.profile;
+  update(key, ({ state }) => ({
+    choices,
+    state: moved
+      ? { ...state, limits: [], mcp: null, models: undefined }
+      : state,
+  }));
   // Claude changes its permission mode in the running process; the rest wait for the next
   // message (Codex takes its model and effort with each message, its mode with a new start).
   if (change.mode && s.kind === "claude" && s.running !== null)
@@ -479,17 +503,6 @@ export function choose(key: string, change: Partial<Choices>) {
       .catch((error: unknown) =>
         updateState(key, (state) => addNote(state, String(error), "error")),
       );
-}
-
-/** A line that shows the agent has kept the conversation, so a new start continues it (not
- * one of its start: hooks, the commands' answer). */
-function kept(kind: Kind, value: Record<string, unknown>) {
-  if (kind === "codex")
-    return (
-      typeof value.method === "string" && /^(turn|item)\//.test(value.method)
-    );
-  if (kind === "opencode") return value.type === "message.updated";
-  return value.type === "assistant" || value.type === "result";
 }
 
 function onEvent(key: string, generation: number, event: AgentEvent) {
@@ -506,6 +519,8 @@ function onEvent(key: string, generation: number, event: AgentEvent) {
     ) {
       const s = sessions.get(key);
       if (s?.state.commands.length) store.commands = s.state.commands;
+      if (s?.state.models)
+        (store.models ??= new Map()).set(s.choices.profile, s.state);
     }
     if (value.type === "system" && value.subtype === "init") {
       const s = sessions.get(key);
@@ -526,20 +541,6 @@ function onEvent(key: string, generation: number, event: AgentEvent) {
   update(key, (s) => ({ running: null, state: ended(s.state, error) }));
 }
 
-/** What makes a running process unfit for the next message: its start's choices. */
-const startKey = (s: Session) =>
-  JSON.stringify(
-    s.kind !== "claude"
-      ? [s.kind, s.folder, s.choices.mode]
-      : [
-          s.kind,
-          s.folder,
-          s.choices.model,
-          s.choices.effort,
-          s.choices.profile,
-        ],
-  );
-
 /** Codex's model for a message: the one picked, else the one its list marks as default. */
 async function codexModel(s: Session) {
   if (s.choices.model) return s.choices.model;
@@ -547,9 +548,27 @@ async function codexModel(s: Session) {
   return (models.find((m) => m.isDefault) ?? models[0])?.id ?? null;
 }
 
+const CLOSED = "The session was closed.";
+/** The start each session waits for: a message sent meanwhile joins it, never starts another. */
+const starts = new Map<string, Promise<void>>();
 async function ensureProcess(key: string) {
+  for (let going = starts.get(key); going; going = starts.get(key))
+    await going.catch(() => {});
+  const start = startProcess(key);
+  starts.set(key, start);
+  try {
+    await start;
+  } finally {
+    if (starts.get(key) === start) starts.delete(key);
+  }
+}
+/** Not a model Claude lists without effort levels (Haiku 4.5). */
+const takesEffort = (s: Session) =>
+  claudeModels(s).models.find((m) => m.id === s.choices.model)?.efforts
+    .length !== 0;
+async function startProcess(key: string) {
   const s = sessions.get(key);
-  if (!s) throw new Error("The session was closed.");
+  if (!s) throw new Error(CLOSED);
   const wanted = startKey(s);
   if (s.running === wanted) return;
   if (s.running !== null) stopProcess(key);
@@ -568,11 +587,19 @@ async function ensureProcess(key: string) {
         resume: s.saved && s.session !== null,
         mode: s.choices.mode,
         model,
-        effort: s.kind === "claude" ? s.choices.effort || null : null,
+        effort:
+          s.kind === "claude" && takesEffort(s)
+            ? s.choices.effort || null
+            : null,
         profile: s.kind === "claude" ? s.choices.profile || null : null,
       },
       (event) => onEvent(key, generation, event),
     );
+    if (generations.get(key) !== generation) {
+      // Closed, or given another conversation, while it started.
+      await agentBackend.stop(key).catch(() => {});
+      throw new Error(CLOSED);
+    }
     update(key, () => ({ session: id, running: wanted, starting: false }));
   } catch (error) {
     update(key, () => ({ starting: false }));
@@ -633,11 +660,47 @@ export function commands(s: Session): Command[] {
   if (s.state.commands.length) return s.state.commands;
   return store.commands;
 }
-/** Starts Claude for a session whose commands are asked for before its first message: its
- * start answers with them (no turn runs). */
+/** Claude's models for a session: those its start reported, else its profile's last ones. */
+export function claudeModels(s: Session) {
+  const from = s.state.models ? s.state : store.models?.get(s.choices.profile);
+  return { models: from?.models ?? [], usual: from?.usualModel ?? "" };
+}
+/** Starts an agent before its session's first message: Claude's start answers with its commands,
+ * context, limits and MCP servers (no turn runs). */
 export function prepare(key: string) {
-  void ensureProcess(key).catch((error: unknown) =>
-    updateState(key, (state) => addNote(state, String(error), "error")),
+  void ensureProcess(key).catch((error: unknown) => {
+    if (error instanceof Error && error.message === CLOSED) return;
+    updateState(key, (state) => addNote(state, String(error), "error"));
+  });
+}
+/** A Claude profile logged in or out: its idle processes still hold the old account, so they
+ * end (the next message starts them again), and an empty session's starts again now. */
+export function accountChanged(profile: string, main: string) {
+  for (const s of [...sessions.values()]) {
+    if (s.kind !== "claude" || (s.choices.profile || main) !== profile)
+      continue;
+    if (s.running === null || s.state.busy) continue;
+    stopProcess(s.key);
+    update(s.key, (now) => ({
+      running: null,
+      state: { ...now.state, limits: [], mcp: null },
+    }));
+    if (fresh(s)) prepare(s.key);
+  }
+}
+/** Asks Claude for its context usage or its MCP servers, or changes a server, starting it
+ * first when it does not run (no turn runs); while it starts, the start's own answers come. */
+export function control(
+  key: string,
+  what: AgentControl,
+  server: string | null = null,
+) {
+  const s = sessions.get(key);
+  if (!s || s.kind !== "claude" || s.starting) return;
+  const ask = () => agentBackend.control(key, what, server);
+  void (s.running === null ? ensureProcess(key).then(ask) : ask()).catch(
+    (error: unknown) =>
+      updateState(key, (state) => addNote(state, String(error), "error")),
   );
 }
 /** Runs a Codex command (`/compact`, `/review`) or an OpenCode one (with what was typed after
@@ -685,7 +748,7 @@ export function status(s: Session) {
     s.state.items.some((i) => i.kind === "permission" && i.state === "pending")
   )
     return "waiting";
-  if (s.starting || s.state.busy) return "working";
+  if (s.state.busy || (s.starting && !fresh(s))) return "working";
   return "idle";
 }
 /** A session of this window runs the conversation: it is neither renamed nor removed. */
@@ -694,7 +757,7 @@ export const runs = (id: string) =>
 
 /** Names a session from the list: in the list, and in its agent's own store unless it runs. */
 export async function renameSession(
-  where: { kind: Kind; folder: string; session: string },
+  where: Pick<Recent, "kind" | "folder" | "session" | "profile">,
   name: string,
 ) {
   const title = name.trim();
@@ -707,7 +770,7 @@ export async function renameSession(
       {
         kind: where.kind,
         folder: where.folder,
-        profile: open?.kind === "claude" ? open.choices.profile || null : null,
+        profile: open ? open.choices.profile || null : (where.profile ?? null),
       },
       where.session,
       title,

@@ -1,0 +1,99 @@
+/* The pills' menus, over the box. */
+.agent-menu-section + .agent-menu-section {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.agent-menu-title {
+  padding: 4px 8px 2px;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.agent-menu button {
+  display: flex;
+  align-items: flex-start;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+.agent-menu button:hover,
+.agent-menu button:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+/* A choice, and the button at its end (a profile's login or logout). */
+.agent-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.agent-menu-row > [role="menuitemradio"] {
+  flex: 1;
+  min-width: 0;
+}
+.agent-menu .agent-menu-action {
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  width: auto;
+  padding: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.agent-menu .agent-menu-action:hover:not(:disabled) {
+  color: var(--text);
+}
+.agent-menu .agent-menu-action.asked {
+  color: var(--danger);
+}
+.agent-menu .agent-menu-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+/* The older models, folded. */
+.agent-menu .agent-menu-more {
+  align-items: center;
+  color: var(--muted);
+}
+.agent-menu-more svg {
+  flex: 0 0 10px;
+  height: 10px;
+  margin-right: 6px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+.agent-menu-more[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.agent-menu-older {
+  max-height: 190px;
+  overflow-y: auto;
+}
+.agent-menu-badge {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.agent-menu-check {
+  flex: 0 0 16px;
+  color: var(--accent);
+}
+.agent-menu-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.agent-menu-detail {
+  color: var(--muted);
+  font-size: 11px;
+}

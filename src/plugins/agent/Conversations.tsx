@@ -20,7 +20,8 @@ import {
   type Panel,
 } from "./store";
 
-type Listed = Conversation & { kind: Kind };
+/** `profile`: Claude's profile it is in, null for the default one. */
+type Listed = Conversation & { kind: Kind; profile: string | null };
 
 const ago = (ms: number) => {
   const minutes = Math.max(0, Math.round((Date.now() - ms) / 60000));
@@ -30,17 +31,27 @@ const ago = (ms: number) => {
   return `${Math.round(hours / 24)}d`;
 };
 
-/** The folder's conversations of every agent, the newest first. */
+/** The folder's conversations of every agent and Claude profile, the newest first. */
 async function read(folder: string, about: AgentInfo | null) {
   const kinds = (["claude", "codex", "opencode"] as Kind[]).filter(
     (kind) => !about || about[kind],
   );
+  const others = (about?.profiles ?? [])
+    .filter((p) => !p.isDefault)
+    .map((p) => p.name);
   const lists = await Promise.allSettled(
-    kinds.map((kind) =>
-      agentBackend
-        .conversations({ kind, folder, profile: null })
-        .then((found) => found.map((c): Listed => ({ ...c, kind }))),
-    ),
+    kinds
+      .flatMap((kind) =>
+        [null, ...(kind === "claude" ? others : [])].map((profile) => ({
+          kind,
+          profile,
+        })),
+      )
+      .map(({ kind, profile }) =>
+        agentBackend
+          .conversations({ kind, folder, profile })
+          .then((found) => found.map((c): Listed => ({ ...c, kind, profile }))),
+      ),
   );
   for (const list of lists) if (list.status === "rejected") report(list.reason);
   return lists
@@ -75,10 +86,14 @@ function List({
   const shown = (found ?? []).filter((c) =>
     c.title.toLowerCase().includes(words),
   );
-  const where = (c: Listed) => ({ kind: c.kind, folder, profile: null });
+  const where = (c: Listed) => ({
+    kind: c.kind,
+    folder,
+    profile: c.profile,
+  });
   const open = (c: Listed) => {
     onClose();
-    void openConversation(panelId, c.kind, folder, c.id, c.title);
+    void openConversation(panelId, c.kind, folder, c.id, c.title, c.profile);
   };
   const remove = async (c: Listed) => {
     setConfirming(null);

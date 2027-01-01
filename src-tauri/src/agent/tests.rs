@@ -236,3 +236,59 @@ fn reads_claudes_default_model_and_effort() {
     let found = serde_json::to_value(claude_defaults(&json!({"model":"a\nb"}))).unwrap();
     assert_eq!(found["model"], Value::Null);
 }
+
+#[test]
+fn builds_claudes_control_requests_only_for_a_named_server() {
+    use claude::{Control, control_for};
+    let toggle = control_for("mozaik-mcp-change", Control::McpDisable, Some("serena")).unwrap();
+    assert_eq!(
+        toggle["request"],
+        json!({"subtype":"mcp_toggle","serverName":"serena","enabled":false})
+    );
+    assert_eq!(toggle["request_id"], "mozaik-mcp-change");
+    let status = control_for("mozaik-mcp-status", Control::McpStatus, None).unwrap();
+    assert_eq!(status["request"], json!({"subtype":"mcp_status"}));
+    assert!(control_for("x", Control::McpReconnect, None).is_err());
+    assert!(control_for("x", Control::McpEnable, Some("a\nb")).is_err());
+    assert!(control_for("x", Control::McpEnable, Some(&"a".repeat(300))).is_err());
+}
+
+#[test]
+fn reads_a_profiles_account_from_claudes_auth_status() {
+    let account = auth::account(
+        ".claude2",
+        r#"{"loggedIn":true,"authMethod":"claude.ai","email":"a@b.c","subscriptionType":"pro"}"#,
+    );
+    assert!(account.logged_in);
+    assert_eq!(account.email.as_deref(), Some("a@b.c"));
+    assert_eq!(account.plan.as_deref(), Some("pro"));
+    let out = auth::account(".claude", r#"{"loggedIn":false,"authMethod":"none"}"#);
+    assert!(!out.logged_in);
+    assert_eq!(out.email, None);
+    assert!(!auth::account(".claude", "not json").logged_in);
+}
+
+#[test]
+fn reads_a_folders_branch_from_its_repository() {
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    let inner = repo.join("src/deep");
+    fs::create_dir_all(&inner).unwrap();
+    fs::create_dir_all(repo.join(".git/worktrees/fix")).unwrap();
+    let head = |file: &str, text: &str| fs::write(repo.join(".git").join(file), text).unwrap();
+    head("HEAD", "ref: refs/heads/feat/agent\n");
+    assert_eq!(branch::branch(&repo).as_deref(), Some("feat/agent"));
+    assert_eq!(branch::branch(&inner).as_deref(), Some("feat/agent"));
+    // A detached commit by its short id.
+    head("HEAD", "0123456789abcdef0123456789abcdef01234567\n");
+    assert_eq!(branch::branch(&repo).as_deref(), Some("0123456"));
+    head("HEAD", "ref: refs/heads/.invalid\n");
+    assert_eq!(branch::branch(&repo), None);
+    // A worktree's `.git` is a file that names its folder, here by a relative path.
+    let tree = dir.path().join("tree");
+    fs::create_dir(&tree).unwrap();
+    fs::write(tree.join(".git"), "gitdir: ../repo/.git/worktrees/fix\n").unwrap();
+    head("worktrees/fix/HEAD", "ref: refs/heads/fix\n");
+    assert_eq!(branch::branch(&tree).as_deref(), Some("fix"));
+}

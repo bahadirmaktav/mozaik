@@ -25,10 +25,14 @@ what the chat starts, sends or shows.
   only, links opened by the workspace or the browser. Add no remote loading.
 - Mozaik keeps only the list of sessions opened before (`agent-sessions.json` in app data:
   agent, folder, conversation id, title, last use, open); never a conversation. Open ones come
-  back in the list, but nothing starts until the user writes to one. The only writes to Claude's files are a rename (the
+  back in the list, but nothing starts until the user uses one (only a new Claude session starts as it shows). The only writes to Claude's files are a rename (the
   `custom-title` line Claude's `/rename` appends) and a delete (to the Trash, after a confirmation
   in the row); Codex's go through its protocol (`thread/name/set`, `thread/archive`), OpenCode's
   through its API (`PATCH /session/{id}`: its title, or archived). Neither is
   offered for a conversation a session runs. Closing a tab or window ends its process.
-- Mozaik makes no request for the Agent (usage and limits come from Claude's own lines).
+- Mozaik makes no request for the Agent (usage and limits come from Claude, its `get_usage` included). What
+  the view asks Claude's running process beyond a turn is `claude::Control` only (its context
+  usage, its limits, its MCP servers' list, a server turned on or off or reconnected).
+- Besides a session's process, Rust runs only `claude auth status --json`, `login` and `logout`
+  for a profile Tasks offers (`agent/auth.rs`), never with the renderer's text.
 - No explanatory text in the view: short labels, icons and tooltips.

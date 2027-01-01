@@ -76,12 +76,20 @@ pub(super) fn start(
         .take()
         .ok_or("Claude's output is unavailable")?;
     // As Claude's SDK does: its answer names the slash commands, with what each does, before
-    // any message (no turn runs for it).
-    serde_json::to_writer(&mut stdin, &initialize()).map_err(|error| error.to_string())?;
-    stdin
-        .write_all(b"\n")
-        .and_then(|_| stdin.flush())
-        .map_err(|error| format!("Claude did not take its start: {error}"))?;
+    // any message (no turn runs for it). Then how full the context window already is, the
+    // account's usage limits (as its `/usage` reads them) and the MCP servers.
+    for request in [
+        initialize(),
+        control_request(CONTEXT_REQUEST, Control::Context),
+        control_request(USAGE_REQUEST, Control::Usage),
+        control_request(MCP_REQUEST, Control::McpStatus),
+    ] {
+        serde_json::to_writer(&mut stdin, &request).map_err(|error| error.to_string())?;
+        stdin
+            .write_all(b"\n")
+            .and_then(|_| stdin.flush())
+            .map_err(|error| format!("Claude did not take its start: {error}"))?;
+    }
     Ok(Started {
         child,
         stdin,
@@ -164,6 +172,58 @@ pub(super) fn answer(
 /// The request Claude's SDK starts with; its answer carries the slash commands.
 pub(crate) fn initialize() -> Value {
     json!({"type":"control_request","request_id":"mozaik-initialize","request":{"subtype":"initialize"}})
+}
+
+/// The ids of the answers the view reads: the context usage, the MCP servers' list, and a
+/// change to a server (after which the view asks for the list again).
+pub(crate) const CONTEXT_REQUEST: &str = "mozaik-context";
+pub(crate) const USAGE_REQUEST: &str = "mozaik-usage";
+pub(crate) const MCP_REQUEST: &str = "mozaik-mcp-status";
+pub(crate) const MCP_CHANGE: &str = "mozaik-mcp-change";
+
+/// What the view may ask Claude's running process, beyond a turn (checked against Claude Code
+/// 2.1.358: `get_context_usage`, `get_usage`, `mcp_status`, `mcp_toggle`, `mcp_reconnect`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Control {
+    Context,
+    Usage,
+    McpStatus,
+    McpEnable,
+    McpDisable,
+    McpReconnect,
+}
+
+/// The longest MCP server name the view may send back (Claude names its own servers).
+const MAX_SERVER_NAME: usize = 256;
+
+/// Builds the request for `control`; a server change names a server Claude listed.
+pub(crate) fn control_request(id: &str, control: Control) -> Value {
+    control_for(id, control, None).unwrap_or_default()
+}
+
+pub(crate) fn control_for(
+    id: &str,
+    control: Control,
+    server: Option<&str>,
+) -> Result<Value, String> {
+    let server = || -> Result<&str, String> {
+        let name = server.unwrap_or_default();
+        if name.is_empty() || name.len() > MAX_SERVER_NAME || name.chars().any(char::is_control) {
+            return Err("That is not an MCP server's name".into());
+        }
+        Ok(name)
+    };
+    let request = match control {
+        Control::Context => json!({"subtype":"get_context_usage"}),
+        Control::Usage => json!({"subtype":"get_usage"}),
+        Control::McpStatus => json!({"subtype":"mcp_status"}),
+        Control::McpEnable | Control::McpDisable => json!({
+            "subtype":"mcp_toggle","serverName":server()?,"enabled":control == Control::McpEnable
+        }),
+        Control::McpReconnect => json!({"subtype":"mcp_reconnect","serverName":server()?}),
+    };
+    Ok(json!({"type":"control_request","request_id":id,"request":request}))
 }
 
 pub(super) fn control(chat: &Chat, request: Value) -> Value {

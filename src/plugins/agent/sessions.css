@@ -252,6 +252,17 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Its branch, fainter; it gives way before the name does. */
+.agent-folder-branch {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  opacity: 0.8;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* Its sessions sit under it, indented as a tree's children. */
 .agent-folder-sessions {
   margin-left: 13px;

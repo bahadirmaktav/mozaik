@@ -54,6 +54,19 @@ export interface Command {
   hint: string;
   aliases: string[];
 }
+/** A model as Claude's `initialize` lists it. */
+export interface ClaudeModel {
+  /** What `--model` takes: an alias (`opus`) or a full id. */
+  id: string;
+  /** With its version: `Opus 5.6`. */
+  label: string;
+  /** The model an alias stands for. */
+  resolved: string;
+  /** An older one, under Claude's "More models". */
+  more: boolean;
+  /** Its effort levels; none when it takes no effort. */
+  efforts: string[];
+}
 /** Claude's commands that work only in its terminal interface, until its `init` names them. */
 const TERMINAL_ONLY = ["doctor", "color", "focus", "reload-plugins"];
 
@@ -66,6 +79,16 @@ export interface Limit {
   resetsAt: number | null;
   status: string;
 }
+/** An MCP server as Claude's `mcp_status` names it. */
+export interface McpServer {
+  name: string;
+  /** `connected`, `pending`, `failed`, `needs-auth`, `disabled`, … */
+  status: string;
+  /** `user`, `project`, `local`, `dynamic`, …; `plugin` when a plugin brings it. */
+  scope: string;
+  tools: number;
+  error: string;
+}
 export interface ChatState {
   items: Item[];
   /** A turn runs. */
@@ -77,6 +100,12 @@ export interface ChatState {
   /** What the session cost by API prices, as Claude reports it. */
   cost: number | null;
   commands: Command[];
+  /** Claude's models, once it started, and the one it uses unpicked. */
+  models?: ClaudeModel[];
+  usualModel?: string;
+  /** Claude's MCP servers, once asked for; `mcpChanged` counts its answers to a change. */
+  mcp: McpServer[] | null;
+  mcpChanged: number;
   /** Claude's commands that work only in its terminal, as its `init` names them. */
   terminal: string[];
   /** Items are keyed by their number. */
@@ -98,6 +127,8 @@ export const emptyChat = (): ChatState => ({
   limits: [],
   cost: null,
   commands: [],
+  mcp: null,
+  mcpChanged: 0,
   terminal: [],
   next: 0,
   message: "",
@@ -270,6 +301,10 @@ function assistant(state: ChatState, line: Json): ChatState {
         });
     }
   }
+  // The version an alias ran as, for a conversation read back.
+  const ran = str(message.model);
+  if (ran.startsWith("claude-") && !line.parent_tool_use_id)
+    next = { ...next, model: ran };
   return usage(next, message.usage);
 }
 
@@ -373,6 +408,76 @@ function stream(state: ChatState, line: Json): ChatState {
       text: item.text + str(delta.thinking),
     });
   return state;
+}
+
+/** Claude's answers to the view's own requests: its context usage, its MCP servers, a change. */
+function answer(state: ChatState, response: Json): ChatState {
+  const body = obj(response.response);
+  const failed = response.subtype === "error";
+  switch (response.request_id) {
+    case "mozaik-context": {
+      const used = num(body.totalTokens);
+      const size = num(body.maxTokens);
+      return failed || used === null
+        ? state
+        : {
+            ...state,
+            // The model it runs, an alias already resolved.
+            model: str(body.model) || state.model,
+            context: { used, size: size ?? state.context?.size ?? null },
+          };
+    }
+    case "mozaik-usage": {
+      // `get_usage`: each window's use in percent and its reset as a time.
+      const found: Limit[] = Object.entries(obj(body.rate_limits))
+        .map(([name, value]) => ({ name, w: obj(value) }))
+        .filter(({ w }) => num(w.utilization) !== null)
+        .map(({ name, w }) => {
+          const reset = Date.parse(str(w.resets_at));
+          return {
+            name,
+            utilization: (num(w.utilization) ?? 0) / 100,
+            resetsAt: Number.isNaN(reset) ? null : Math.round(reset / 1000),
+            status: str(w.locked_reason) ? "rejected" : "allowed",
+          };
+        });
+      return failed || !found.length ? state : { ...state, limits: found };
+    }
+    case "mozaik-mcp-status":
+      return failed
+        ? addNote(
+            state,
+            str(response.error) || "The MCP servers could not be read",
+            "error",
+          )
+        : {
+            ...state,
+            mcp: list(body.mcpServers)
+              .map(obj)
+              .map((server) => ({
+                name: str(server.name),
+                status: str(server.status) || "unknown",
+                scope:
+                  server.source === "plugin" ? "plugin" : str(server.scope),
+                tools: list(server.tools).length,
+                error: str(server.error),
+              }))
+              .filter((server) => server.name),
+          };
+    case "mozaik-mcp-change":
+      return {
+        ...(failed
+          ? addNote(
+              state,
+              str(response.error) || "The MCP server did not change",
+              "error",
+            )
+          : state),
+        mcpChanged: state.mcpChanged + 1,
+      };
+    default:
+      return state;
+  }
 }
 
 function limits(state: ChatState, line: Json): ChatState {
@@ -497,10 +602,45 @@ export function apply(state: ChatState, value: Json): ChatState {
         : state;
     }
     case "control_response": {
-      // The answer to the `initialize` Rust starts Claude with: its commands, described.
       const response = obj(value.response);
-      if (response.request_id !== "mozaik-initialize") return state;
-      const found = list(obj(response.response).commands).map(obj);
+      if (response.request_id !== "mozaik-initialize")
+        return answer(state, response);
+      // The answer to the `initialize` Rust starts Claude with: its commands, described.
+      const start = obj(response.response);
+      const found = list(start.commands).map(obj);
+      const models = list(start.models)
+        .map(obj)
+        .filter((m) => str(m.value));
+      if (models.length)
+        state = {
+          ...state,
+          usualModel: str(
+            models.find((m) => m.value === "default")?.resolvedModel,
+          ),
+          // The default is named by its own entry, or (an account may have none) as itself.
+          models: models
+            .map((m) =>
+              m.value === "default" &&
+              m.resolvedModel &&
+              !models.some(
+                (o) => o !== m && o.resolvedModel === m.resolvedModel,
+              )
+                ? {
+                    ...m,
+                    value: m.resolvedModel,
+                    displayName: str(m.description).split(" · ")[0],
+                  }
+                : m,
+            )
+            .filter((m) => m.value !== "default")
+            .map((m) => ({
+              id: str(m.value),
+              label: str(m.displayName) || str(m.value),
+              resolved: str(m.resolvedModel) || str(m.value),
+              more: m.overflow === true,
+              efforts: list(m.supportedEffortLevels).map(str).filter(Boolean),
+            })),
+        };
       if (!found.length) return state;
       const terminal = state.terminal.length ? state.terminal : TERMINAL_ONLY;
       return {

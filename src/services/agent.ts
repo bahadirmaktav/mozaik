@@ -3,6 +3,24 @@ import { listen } from "@tauri-apps/api/event";
 import { native } from "./native";
 
 /** The coding agents the Agent runs (`agent.rs`). */
+/** A Claude profile's account, as `claude auth status` reports it. */
+export interface ClaudeAccount {
+  profile: string;
+  loggedIn: boolean;
+  email: string | null;
+  plan: string | null;
+  method: string | null;
+}
+
+/** What the view may ask Claude's running process beyond a turn. */
+export type AgentControl =
+  | "context"
+  | "usage"
+  | "mcpStatus"
+  | "mcpEnable"
+  | "mcpDisable"
+  | "mcpReconnect";
+
 export interface AgentDefaults {
   model: string | null;
   effort: string | null;
@@ -52,6 +70,8 @@ export interface Recent {
   used: number;
   /** It was open in the list when last seen. */
   open: boolean;
+  /** Claude's profile it is in; none: the default one. */
+  profile?: string | null;
 }
 /** A line the agent wrote (Claude's stream-json, Codex's JSON-RPC), or the end of its process. */
 export type AgentEvent =
@@ -99,6 +119,14 @@ export const agentBackend = {
   /** Codex's `compact` or `review`, or an OpenCode command with what was typed after it. */
   command: (id: string, name: string, args = "", model: string | null = null) =>
     native<void>("agent_command", { id, name, arguments: args, model }),
+  /** Asks Claude's running process (its answer comes as one of its lines). */
+  control: (id: string, control: AgentControl, server: string | null = null) =>
+    native<void>("agent_control", { id, control, server }),
+  /** Each Claude profile's account (`claude auth status`). */
+  claudeAccounts: () => native<ClaudeAccount[]>("agent_claude_accounts"),
+  /** Logs a Claude profile in (in the browser) or out; its account after. */
+  claudeAuth: (profile: string, login: boolean) =>
+    native<ClaudeAccount>("agent_claude_auth", { profile, login }),
   setMode: (id: string, mode: PermissionMode) =>
     native<void>("agent_set_mode", { id, mode }),
   stop: (id: string) => native<void>("agent_stop", { id }),
@@ -121,6 +149,9 @@ export const agentBackend = {
   forget: (session: string) => native<void>("agent_forget", { session }),
   /** The folders the Agent opened sessions in, newest first. */
   folders: () => native<string[]>("agent_folders"),
+  /** The branch each folder is on (a detached commit's short id), or null. */
+  branches: (folders: string[]) =>
+    native<(string | null)[]>("agent_branches", { folders }),
   rememberFolder: (folder: string) =>
     native<void>("agent_remember_folder", { folder }),
   /** The Agent is one panel in the application: false when another window shows it. */

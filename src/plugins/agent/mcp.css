@@ -1,0 +1,103 @@
+/* Claude's MCP servers: a dot for the state, the name, a reconnect button and a switch. */
+.agent-mcp {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 300px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.agent-mcp-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "dot name reconnect switch" "dot status reconnect switch";
+  align-items: center;
+  column-gap: 8px;
+  padding: 4px 2px;
+  border-radius: var(--radius);
+}
+.agent-mcp-row:hover {
+  background: var(--hover);
+}
+.agent-mcp-dot {
+  grid-area: dot;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+  opacity: 0.6;
+}
+.agent-mcp-dot.ok {
+  background: var(--success);
+  opacity: 1;
+}
+.agent-mcp-dot.busy {
+  background: var(--warning);
+  opacity: 1;
+}
+.agent-mcp-dot.bad {
+  background: var(--danger);
+  opacity: 1;
+}
+.agent-mcp-name {
+  grid-area: name;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-mcp-status {
+  grid-area: status;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-mcp-row > .agent-icon-button {
+  grid-area: reconnect;
+}
+.agent-switch {
+  grid-area: switch;
+  position: relative;
+  width: 26px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: var(--border);
+  cursor: pointer;
+}
+.agent-switch > span {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 120ms ease;
+}
+.agent-switch[aria-checked="true"] {
+  background: var(--accent);
+}
+.agent-switch[aria-checked="true"] > span {
+  background: var(--text);
+  transform: translateX(12px);
+}
+.agent-switch:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-switch > span {
+    transition: none;
+  }
+}
+
+/* The connected servers' number beside the plug. */
+.agent-mcp-count {
+  margin-left: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}

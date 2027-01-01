@@ -281,4 +281,78 @@ describe("the Agent's transcript", () => {
     expect(toolSummary({ command: "npm test\nmore" })).toBe("npm test");
     expect(toolSummary({ file_path: "/a/b.ts" })).toBe("/a/b.ts");
   });
+
+  it("names the default model itself when no other entry stands for it", () => {
+    // An account whose list has no Opus entry of its own.
+    const state = apply(emptyChat(), {
+      type: "control_response",
+      response: {
+        subtype: "success",
+        request_id: "mozaik-initialize",
+        response: {
+          models: [
+            {
+              value: "default",
+              resolvedModel: "claude-opus-5-6",
+              displayName: "Default (recommended)",
+              description: "Opus 5.6 · For complex work and everyday tasks",
+            },
+            {
+              value: "sonnet",
+              resolvedModel: "claude-sonnet-5-6",
+              displayName: "Sonnet 5.6",
+            },
+          ],
+        },
+      },
+    });
+    expect(state.models?.map((m) => [m.id, m.label])).toEqual([
+      ["claude-opus-5-6", "Opus 5.6"],
+      ["sonnet", "Sonnet 5.6"],
+    ]);
+  });
+
+  it("reads Claude's models with their versions, the older ones apart", () => {
+    const model = { supportedEffortLevels: ["low", "high"] };
+    const state = apply(emptyChat(), {
+      type: "control_response",
+      response: {
+        subtype: "success",
+        request_id: "mozaik-initialize",
+        response: {
+          models: [
+            { value: "default", resolvedModel: "claude-opus-5-6" },
+            {
+              ...model,
+              value: "opus",
+              resolvedModel: "claude-opus-5-6",
+              displayName: "Opus 5.6",
+            },
+            {
+              value: "claude-haiku-4-5-20251001",
+              displayName: "Haiku 4.5",
+              overflow: true,
+            },
+          ],
+        },
+      },
+    });
+    expect(state.usualModel).toBe("claude-opus-5-6");
+    expect(state.models).toEqual([
+      {
+        id: "opus",
+        label: "Opus 5.6",
+        resolved: "claude-opus-5-6",
+        more: false,
+        efforts: ["low", "high"],
+      },
+      {
+        id: "claude-haiku-4-5-20251001",
+        label: "Haiku 4.5",
+        resolved: "claude-haiku-4-5-20251001",
+        more: true,
+        efforts: [],
+      },
+    ]);
+  });
 });

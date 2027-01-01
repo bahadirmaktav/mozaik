@@ -26,7 +26,67 @@ export async function fakeAgents(page: Page, recents: unknown[] = []) {
         index: chat.index++,
         message: { kind: "line", value },
       });
+    }; // Claude's answers to the view's own requests, as Claude Code 2.1.358 gives them; its start
+    // asks for the context, the usage and the MCP servers itself.
+    const control = (args: any) => {
+      const servers: { name: string; status: string; scope: string }[] =
+        (w.__mcp ??= [
+          { name: "serena", status: "pending", scope: "user" },
+          { name: "blender", status: "disabled", scope: "user" },
+          { name: "plugin:tools", status: "connected", scope: "dynamic" },
+        ]);
+      const reply = (request_id: string, response: unknown) =>
+        setTimeout(
+          () =>
+            emit(args.id, {
+              type: "control_response",
+              response: { subtype: "success", request_id, response },
+            }),
+          10,
+        );
+      if (args.control === "context")
+        reply("mozaik-context", {
+          model: "claude-opus-5-6",
+          totalTokens: 26823,
+          maxTokens: 200000,
+        });
+      else if (args.control === "usage")
+        reply("mozaik-usage", {
+          rate_limits: {
+            five_hour: {
+              utilization: 29,
+              resets_at: "2030-01-01T03:00:00+00:00",
+            },
+            seven_day: {
+              utilization: 22,
+              resets_at: "2030-01-04T21:00:00+00:00",
+            },
+            seven_day_opus: null,
+          },
+        });
+      else if (args.control === "mcpStatus") {
+        reply("mozaik-mcp-status", {
+          mcpServers: servers.map((server) => ({
+            ...server,
+            source: server.scope === "dynamic" ? "plugin" : "user",
+            tools:
+              server.status === "connected"
+                ? [{ name: "find" }, { name: "edit" }]
+                : undefined,
+          })),
+        });
+        // A server that was connecting is connected the next time.
+        for (const server of servers)
+          if (server.status === "pending") server.status = "connected";
+      } else {
+        const server = servers.find((s) => s.name === args.server);
+        if (server)
+          server.status =
+            args.control === "mcpDisable" ? "disabled" : "connected";
+        reply("mozaik-mcp-change", {});
+      }
     };
+
     const claude = (text: string) => [
       { type: "system", subtype: "init", model: "claude-opus" },
       {
@@ -274,6 +334,35 @@ export async function fakeAgents(page: Page, recents: unknown[] = []) {
               opencode: "opencode",
               profiles: w.__profiles ?? [],
             };
+          case "agent_claude_accounts":
+            return (w.__accounts ??= [
+              {
+                profile: ".claude",
+                loggedIn: true,
+                email: "ada@example.com",
+                plan: "pro",
+                method: "claude.ai",
+              },
+              {
+                profile: ".claude-work",
+                loggedIn: false,
+                email: null,
+                plan: null,
+                method: null,
+              },
+            ]);
+          case "agent_claude_auth": {
+            const account = w.__accounts.find(
+              (a: any) => a.profile === args.profile,
+            );
+            Object.assign(
+              account,
+              args.login
+                ? { loggedIn: true, email: "lin@example.com", plan: "max" }
+                : { loggedIn: false, email: null, plan: null },
+            );
+            return { ...account };
+          }
           case "agent_defaults":
             return args.kind === "claude"
               ? { model: "opus", effort: "medium" }
@@ -318,6 +407,9 @@ export async function fakeAgents(page: Page, recents: unknown[] = []) {
             };
             // Claude answers its start with its commands, as its `initialize` does.
             if (args.kind === "claude")
+              for (const what of ["context", "usage", "mcpStatus"])
+                setTimeout(() => control({ id: args.id, control: what }), 0);
+            if (args.kind === "claude")
               setTimeout(
                 () =>
                   emit(args.id, {
@@ -326,6 +418,31 @@ export async function fakeAgents(page: Page, recents: unknown[] = []) {
                       subtype: "success",
                       request_id: "mozaik-initialize",
                       response: {
+                        models: (
+                          [
+                            ["default", "Default", "claude-opus-5-6"],
+                            ["opus", "Opus 5.6", "claude-opus-5-6"],
+                            ["sonnet", "Sonnet 5.6", "claude-sonnet-5-6"],
+                            ["claude-opus-5-5", "Opus 5.5"],
+                            ["claude-haiku-4-5-20251001", "Haiku 4.5"],
+                          ] as const
+                        )
+                          // As an account whose list has no Opus entry.
+                          .filter(([id]) => !w.__noOpus || !/opus/.test(id))
+                          .map(([value, displayName, resolved]) => ({
+                            value,
+                            displayName,
+                            resolvedModel:
+                              value === "default" && w.__noOpus === "sonnet"
+                                ? "claude-sonnet-5-6"
+                                : (resolved ?? value),
+                            description:
+                              value === "default" ? "Opus 5.6 · Everyday" : "",
+                            overflow: resolved ? undefined : true,
+                            supportedEffortLevels: value.includes("haiku")
+                              ? undefined
+                              : ["low", "medium", "high", "xhigh", "max"],
+                          })),
                         commands: [
                           {
                             name: "compact",
@@ -364,6 +481,8 @@ export async function fakeAgents(page: Page, recents: unknown[] = []) {
                 30,
               );
             if (args.kind === "opencode") return S;
+            // A conversation continued keeps its id.
+            if (args.kind === "claude" && args.resume) return args.session;
             return args.kind === "codex"
               ? "01a2cd42-f690-7ad0-aacb-8c3f4c6cddc8"
               : "11111111-2222-4333-8444-555555555555";
@@ -433,6 +552,9 @@ export async function fakeAgents(page: Page, recents: unknown[] = []) {
               50,
             );
             return null;
+          case "agent_control":
+            control(args);
+            return null;
           case "agent_permission":
             setTimeout(
               () => rest[args.id].forEach((l) => emit(args.id, l)),
@@ -441,6 +563,15 @@ export async function fakeAgents(page: Page, recents: unknown[] = []) {
             return null;
           case "agent_conversations":
             if (args.kind !== "claude") return [];
+            if (args.profile)
+              return [
+                {
+                  id: "bbbbbbbb-0000-4000-8000-000000000001",
+                  title: "Work account",
+                  named: true,
+                  modified: Date.now() - 60000,
+                },
+              ];
             return [
               {
                 id: "aaaaaaaa-0000-4000-8000-000000000001",
@@ -455,6 +586,8 @@ export async function fakeAgents(page: Page, recents: unknown[] = []) {
                 modified: Date.now() - 3 * 3600000,
               },
             ];
+          case "agent_branches":
+            return args.folders.map((f: string) => w.__branches?.[f] ?? null);
           case "agent_folders":
             return ["/work/tools"];
           case "agent_claim_panel":

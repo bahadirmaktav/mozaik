@@ -133,10 +133,14 @@ These invariants must remain true:
   session (`agent.rs`, decision 059) runs the user's `claude` with its fixed stream-json arguments, or
   `codex app-server --stdio` with Tasks' Codex limits, or `opencode serve` on a loopback port with
   its own password and the mode's permissions, in the local folder the user chose, started by
-  the session's first message (or by the next one after a choice that needs a new start) and ended
+  the session's first message (or by the next one after a choice that needs a new start; Claude
+  also by a new session as it shows, a `/`, the context ring or the MCP servers opened before it, without a turn) and ended
   with its row, tab or window; a short-lived `codex app-server` lists Codex's models and a folder's
   threads, reads, names or archives one, as a short-lived `opencode serve` (and `opencode models`)
-  does for OpenCode's, on the user's action. Do not add background command runners, shell integration
+  does for OpenCode's, on the user's action. The Agent's profile menu runs `claude auth status
+--json` for each Claude profile when it opens, and `claude auth login` (Claude opens the
+  browser; at most ten minutes) or `claude auth logout` for one on the user's press,
+  each with that profile's `CLAUDE_CONFIG_DIR` (`agent/auth.rs`). Do not add background command runners, shell integration
   (except the folder report that names a terminal's tab, `docs/decisions/054-terminal-tab-names.md`),
   terminal path/Git indicators, session persistence, SSH management or remote and container
   builds and debugging beyond decision 058's IDE targets, custom drawing tools,

@@ -3,6 +3,8 @@
 //! vector it builds from checked choices, passes each line the agent writes to the chat's window,
 //! and writes only the messages built here: the user's text, an answer to a permission request
 //! the agent made, an interrupt and a permission mode. One process per chat, owned by its window.
+pub mod auth;
+pub mod branch;
 mod claude;
 mod codex;
 pub mod history;
@@ -665,6 +667,29 @@ pub fn agent_set_mode(
         &chat,
         json!({"subtype":"set_permission_mode","mode":mode}),
     ))
+}
+
+/// Asks Claude's running process for its context usage, its usage limits or its MCP servers, or turns a server on
+/// or off or connects it again, as its `/mcp` does; the answer comes as one of its lines.
+#[tauri::command]
+pub fn agent_control(
+    window: WebviewWindow,
+    chats: State<'_, AgentChats>,
+    id: String,
+    control: claude::Control,
+    server: Option<String>,
+) -> Result<(), String> {
+    let chat = chats.get(window.label(), &id)?;
+    if chat.kind != Kind::Claude {
+        return Err("Only Claude Code takes this".into());
+    }
+    let answer = match control {
+        claude::Control::Context => claude::CONTEXT_REQUEST,
+        claude::Control::Usage => claude::USAGE_REQUEST,
+        claude::Control::McpStatus => claude::MCP_REQUEST,
+        _ => claude::MCP_CHANGE,
+    };
+    chat.send(&claude::control_for(answer, control, server.as_deref())?)
 }
 
 /// Ends a chat's process (its session closed, or other choices start it again).

@@ -13,18 +13,24 @@ import { matches } from "../../workspace/keybindings";
 import { Disclosure, Pill, type PillOption } from "./Pills";
 import {
   choose,
+  claudeModels,
   AGENT_NAMES,
   agentDefaults,
   codexModels,
   openCodeModels,
   commands,
+  control,
   interrupt,
+  fresh,
   prepare,
   type Session,
 } from "./store";
+import { McpServers } from "./Mcp";
+import { ProfilePill } from "./Profiles";
 import type { Command } from "./transcript";
 import type { Limit } from "./transcript";
 
+/** Claude's aliases, until it started once and named its models with their versions. */
 const CLAUDE_MODELS: PillOption[] = [
   { id: "fable", label: "Fable" },
   { id: "opus", label: "Opus" },
@@ -172,14 +178,30 @@ function Meter({ share }: { share: number }) {
   );
 }
 
-function Usage({ chat }: { chat: Session }) {
-  const { context, limits, cost } = chat.state;
-  if (!context?.used && !limits.length) return null;
+/** The account's last limits by agent and profile: a session that has not run yet shows them. */
+const knownLimits = new Map<string, Limit[]>();
+
+/** The context and the usage limits: always shown, read from Claude when opened before any. */
+function Usage({ id, chat }: { id: string; chat: Session }) {
+  const { context, cost } = chat.state;
+  const account = `${chat.kind}:${chat.choices.profile}`;
+  if (chat.state.limits.length) knownLimits.set(account, chat.state.limits);
+  const now = Date.now() / 1000;
+  const limits = chat.state.limits.length
+    ? chat.state.limits
+    : (knownLimits.get(account) ?? []).filter(
+        (l) => l.resetsAt === null || l.resetsAt > now,
+      );
   const share = context?.size ? context.used / context.size : null;
   const fullest = Math.max(0, ...limits.map((l: Limit) => l.utilization ?? 0));
   return (
     <Disclosure
       label="Context and usage limits"
+      onOpenChange={(open) => {
+        if (!open || chat.kind !== "claude") return;
+        control(id, "context");
+        control(id, "usage");
+      }}
       button={
         <>
           <Ring share={share ?? fullest} />
@@ -189,6 +211,9 @@ function Usage({ chat }: { chat: Session }) {
         </>
       }
     >
+      {!context?.used && !limits.length && (
+        <div className="agent-fact-note">No usage yet</div>
+      )}
       {context?.used ? (
         <div className="agent-fact">
           <div className="agent-fact-row">
@@ -268,12 +293,6 @@ function EffortSlider({
     </div>
   );
 }
-const ProfileIcon = () => (
-  <svg className="agent-pill-icon" viewBox="0 0 16 16" aria-hidden="true">
-    <circle cx="8" cy="5.5" r="2.8" />
-    <path d="M2.5 14c.8-2.8 2.9-4.2 5.5-4.2s4.7 1.4 5.5 4.2" />
-  </svg>
-);
 const ModeIcon = () => (
   <svg className="agent-pill-icon" viewBox="0 0 16 16" aria-hidden="true">
     <path d="M8 1.5 3 3.5v4c0 3 2.2 5.6 5 7 2.8-1.4 5-4 5-7v-4z" />
@@ -294,7 +313,10 @@ const StopIcon = () => (
 const CLAUDE_EFFORT = "high";
 /** A Claude model id from its settings as a name: `claude-opus-5-5` is Opus 5.5. */
 const modelName = (id: string) => {
-  const [family = id, ...version] = id.replace(/^claude-/, "").split("-");
+  const [family = id, ...version] = id
+    .replace(/^claude-/, "")
+    .replace(/-\d{8}(?=\[|$)/, "")
+    .split("-");
   return [family[0]?.toUpperCase() + family.slice(1), version.join(".")]
     .filter(Boolean)
     .join(" ");
@@ -395,7 +417,8 @@ export function Composer({
   placeholder: string;
 }) {
   const { choices, kind } = chat;
-  const working = chat.state.busy || chat.starting;
+  const empty = fresh(chat);
+  const working = chat.state.busy || (chat.starting && !empty);
   const disabled = !about?.[kind];
   const codex = useModels(kind);
   const settings = useDefaults(kind, choices.profile);
@@ -408,35 +431,62 @@ export function Composer({
   }, [draft, input]);
   const modes = MODES[kind];
   const mode = modes.find((m) => m.id === choices.mode) ?? modes[0];
-  const profiles = kind === "claude" ? (about?.profiles ?? []) : [];
-  const mainProfile = profiles.find((p) => p.isDefault)?.name ?? "";
   // No "Default" entry: the model, effort and profile the agent would use are the ones shown.
+  const claude = claudeModels(chat);
   const usual =
     kind === "claude"
-      ? settings.model || "opus"
+      ? settings.model || claude.usual || "opus"
       : kind === "codex"
         ? (codex.find((m) => m.isDefault) ?? codex[0])?.id
         : settings.model || chat.state.model || codex[0]?.id;
-  const modelId = choices.model || usual || "";
+  const wanted = choices.model || usual || "";
+  const ran = chat.state.model ?? "";
+  // A full id of a current model (`claude-opus-5-6`) is its alias's entry.
+  const known =
+    kind === "claude"
+      ? (claude.models.find((m) => m.id === wanted) ??
+        claude.models.find((m) => m.resolved === wanted) ??
+        // An alias without its own entry, by the model it ran as.
+        claude.models.find(
+          (m) => m.resolved === ran && ran.startsWith(`claude-${wanted}-`),
+        ))
+      : undefined;
+  const modelId = known?.id ?? wanted;
   const listed: PillOption[] =
     kind === "claude"
-      ? CLAUDE_MODELS
+      ? claude.models.length
+        ? claude.models.filter((m) => !m.more)
+        : CLAUDE_MODELS.map((m) =>
+            ran.startsWith(`claude-${m.id}-`)
+              ? { ...m, label: modelName(ran) }
+              : m,
+          )
       : codex.map((m) => ({ id: m.id, label: m.label }));
+  const older: PillOption[] =
+    kind === "claude" ? claude.models.filter((m) => m.more) : [];
   const models: PillOption[] =
-    modelId && !listed.some((m) => m.id === modelId)
+    modelId && ![...listed, ...older].some((m) => m.id === modelId)
       ? [
-          ...listed,
+          // One the agent does not list for this account (a settings file names it).
           {
             id: modelId,
-            label: kind === "claude" ? modelName(modelId) : modelId,
+            label:
+              kind !== "claude"
+                ? modelId
+                : modelName(
+                    ran.startsWith(`claude-${modelId}-`) ? ran : modelId,
+                  ),
           },
+          ...listed,
         ]
       : listed;
   const picked = codex.find((m) => m.id === modelId);
   const efforts: PillOption[] =
     kind === "codex" && picked?.efforts.length
       ? picked.efforts.map((e) => ({ id: e, label: label(EFFORTS, e) }))
-      : EFFORTS;
+      : known
+        ? EFFORTS.filter((e) => known.efforts.includes(e.id))
+        : EFFORTS;
   const effort =
     choices.effort ||
     (kind === "codex"
@@ -444,7 +494,8 @@ export function Composer({
         efforts[Math.floor(efforts.length / 2)]?.id ??
         "")
       : settings.effort || CLAUDE_EFFORT);
-  const model = modelId ? label(models, modelId) : "…";
+  const model = modelId ? label([...models, ...older], modelId) : "…";
+  const slides = kind !== "opencode" && efforts.length > 0;
   // A `/word` typed alone offers the session's slash commands.
   const [chosen, setChosen] = useState(0);
   const [dismissed, setDismissed] = useState<string | null>(null);
@@ -461,7 +512,24 @@ export function Composer({
     if (asking && idle && !chat.state.commands.length && about?.[kind])
       prepare(id);
   }, [asking, idle, id, chat.state.commands.length, about, kind]);
+  // A new Claude session starts at once, so its servers, context and limits show before the
+  // first message; another profile starts it again.
+  const ready = kind === "claude" && empty && Boolean(about?.claude);
+  useEffect(() => {
+    if (ready) prepare(id);
+  }, [ready, id, choices.profile]);
+  // `/mcp` opens Claude's servers instead of going as a message.
+  const [mcpOpen, setMcpOpen] = useState(false);
+  const openMcp = () => {
+    setDraft("");
+    setMcpOpen(true);
+  };
+  const submit = () => {
+    if (kind === "claude" && draft.trim() === "/mcp") openMcp();
+    else onSubmit();
+  };
   const accept = (name: string) => {
+    if (kind === "claude" && name === "mcp") return openMcp();
     setDraft(`/${name} `);
     setChosen(0);
     input.current?.focus();
@@ -582,7 +650,7 @@ export function Composer({
             }
             if (matches(key, "agent.send")) {
               event.preventDefault();
-              onSubmit();
+              submit();
             } else if (working && matches(key, "agent.interrupt")) {
               event.preventDefault();
               event.stopPropagation();
@@ -607,50 +675,48 @@ export function Composer({
           <span className="agent-bar-divider" aria-hidden="true" />
           <Pill
             label={kind === "opencode" ? "Model" : "Model and effort"}
-            text={
-              kind === "opencode"
-                ? model
-                : `${model} · ${label(efforts, effort)}`
-            }
+            text={slides ? `${model} · ${label(EFFORTS, effort)}` : model}
             icon={<AgentIcon agent={kind} />}
+            onOpen={() => {
+              // A session not started yet reads Claude's list as its menu opens.
+              if (kind === "claude" && !claude.models.length && idle)
+                prepare(id);
+            }}
             sections={[
               {
                 title: "Model",
                 value: modelId,
                 options: models,
+                more: older,
                 onPick: (picked) => choose(id, { model: picked }),
               },
             ]}
             extra={
-              kind !== "opencode" && (
+              slides ? (
                 <EffortSlider
                   options={efforts}
                   value={effort}
                   onChange={(effort) => choose(id, { effort })}
                 />
+              ) : (
+                // Stays open after a pick, as with the slider.
+                kind !== "opencode" && <></>
               )
             }
           />
-          {profiles.length > 1 && (
-            <Pill
-              label="Claude profile"
-              text={choices.profile || mainProfile}
-              icon={<ProfileIcon />}
-              sections={[
-                {
-                  title: "Profile",
-                  value: choices.profile || mainProfile,
-                  options: profiles.map((p) => ({ id: p.name, label: p.name })),
-                  onPick: (picked) =>
-                    choose(id, {
-                      profile: picked === mainProfile ? "" : picked,
-                    }),
-                },
-              ]}
-            />
+          {kind === "claude" && (
+            <ProfilePill id={id} chat={chat} about={about} />
           )}
           <span className="agent-spacer" />
-          <Usage chat={chat} />
+          {kind === "claude" && (
+            <McpServers
+              id={id}
+              chat={chat}
+              open={mcpOpen}
+              onOpenChange={setMcpOpen}
+            />
+          )}
+          <Usage id={id} chat={chat} />
           {working ? (
             <button
               className="agent-send stop"
@@ -667,7 +733,7 @@ export function Composer({
               aria-label="Send"
               title="Send"
               disabled={disabled || (!draft.trim() && !pictures.length)}
-              onClick={onSubmit}
+              onClick={submit}
             >
               <SendIcon />
             </button>

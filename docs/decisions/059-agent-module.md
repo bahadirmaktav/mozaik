@@ -118,16 +118,57 @@ specification. The first version works with Claude Code only; Codex may follow t
   Deny, interruptions and errors. Answers are rendered by the shared safe `Markdown` component:
   links open in the browser or in Mozaik (a file in a Text Editor or its module), pictures load
   only from local files, Mermaid, PlantUML and SVG blocks are drawn. No web picture loads.
-- **Context and limits come from Claude's own lines.** The context is the last answer's input,
-  cache and output tokens over `modelUsage.<model>.contextWindow` of the turn's result. The
-  limits are the `rate_limit_event`'s `unifiedWindows` (five hours, seven days: use and reset
-  time). Mozaik sends no request for them; until Claude reports them they are not shown.
+- **Context and limits come from Claude.** During a turn, the context is the last answer's
+  input, cache and output tokens over `modelUsage.<model>.contextWindow` of the turn's result,
+  and the limits are the `rate_limit_event`'s `unifiedWindows` (five hours, seven days: use
+  and reset time). The ring is always there (decided 2027-01-01): Claude's start asks its
+  process for `get_context_usage` (`totalTokens` over `maxTokens`) and `get_usage` (the
+  `rate_limits` its `/usage` shows: each window's percent and `resets_at`), without a turn;
+  opening the ring asks again, starting Claude when it does not run. `get_usage` is Claude's
+  own request to its account, as its `/usage`; Mozaik sends none. A session that has not run
+  yet shows the agent's and profile's last limits seen in this run of Mozaik, until their
+  reset. Codex's and OpenCode's come only with their turns.
+- **MCP servers (`/mcp`).** Claude's `/mcp` is a screen of its terminal interface, so in the
+  Agent `/mcp` (typed or picked) and a plug button beside the ring open the session's MCP
+  servers instead of sending a message: only those the user added (scope `user`, `project` or
+  `local`; not a plugin's, a claude.ai connector's or the IDE's), each with its state, tool
+  count and scope, a switch that turns it on or off and a reconnect button. They are the control
+  requests `mcp_status`, `mcp_toggle` (`serverName`, `enabled`; kept by Claude as its own
+  `/mcp` keeps it) and `mcp_reconnect` to the running process, built in Rust
+  (`agent_control`), checked with Claude Code 2.1.358. Claude's start asks for the list too, and
+  the plug shows how many of them are connected. The list is read again after each answer and,
+  while a server connects, a few more times. Opening it starts Claude when it does not run.
+  A new Claude session starts its process as it shows (decided 2027-01-01), without a turn, so the
+  count, the context and the limits are there before the first message; a profile picked then
+  starts it again. Sessions brought back from the list still start only when used. One start runs
+  at a time for a session: a message sent meanwhile waits for it, and a saved conversation opened
+  in the empty session ends that process first.
+  Codex and OpenCode have no such panel yet. Adding servers, and Claude's plugin marketplace,
+  stay in its terminal.
+- **Profiles of kept sessions (decided 2027-01-01).** The list keeps the Claude profile of each
+  session, so it is read and continued there, and Conversations lists every profile's. A session
+  nothing was written to is not kept.
+- **Branches (decided 2027-01-01).** Each folder of the list shows its branch faintly after its
+  name (a detached commit by its short id), read by Rust from the repository's `HEAD` file, a
+  worktree's too, without a Git process: as the list shows, on the window's focus and when a turn
+  starts or ends. Nothing polls.
+- **Accounts (decided 2027-01-01).** The profile menu (shown for Claude even with one profile)
+  names each profile's account as `claude auth status --json` reports it (the plan as
+  a mark by the name, the email or "Not logged in" under it), read when the menu opens, with an
+  icon button at each row's end that logs in, or out after a second press: `claude auth login` or `claude auth logout` with its config folder, Claude opening
+  the browser for the login. The profile's idle processes then end, since they hold the old
+  account. Checked with Claude Code 2.1.358 (status of both profiles; login
+  and logout were not run against the real account).
 - **Choices.** Under the text, each its own small button opening its choices above it: the
   permission mode, then (past a divider) one button for the model and effort, with the agent's mark
   (`Opus · High`): its panel lists the models (Claude's aliases Fable, Opus, Sonnet, Haiku;
   Codex's `model/list`; OpenCode's `opencode models`) and stays open for the effort, a slider
   over its levels (low to max, or a Codex model's own); then Claude's profiles by their folder
-  names when there is more than one. No choice is called "Default" (decided 2027-01-01): the
+  names when there is more than one. Claude's models are
+  those its `initialize` answer lists (2027-01-01, checked with 2.1.358), named with their
+  versions, the ones it marks `overflow` folded under "More models" (the list is the account's: a profile may have no Opus or Fable; a model its settings name is shown all the same, with the version the context answer gives), each with its own effort
+  levels (none: no slider, and no effort is sent); before a first start the plain aliases show,
+  or the version the conversation last ran as. No choice is called "Default" (decided 2027-01-01): the
   model, effort and profile the agent would use unpicked are the ones shown picked, and are not
   passed until the user picks another. Claude's are its profile's `settings.json` (`model`,
   then the model's `modelSettings` or the general `effortLevel`), a model id there named as
