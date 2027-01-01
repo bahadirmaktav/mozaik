@@ -25,13 +25,15 @@ specification. The first version works with Claude Code only; Codex may follow t
   The agents' marks are those of their VS Code extensions in their own colors
   (`components/AgentIcon.tsx`).
 - **The list keeps the sessions opened before.** `agent-sessions.json` in app data
-  (`agent/recents.rs`) holds, newest first and at most 200, each session's agent, folder,
+  (`agent/recents.rs`) holds, at most 200 (the one used longest ago goes first), each session's agent, folder,
   conversation id, title, last use and whether it was open in the list, written when a message is
   sent or a conversation opened, renamed with it and taken out when it is removed. Only
   references are kept, as the IDE keeps its agent sessions (057); the conversations stay the
   agents'. Rows show the agent's mark (plain shapes, not the products' logos), the title, and when
-  it was used or whether it works or waits for a permission; open sessions come first in their
-  folder. A row is renamed in place (the agent's own name too, unless it runs); × closes an open
+  it was used or whether it works or waits for a permission; folders and rows keep
+  their place, also after a restart, whatever is opened, used, closed or removed; a new session is
+  the last of its folder and a new folder the last of the list (2027-01-01: they moved with their
+  use before). A row is renamed in place (the agent's own name too, unless it runs); × closes an open
   one (it stays in the list) or takes one out of the list (its conversation stays).
 - **Open sessions come back.** The sessions still open when the Agent or Mozaik was closed are
   back in the first Agent panel of a window, the newest shown. This is the module's own list, as

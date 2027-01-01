@@ -61,6 +61,12 @@ export interface Conversation {
   modified: number;
 }
 /** A session the Agent opened before, kept in app data so its list offers it again. */
+/** The session used last: the list itself keeps the order its sessions were added in. */
+export const lastUsed = (recents: Recent[]) =>
+  recents.reduce<Recent | undefined>(
+    (last, recent) => (last && last.used >= recent.used ? last : recent),
+    undefined,
+  );
 export interface Recent {
   kind: Kind;
   folder: string;
@@ -140,7 +146,7 @@ export const agentBackend = {
   rename: (where: Where, session: string, title: string) =>
     native<void>("agent_rename_conversation", { ...where, session, title }),
   recents: () => native<Recent[]>("agent_recents"),
-  /** Keeps a session in the list: moved to the top when used (`touch`), else only renamed. */
+  /** Keeps a session in the list: `touch` when it is used, else only renamed. */
   remember: (
     recent: Omit<Recent, "used" | "open">,
     touch: boolean,

@@ -34,7 +34,7 @@ import { useFeatures, type Feature } from "../features";
 import { pick } from "../../contract/workspace";
 import { baseName, isRemote } from "../../../lib/paths";
 import { ideBackend } from "../../../services/ide";
-import { agentBackend, type Kind } from "../../../services/agent";
+import { agentBackend, lastUsed, type Kind } from "../../../services/agent";
 import { windowBackend } from "../../../services/windows";
 
 /** The folders the IDE opened before, newest first, then Browse…; only Browse… while there are
@@ -59,7 +59,7 @@ async function chooseFolder() {
  * palette (the last used one picked), then the Agent's panel opened or raised in a workspace window of its own. */
 async function openInAgent(folder: string) {
   // The agent of the Agent's last used session comes picked.
-  const last = (await agentBackend.recents().catch(() => []))[0]?.kind;
+  const last = lastUsed(await agentBackend.recents().catch(() => []))?.kind;
   const kind = await pick(
     "Open in Agent",
     [

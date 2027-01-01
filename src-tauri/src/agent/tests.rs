@@ -125,22 +125,46 @@ fn maps_the_modes_to_codexs_policy_and_sandbox() {
 }
 
 #[test]
-fn keeps_the_used_session_first_and_renames_in_place() {
+fn keeps_every_session_in_its_place() {
     use super::recents::{opened, recent, remembered, tidy_title, titles};
     let list = vec![recent("a", "A"), recent("b", "B")];
     let list = remembered(list, recent("b", "B2"), true, Some(true));
-    assert_eq!(titles(&list), ["B2", "A"]);
+    assert_eq!(titles(&list), ["A", "B2"]);
     let list = remembered(list, recent("a", "A2"), false, None);
-    assert_eq!(titles(&list), ["B2", "A2"]);
+    assert_eq!(titles(&list), ["A2", "B2"]);
     // Used again without saying, it stays open; closed, it stays in the list.
     let list = remembered(list, recent("b", "B2"), true, None);
-    assert_eq!(opened(&list), [true, false]);
+    assert_eq!(opened(&list), [false, true]);
     let list = remembered(list, recent("b", "B2"), false, Some(false));
     assert_eq!(opened(&list), [false, false]);
     let list = remembered(list, recent("c", "C"), false, None);
-    assert_eq!(titles(&list), ["C", "B2", "A2"]);
+    assert_eq!(titles(&list), ["A2", "B2", "C"]);
     assert_eq!(tidy_title("  first\nsecond"), "first");
     assert_eq!(tidy_title(" \t "), "Untitled conversation");
+}
+
+#[test]
+fn a_new_session_is_the_last_of_its_folder() {
+    use super::recents::{grouped, recent_in, remembered, titles};
+    // A list ordered by last use, as it was written before.
+    let list = grouped(vec![
+        recent_in("/w", "w1", 9),
+        recent_in("/a", "a1", 8),
+        recent_in("/w", "w2", 7),
+    ]);
+    assert_eq!(titles(&list), ["w1", "w2", "a1"]);
+    let list = remembered(list, recent_in("/w", "w3", 10), true, None);
+    let list = remembered(list, recent_in("/n", "n1", 11), true, None);
+    assert_eq!(titles(&list), ["w1", "w2", "w3", "a1", "n1"]);
+
+    // A full list loses the one used longest ago, wherever it is.
+    let full = (0..200u64)
+        .map(|i| recent_in("/w", &format!("s{i}"), if i == 50 { 1 } else { i + 2 }))
+        .collect();
+    let list = remembered(full, recent_in("/w", "new", 999), true, None);
+    assert_eq!(list.len(), 200);
+    assert!(!titles(&list).contains(&"s50"));
+    assert_eq!(titles(&list).last(), Some(&"new"));
 }
 
 #[test]

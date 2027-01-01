@@ -1,5 +1,5 @@
-//! The sessions the Agent opened (`agent-sessions.json` in app data), newest first, so its list
-//! offers them again: which agent, folder and conversation, its title and when it was last used.
+//! The sessions the Agent opened (`agent-sessions.json` in app data), so its list offers
+//! them again, grouped by folder in the order they were added: which agent, folder and conversation, its title and when it was last used.
 //! The conversations stay the agents'; only these references are kept, as the IDE keeps its
 //! agent sessions (decision 057). Nothing opens by itself: the user picks one to continue.
 use super::*;
@@ -38,10 +38,24 @@ fn store(app: &tauri::AppHandle) -> Result<PathBuf, String> {
         .join("agent-sessions.json"))
 }
 fn read(store: &Path) -> Vec<Recent> {
-    fs::read(store)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+    grouped(
+        fs::read(store)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default(),
+    )
+}
+/// Each folder's sessions together, so removing one never moves its folder. Lists written
+/// before 2027-01-01 were ordered by last use only.
+pub(crate) fn grouped(recents: Vec<Recent>) -> Vec<Recent> {
+    let mut groups: Vec<Vec<Recent>> = Vec::new();
+    for recent in recents {
+        match groups.iter_mut().find(|g| g[0].folder == recent.folder) {
+            Some(group) => group.push(recent),
+            None => groups.push(vec![recent]),
+        }
+    }
+    groups.into_iter().flatten().collect()
 }
 fn write(store: &Path, recents: &[Recent]) -> Result<(), String> {
     fs::create_dir_all(store.parent().ok_or("Invalid data directory")?)
@@ -68,8 +82,9 @@ pub(crate) fn tidy_title(title: &str) -> String {
     }
 }
 
-/// The list after one session was used (moved to the top, `touch`) or only changed: its
-/// title, and whether it is open when `open` says so.
+/// The list after one session was used (`touch`) or only changed: its title, and whether it is
+/// open when `open` says so. It keeps its place; a new one is the last of its folder. Past the
+/// limit, the one used longest ago goes.
 pub(crate) fn remembered(
     mut recents: Vec<Recent>,
     mut recent: Recent,
@@ -83,14 +98,20 @@ pub(crate) fn remembered(
             recents[index].title = recent.title;
             recents[index].open = recent.open;
         }
-        (known, _) => {
-            if let Some(index) = known {
-                recents.remove(index);
+        (Some(index), true) => recents[index] = recent,
+        (None, _) => {
+            if recents.len() >= MAX_RECENTS
+                && let Some(oldest) = (0..recents.len()).min_by_key(|&i| recents[i].used)
+            {
+                recents.remove(oldest);
             }
-            recents.insert(0, recent);
+            let index = recents
+                .iter()
+                .rposition(|r| r.folder == recent.folder)
+                .map_or(recents.len(), |last| last + 1);
+            recents.insert(index, recent);
         }
     }
-    recents.truncate(MAX_RECENTS);
     recents
 }
 
@@ -105,7 +126,7 @@ pub async fn agent_recents(app: tauri::AppHandle) -> Result<Vec<Recent>, String>
     .await
 }
 
-/// Keeps a session: moved to the top when it was used (`touch`), else only its title (and, with
+/// Keeps a session: its last use changes when it was used (`touch`), else only its title (and, with
 /// `open`, whether it is open) changes.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
@@ -165,6 +186,14 @@ pub(crate) fn recent(session: &str, title: &str) -> Recent {
         used: 0,
         open: false,
         profile: None,
+    }
+}
+#[cfg(test)]
+pub(crate) fn recent_in(folder: &str, session: &str, used: u64) -> Recent {
+    Recent {
+        folder: folder.into(),
+        used,
+        ..recent(session, session)
     }
 }
 #[cfg(test)]

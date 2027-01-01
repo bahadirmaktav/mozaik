@@ -2,6 +2,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { useSyncExternalStore } from "react";
 import {
   agentBackend,
+  lastUsed,
   type AgentControl,
   type AgentEvent,
   type AgentInfo,
@@ -276,7 +277,8 @@ export function restore(panelId: string) {
   restored.add(panelId);
   const shown = new Set([...sessions.values()].map((s) => s.session));
   const back = store.recents.filter((r) => r.open && !shown.has(r.session));
-  if (!back.length) return;
+  const latest = lastUsed(back);
+  if (!latest) return;
   const keys = back.map((recent) => {
     const key = crypto.randomUUID();
     const session = blank(key, recent.kind, recent.folder);
@@ -292,7 +294,7 @@ export function restore(panelId: string) {
   });
   setPanel(panelId, (p) => ({
     sessions: [...p.sessions, ...keys],
-    active: p.active ?? keys[0],
+    active: p.active ?? keys[back.indexOf(latest)],
   }));
 }
 /** Takes a session out of the list; its conversation stays the agent's. */

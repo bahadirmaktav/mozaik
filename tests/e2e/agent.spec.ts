@@ -300,6 +300,61 @@ test("the Agent runs an OpenCode session: a permission, its answer and its comma
   });
 });
 
+test("the Agent's list keeps its order as sessions open, close and go", async ({
+  page,
+}) => {
+  await fakeAgents(
+    page,
+    [
+      ["web", "Web one"],
+      ["web", "Web two"],
+      ["api", "Api one"],
+      ["api", "Api two"],
+    ].map(([folder, title], index) => ({
+      kind: "claude" as const,
+      folder: `/work/${folder}`,
+      session: `aaaaaaaa-0000-4000-8000-00000000000${index}`,
+      title,
+      used: Date.now() - (index + 1) * 3600000,
+    })),
+  );
+  await openAgent(page);
+  const sessions = page.getByRole("navigation", { name: "Sessions" });
+  const order = async () =>
+    (await sessions.innerText()).match(/(Web|Api) (one|two)/g);
+  const all = ["Web one", "Web two", "Api one", "Api two"];
+  await expect.poll(order).toEqual(all);
+
+  // Opened from the lower folder, then closed.
+  await sessions.getByRole("button", { name: /^Api two/ }).click();
+  await expect(page.getByText("Fixed.")).toBeVisible();
+  expect(await order()).toEqual(all);
+  await sessions.getByText("Api two").hover();
+  await sessions.getByRole("button", { name: /^Close.*Api two/ }).click();
+  await expect(page.getByText("Fixed.")).toHaveCount(0);
+  expect(await order()).toEqual(all);
+
+  // The first folder stays first without its newest session.
+  await sessions.getByText("Web one").hover();
+  await sessions
+    .getByRole("button", { name: "Remove from list: Web one" })
+    .click();
+  await expect.poll(order).toEqual(all.slice(1));
+
+  // A new session is the last of its folder, and stays there once it is written to.
+  await sessions.getByText("web", { exact: true }).hover();
+  await sessions.getByRole("button", { name: "New session in web" }).click();
+  await page.getByRole("menuitem", { name: "Claude Code" }).click();
+  const box = page.getByRole("textbox", { name: "Message to Claude" });
+  await box.fill("Something new");
+  await box.press("Enter");
+  await expect(page.locator(".agent-user")).toHaveText("Something new");
+  const rows = sessions.getByRole("list").first().getByRole("listitem");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText("Web two");
+  await expect(rows.nth(1)).toContainText("Something new");
+});
+
 test("the Agent opens on its list of sessions and continues one", async ({
   page,
 }) => {

@@ -596,13 +596,18 @@ export async function fakeAgents(page: Page, recents: unknown[] = []) {
             return w.__recents;
           case "agent_remember": {
             const { touch, ...recent } = args;
-            const rest = w.__recents.filter(
-              (r: any) => r.session !== args.session,
+            const known = w.__recents.some(
+              (r: any) => r.session === args.session,
             );
-            w.__recents = touch
-              ? [{ ...recent, used: Date.now() }, ...rest]
+            const used = { ...recent, used: Date.now() };
+            w.__recents = !known
+              ? [...w.__recents, used]
               : w.__recents.map((r: any) =>
-                  r.session === args.session ? { ...r, title: args.title } : r,
+                  r.session !== args.session
+                    ? r
+                    : touch
+                      ? used
+                      : { ...r, title: args.title },
                 );
             return null;
           }

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronIcon, FolderIcon, PlusIcon } from "../../components/Icons";
 import { InlineName } from "../../components/InlineName";
 import { WidthResizer } from "../../components/WidthResizer";
@@ -30,6 +30,7 @@ import {
   useVersion,
   type Panel,
 } from "./store";
+import { createOrder } from "./listOrder";
 
 export const AGENTS: [Kind, string][] = [
   ["claude", "Claude Code"],
@@ -301,33 +302,52 @@ function RecentRow({ panelId, recent }: { panelId: string; recent: Recent }) {
   );
 }
 
+/** A session of the list: open in the panel (`key`), or one opened before. */
+type Listed = { folder: string } & (
+  { key: string; session: string | null } | { recent: Recent }
+);
 interface Group {
   folder: string;
-  open: string[];
-  recent: Recent[];
+  rows: Listed[];
 }
+const idsOf = (row: Listed) =>
+  "recent" in row
+    ? [row.recent.session]
+    : row.session
+      ? [row.key, row.session]
+      : [row.key];
+// For as long as the window lives: the list may be hidden and shown again.
+const folderOrder = createOrder();
+const rowOrder = createOrder();
 
-/** The panel's open sessions and those opened before, grouped by folder: open ones first. */
-function groups(panel: Panel, recents: Recent[]): Group[] {
-  const byFolder = new Map<string, Group>();
-  const group = (folder: string) => {
-    let found = byFolder.get(folder);
-    if (!found) {
-      found = { folder, open: [], recent: [] };
-      byFolder.set(folder, found);
-    }
-    return found;
-  };
-  const openIds = new Set<string>();
-  for (const key of panel.sessions) {
+/**
+ * The kept sessions in their own order, then the panel's that are not kept yet, grouped by
+ * folder. Nothing moves as sessions are opened, used, closed or removed; a new one is the last
+ * of its folder, and a new folder the last of the list.
+ */
+function groups(panel: Panel, recents: Recent[] | null): Group[] {
+  const open = panel.sessions.flatMap((key) => {
     const s = find(key);
-    if (!s) continue;
-    if (s.session) openIds.add(s.session);
-    group(s.folder).open.push(key);
-  }
-  for (const recent of recents)
-    if (!openIds.has(recent.session)) group(recent.folder).recent.push(recent);
-  return [...byFolder.values()];
+    return s ? [{ key, folder: s.folder, session: s.session }] : [];
+  });
+  const kept = new Set(recents?.map((r) => r.session));
+  const found: Listed[] = [
+    ...(recents ?? []).map(
+      (recent) =>
+        open.find((o) => o.session === recent.session) ?? {
+          folder: recent.folder,
+          recent,
+        },
+    ),
+    ...open.filter((o) => !o.session || !kept.has(o.session)),
+  ];
+  // Places are given once the whole list is known.
+  const rows = recents ? rowOrder(found, idsOf) : found;
+  const byFolder = new Map<string, Listed[]>();
+  for (const row of rows)
+    byFolder.set(row.folder, [...(byFolder.get(row.folder) ?? []), row]);
+  const all = [...byFolder].map(([folder, rows]) => ({ folder, rows }));
+  return recents ? folderOrder(all, (group) => [group.folder]) : all;
 }
 
 /** The Agent's left list: a new session of either agent, and the sessions to go back to. */
@@ -355,7 +375,14 @@ export function Sidebar({
   useEffect(() => {
     void loadRecents().then(() => restore(panelId));
   }, [panelId]);
-  const shown = groups(panel, recents ?? []);
+  const shown = groups(panel, recents);
+  // A new session is its folder's last, which may be out of view.
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    list.current
+      ?.querySelector('[aria-current="true"]')
+      ?.scrollIntoView({ block: "nearest" });
+  }, [panel.active]);
   const working = panel.sessions.filter((key) => find(key)?.state.busy).length;
   const branches = useBranches(
     shown.map((group) => group.folder),
@@ -381,11 +408,11 @@ export function Sidebar({
           <span>New session</span>
         </MenuButton>
       </div>
-      <div className="agent-sidebar-list">
+      <div className="agent-sidebar-list" ref={list}>
         {recents !== null && !shown.length && (
           <div className="agent-sidebar-empty">No sessions</div>
         )}
-        {shown.map(({ folder, open, recent }) => {
+        {shown.map(({ folder, rows }) => {
           const closed = folded.has(folder);
           const name = folderName(folder);
           const branch = branches[folder];
@@ -398,7 +425,7 @@ export function Sidebar({
                 <button
                   className="agent-folder-toggle"
                   aria-expanded={!closed}
-                  aria-label={`${name}, ${open.length + recent.length} sessions${branch ? `, on ${branch}` : ""}`}
+                  aria-label={`${name}, ${rows.length} sessions${branch ? `, on ${branch}` : ""}`}
                   onClick={() => toggle(folder)}
                 >
                   <span className={`agent-chevron ${closed ? "" : "open"}`}>
@@ -443,17 +470,22 @@ export function Sidebar({
               </div>
               {!closed && (
                 <div role="list" className="agent-folder-sessions">
-                  {open.map((key) => (
-                    <OpenRow
-                      key={key}
-                      panelId={panelId}
-                      id={key}
-                      active={key === panel.active}
-                    />
-                  ))}
-                  {recent.map((r) => (
-                    <RecentRow key={r.session} panelId={panelId} recent={r} />
-                  ))}
+                  {rows.map((row) =>
+                    "recent" in row ? (
+                      <RecentRow
+                        key={row.recent.session}
+                        panelId={panelId}
+                        recent={row.recent}
+                      />
+                    ) : (
+                      <OpenRow
+                        key={row.key}
+                        panelId={panelId}
+                        id={row.key}
+                        active={row.key === panel.active}
+                      />
+                    ),
+                  )}
                 </div>
               )}
             </div>
