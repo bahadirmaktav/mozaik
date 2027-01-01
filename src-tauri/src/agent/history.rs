@@ -196,7 +196,7 @@ fn conversations(home: &Path, folder: &Path) -> Vec<Conversation> {
             })
         })
         .collect();
-    found.sort_by(|a, b| b.modified.cmp(&a.modified));
+    found.sort_by_key(|c| std::cmp::Reverse(c.modified));
     found.truncate(MAX_CONVERSATIONS);
     found
 }
