@@ -51,7 +51,8 @@ A chat for coding agents: Claude Code, Codex and OpenCode, side by side in one p
   open ones come back when you open Mozaik again, and a folder's earlier conversations can be
   continued, renamed or removed (Claude's to the Trash, Codex's and OpenCode's archived).
 - **Readable answers:** Markdown with tables, code highlighted with a copy button, Mermaid
-  diagrams and local pictures; tool calls and edits show as they happen.
+  diagrams and local pictures; the steps between
+  two answers fold into one line that opens with a click.
 - **You decide:** a permission mode per session (Ask, Accept edits, Plan, Auto), Allow, Allow
   for this session or Deny on each request, and Stop at any time.
 - **At hand:** the agent's models with their effort on a slider, its slash commands,
@@ -214,7 +215,7 @@ Settings, tasks and notes live in your local app data folder.
 
 ## Status
 
-The current release is **v0.32.0**. It's developed and tested on Windows, where the automated
+The current release is **v0.33.0**. It's developed and tested on Windows, where the automated
 tests pass. Linux Wayland builds and several native flows (dialogs, drag and drop, the
 installer) haven't been checked by hand yet, so expect rough edges there. [STATUS](docs/STATUS.md) and [VALIDATION](docs/VALIDATION.md) track
 exactly what has been verified, and [docs/decisions](docs/decisions/) explains why things work

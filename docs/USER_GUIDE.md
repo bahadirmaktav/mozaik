@@ -25,6 +25,9 @@ Settings offer Left Ctrl or Left Alt instead, for keyboards without a Right Ctrl
 
 ## Files, settings and the command palette
 
+Right-click selected text for **Copy**, where a tool has no menu of its own. Copying text that is
+only read, or from a terminal, says **Copied** at the pointer.
+
 Use **Ctrl+O**, **Ctrl+S**, **Ctrl+Shift+S**, **Ctrl+W**, **Ctrl+G** to open, save, save as,
 close and go to line. Undo/redo and Tab indentation are available. Long lines wrap at the
 panel's width under their indentation, keeping one line number (Settings → Text Editor → Word
@@ -186,12 +189,17 @@ list groups sessions by folder, with the branch each folder is on. A folder's ro
 earlier **Conversations** (open, rename, remove one or all of them), **Open in IDE** and **+** for another
 session there. Claude's removed conversations go to the Trash, the others are archived.
 Sessions you wrote to come back when Mozaik opens again, and continue with your next message; one you
-never wrote to does not. Closing the Agent or its window ends what an agent was doing.
+never wrote to does not. Folders and sessions keep their place; a new session is the last of its
+folder. Closing the Agent or its window ends what an agent was doing.
 
 **Writing.** **Enter** sends and **Escape** stops the agent. Paste a screenshot or a picture with **Ctrl+V**.
 Type `/` for the agent's commands. Answers show tables, diagrams, pictures in your folders and
 highlighted code with a **Copy** button. When an agent needs your permission it asks in the
 conversation: allow it once, for the session, or deny it.
+
+**Reading.** What the agent did between two answers is one line, such as `Edited store.ts, read 6
+files, called serena 3 times`; click it for the steps. **Alt+O** opens every step with its output
+and closes them again. **Alt+Up** and **Alt+Down** go between your messages.
 
 **Under the message box:**
 
