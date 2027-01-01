@@ -170,7 +170,9 @@ test("PlantUML blocks of a preview are pictures, and typing in one starts Java o
 
 test("a Markdown preview shows a README's local pictures and opens the files it links to", async ({
   page,
+  context,
 }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await start(page);
   await page.evaluate(async () => {
     const loaded = (path: string) =>
@@ -197,6 +199,8 @@ test("a Markdown preview shows a README's local pictures and opens the files it 
         "</p>",
         "",
         "See [the rules](src/../AGENTS.md), [the end](#the-end) or [the web](https://example.com).",
+        "",
+        "[![Linked](logo.svg)](AGENTS.md)",
         "",
         "![Remote](https://example.com/x.png) <script>window.__hacked = 1</script>",
         "",
@@ -236,6 +240,48 @@ test("a Markdown preview shows a README's local pictures and opens the files it 
   await expect(preview.locator(".md-image")).toHaveText("[Remote]");
   await expect(preview.locator("a, script")).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__hacked)).toBeUndefined();
+
+  // A click shows it over the window, from where it is saved as the file it is, or copied.
+  await page.evaluate(async () => {
+    const path = "/src/services/drawings.ts";
+    const url =
+      performance
+        .getEntriesByType("resource")
+        .map((e) => e.name)
+        .find((url) => new URL(url).pathname === path) ?? path;
+    const { drawingsBackend } = await import(url);
+    drawingsBackend.export = async (
+      data: Blob,
+      name: string,
+      extension: string,
+    ) => {
+      (window as any).__saved = [await data.text(), name, extension];
+      return `/saved/${name}`;
+    };
+  });
+  await picture.click();
+  const large = page.getByRole("dialog", { name: "Logo" });
+  await expect(large).toBeVisible();
+  await large.getByRole("button", { name: "Save As…" }).click();
+  await expect(large.getByRole("status")).toHaveText("Saved");
+  const saved = await page.evaluate(() => (window as any).__saved);
+  expect(saved[0]).toContain('<rect width="200"');
+  expect(saved.slice(1)).toEqual(["logo.svg", "svg"]);
+  await large.getByRole("button", { name: "Copy" }).click();
+  await expect(large.getByRole("status")).toHaveText("Copied");
+  expect(
+    await page.evaluate(
+      async () => (await navigator.clipboard.read())[0].types,
+    ),
+  ).toContain("image/png");
+  await page.keyboard.press("Escape");
+  await expect(large).toHaveCount(0);
+
+  // A picture in a link follows the link.
+  await preview.getByRole("img", { name: "Linked" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "AGENTS.md" })).toBeVisible();
+  await page.getByRole("tab", { name: "guide.md" }).click();
 
   // A heading link scrolls the preview; a file link opens the file as code.
   const end = preview.getByRole("heading", { name: "The end" });

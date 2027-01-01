@@ -4,7 +4,6 @@ import {
   createElement,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type CSSProperties,
   type ReactNode,
@@ -14,9 +13,7 @@ import {
   type DiagramKind,
   type MarkdownNode,
 } from "./parseMarkdown";
-import { ExpandIcon } from "./Icons";
-import { PictureZoom } from "./PictureZoom";
-import type { Size } from "./panZoomModel";
+import { ZoomPicture } from "./ZoomPicture";
 
 /** A picture's address for an `<img>` (a blob URL), or null when it cannot be shown. */
 export type ImageLoader = (src: string) => Promise<string | null> | null;
@@ -235,18 +232,19 @@ function Picture({ node, load }: { node: MarkdownNode; load: ImageLoader }) {
         [{text}]
       </span>
     );
-  const css: CSSProperties = {};
-  if (node.width) css.width = size(node.width);
-  if (node.height) css.height = size(node.height);
-  if (node.align === "left" || node.align === "right") css.float = node.align;
   return (
-    <img
-      className="md-picture"
-      src={url}
+    <ZoomPicture
+      url={url}
+      label={text}
       alt={node.alt ?? ""}
+      source={src}
       title={node.title}
-      style={css}
-      draggable={false}
+      className="md-picture"
+      width={node.width && String(size(node.width))}
+      height={node.height && String(size(node.height))}
+      float={
+        node.align === "left" || node.align === "right" ? node.align : undefined
+      }
       onError={() => {
         setUrl(null);
         setFailed(true);
@@ -269,15 +267,6 @@ function Diagram({ node, load }: { node: MarkdownNode; load: DiagramLoader }) {
   const code = node.code ?? "";
   const kind = node.diagram ?? "svg";
   const [state, setState] = useState<{ url?: string; error?: string }>({});
-  const picture = useRef<HTMLImageElement>(null);
-  const expand = useRef<HTMLButtonElement>(null);
-  // Its own size while it is shown over the window.
-  const [zoomed, setZoomed] = useState<Size | null>(null);
-  useEffect(() => {
-    if (!zoomed) return;
-    const button = expand.current;
-    return () => button?.focus({ preventScroll: true });
-  }, [zoomed]);
   useEffect(() => {
     let stale = false;
     load(kind, code, () => !stale).then(
@@ -295,40 +284,15 @@ function Diagram({ node, load }: { node: MarkdownNode; load: DiagramLoader }) {
   if (state.url) {
     const label =
       kind === "svg" ? "SVG picture" : `${diagramNames[kind]} diagram`;
-    const open = () => {
-      const { naturalWidth: width, naturalHeight: height } = picture.current!;
-      if (width && height) setZoomed({ width, height });
-    };
     return (
       <div className="md-diagram">
-        <div className="md-diagram-picture">
-          <img
-            ref={picture}
-            src={state.url}
-            alt={label}
-            draggable={false}
-            onClick={open}
-            onError={() => setState({ error: "The picture cannot be shown." })}
-          />
-          <button
-            ref={expand}
-            type="button"
-            className="md-diagram-expand"
-            aria-label={`Enlarge ${label}`}
-            title="Enlarge"
-            onClick={open}
-          >
-            <ExpandIcon />
-          </button>
-        </div>
-        {zoomed && (
-          <PictureZoom
-            url={state.url}
-            size={zoomed}
-            label={label}
-            onClose={() => setZoomed(null)}
-          />
-        )}
+        <ZoomPicture
+          url={state.url}
+          label={label}
+          source={label}
+          smallest={0}
+          onError={() => setState({ error: "The picture cannot be shown." })}
+        />
       </div>
     );
   }

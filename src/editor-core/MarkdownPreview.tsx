@@ -15,6 +15,7 @@ import { keysOf, label as keyLabel, matches } from "../workspace/keybindings";
 import { PreviewFind, type PreviewFindHandle } from "./PreviewFind";
 import { drawingsBackend } from "../services/drawings";
 import { imageType } from "../lib/images";
+import { pictureUrl, releasePicture } from "../lib/pictures";
 import { getDocument, hasDocument, useDocuments } from "../documents/documents";
 import { samePath } from "../lib/paths";
 import { headingSlug, linkTarget } from "./markdownLinks";
@@ -202,7 +203,7 @@ export function MarkdownView({
     const cache = pictures.current;
     return () => {
       for (const pending of cache.values())
-        void pending.then((url) => url && URL.revokeObjectURL(url));
+        void pending.then((url) => url && releasePicture(url));
       cache.clear();
     };
   }, []);
@@ -216,7 +217,7 @@ export function MarkdownView({
       if (!pending) {
         pending = drawingsBackend
           .readImage(target.path)
-          .then((data) => URL.createObjectURL(new Blob([data], { type })))
+          .then((data) => pictureUrl(new Blob([data], { type })))
           .catch(() => null);
         pictures.current.set(target.path, pending);
       }
@@ -236,7 +237,7 @@ export function MarkdownView({
     const cache = diagrams.current;
     return () => {
       for (const { url } of cache.values())
-        void url.then(URL.revokeObjectURL, () => {});
+        void url.then(releasePicture, () => {});
       cache.clear();
     };
   }, []);
@@ -260,14 +261,14 @@ export function MarkdownView({
           return false;
         });
         if (!blob) throw new Error("The diagram is no longer shown.");
-        return URL.createObjectURL(blob);
+        return pictureUrl(blob);
       };
       const entry = { url: draw(), users };
       cache.set(key, entry);
       for (const [old, { url }] of cache) {
         if (cache.size <= 64) break;
         cache.delete(old);
-        void url.then(URL.revokeObjectURL, () => {});
+        void url.then(releasePicture, () => {});
       }
       return entry.url;
     },

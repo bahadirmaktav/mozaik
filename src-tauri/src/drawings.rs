@@ -12,7 +12,6 @@ use std::{
 };
 use tauri::{Emitter, Manager, State, WebviewWindow};
 
-const EXPORTS: [&str; 3] = ["png", "svg", "excalidrawlib"];
 const IMAGES: [&str; 10] = [
     "png", "jpg", "jpeg", "jfif", "gif", "webp", "svg", "bmp", "ico", "avif",
 ];
@@ -469,7 +468,11 @@ fn percent_decode(value: &str) -> Result<String, String> {
     }
     String::from_utf8(output).map_err(|_| "Invalid export name".into())
 }
-/// Writes an exported image or library chosen in a save dialog. The body is the raw file;
+/// What an export may be: a picture, or Excalidraw's library.
+fn exportable(extension: &str) -> bool {
+    extension == "excalidrawlib" || IMAGES.contains(&extension)
+}
+/// Writes an exported or shown picture, or a library, chosen in a save dialog. The body is the raw file;
 /// the name and extension arrive as headers. Never writes a `.excalidraw` drawing.
 #[tauri::command]
 pub async fn drawings_export(request: tauri::ipc::Request<'_>) -> Result<Option<String>, String> {
@@ -481,7 +484,7 @@ pub async fn drawings_export(request: tauri::ipc::Request<'_>) -> Result<Option<
             .ok_or_else(|| format!("Missing {name}"))
     };
     let extension = header("x-mozaik-extension")?.to_owned();
-    if !EXPORTS.contains(&extension.as_str()) {
+    if !exportable(&extension) {
         return Err("Unsupported export format".into());
     }
     let name = percent_decode(header("x-mozaik-name")?)?;
@@ -564,6 +567,19 @@ mod tests {
         assert!(with_extension(bare, "excalidraw").is_err());
         let named = dir.path().join("Plan.EXCALIDRAW");
         assert_eq!(with_extension(named.clone(), "excalidraw").unwrap(), named);
+    }
+    #[test]
+    fn exports_are_pictures_and_libraries_only() {
+        assert!(
+            ["png", "svg", "jpeg", "excalidrawlib"]
+                .iter()
+                .all(|e| exportable(e))
+        );
+        assert!(
+            !["excalidraw", "exe", "PNG", ""]
+                .iter()
+                .any(|e| exportable(e))
+        );
     }
     #[test]
     fn session_keeps_pending_until_registered_and_ignores_damage() {

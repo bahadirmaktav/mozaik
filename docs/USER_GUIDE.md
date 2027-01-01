@@ -374,7 +374,8 @@ Text Editor's status bar; a Markdown file opens as its preview, and **Ctrl+Shift
 them. Code blocks marked `mermaid`, `plantuml` (or `puml`) or `svg`, and an `<svg>` in the text, show as
 pictures (with the reason when one cannot be drawn). Click a picture, or its **Enlarge** button, to
 show it over the whole window: **Ctrl+wheel** zooms, dragging
-moves it, a double click fits it again and **Escape** closes it. PlantUML needs Java and the `plantuml.jar`
+moves it, a double click fits it again and **Escape** closes it; **Copy** and **Save As…** are at its
+top right. Local pictures open the same way, in the Agent's answers and your messages to it too. PlantUML needs Java and the `plantuml.jar`
 chosen in Settings → Diagrams. The preview follows unsaved text and
 shows a README's HTML layout (centered pictures, tables, captions). A link to a heading scrolls to it,
 a link to a local file opens that file (as code in the IDE), and local pictures show; web links and

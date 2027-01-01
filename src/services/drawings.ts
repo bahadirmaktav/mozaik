@@ -20,7 +20,6 @@ export interface SaveRequest {
   ending: "lf" | "crlf" | "cr";
   name: string;
 }
-export type ExportExtension = "png" | "svg" | "excalidrawlib";
 /** Excalidraw drawings and Mermaid diagrams share the native file commands. */
 export type DrawingKind = "excalidraw" | "mermaid";
 
@@ -41,7 +40,7 @@ export const drawingsBackend = {
     native<string[]>("drawings_take_pending", { kind }),
   closeWindow: () => native<void>("drawings_close_window"),
   /** Resolves with the written path, or `null` when the dialog was cancelled. */
-  async export(data: Blob, name: string, extension: ExportExtension) {
+  async export(data: Blob, name: string, extension: string) {
     if (!isTauri())
       throw new Error("This action requires the Mozaik desktop app.");
     return invoke<string | null>(

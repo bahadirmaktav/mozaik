@@ -32,7 +32,7 @@ import {
   useDrawing,
 } from "./drawings";
 import { setNativeSave } from "./fs-access";
-import { drawingsBackend, type ExportExtension } from "../../services/drawings";
+import { drawingsBackend } from "../../services/drawings";
 
 interface Live {
   // Moved between views so the scene, selection and undo history survive remounts.
@@ -57,10 +57,10 @@ if (import.meta.hot) import.meta.hot.data.excalidrawRuntimes = lives;
 const UI: Partial<UIOptions> = {
   canvasActions: { loadScene: false, saveToActiveFile: false, export: false },
 };
-const EXPORTS: ExportExtension[] = ["png", "svg", "excalidrawlib"];
+const EXPORTS = ["png", "svg", "excalidrawlib"];
 
 setNativeSave(async (data, name) => {
-  const extension = name.split(".").pop()?.toLowerCase() as ExportExtension;
+  const extension = name.split(".").pop()?.toLowerCase() ?? "";
   // Excalidraw disables an export button whose action takes over 50 ms, which drops the focus
   // to the body, and its dialog reads Escape only from inside: put the focus back there.
   const dialog =

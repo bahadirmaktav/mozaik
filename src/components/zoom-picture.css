@@ -1,0 +1,38 @@
+/* A picture that opens over the window (`components/ZoomPicture.tsx`). */
+.zoom-picture {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.zoom-picture > img {
+  cursor: zoom-in;
+}
+.zoom-picture-expand {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 4px 6px;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  opacity: 0;
+}
+.zoom-picture:hover > .zoom-picture-expand,
+.zoom-picture-expand:focus-visible {
+  opacity: 1;
+}
+.zoom-picture-expand:hover {
+  color: var(--text);
+}
+.zoom-picture.small > .zoom-picture-expand,
+.md-link .zoom-picture-expand {
+  display: none;
+}
+.zoom-picture.small > img {
+  cursor: auto;
+}
+.md-link .zoom-picture > img {
+  cursor: pointer;
+}

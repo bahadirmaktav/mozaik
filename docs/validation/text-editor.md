@@ -16,3 +16,5 @@
 1. In the Text Editor, the Code Editor and Notes, a click on a large Mermaid or PlantUML diagram
    shows it over the window. Ctrl+wheel zooms and its text stays sharp, dragging
    moves it, also at 150% display scaling, and Escape returns to the same place.
+   The same with a local PNG or JPEG, and with one in an answer of the Agent; **Copy** pastes it into
+   another application and **Save As…** writes the same file.

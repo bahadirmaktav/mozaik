@@ -43,6 +43,11 @@ nodes holding their source; Tasks and Notes, which pass no renderer, still show 
   click on it, or its Enlarge button, shows it over the window (`PictureZoom.tsx`) in the shared
   `PanZoom`. Moving it with the pointer while Ctrl is held was tried and dropped (user's request):
   dragging is enough. Zooming inside the text was left out: the wheel scrolls the text there.
+- **Local pictures enlarge too** (2027-01-01, `ZoomPicture.tsx`), in every preview, the Agent's
+  answers and the messages sent to it; not one in a link, which follows it, nor one under 48
+  pixels (icons and badges). The enlarged view has **Copy** (as PNG) and **Save As…**: the file
+  as it is, through `drawings_export`'s save dialog, which now takes every picture type. The
+  data is kept beside the blob URL (`lib/pictures.ts`), so the content security policy stays.
 
 ## Markdown opens as its preview
 

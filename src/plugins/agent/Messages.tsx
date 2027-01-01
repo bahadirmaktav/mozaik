@@ -7,10 +7,12 @@ import {
 } from "react";
 import { ChevronIcon } from "../../components/Icons";
 import { Markdown } from "../../components/Markdown";
+import { ZoomPicture } from "../../components/ZoomPicture";
 import type { DiagramKind } from "../../components/parseMarkdown";
 import { diagramPicture } from "../../editor-core/diagrams";
 import { linkTarget } from "../../editor-core/markdownLinks";
 import { imageType } from "../../lib/images";
+import { pictureUrl, releasePicture } from "../../lib/pictures";
 import { drawingsBackend } from "../../services/drawings";
 import { isWebAddress, openWebAddress } from "../../services/web";
 import { moduleFiles, textFiles } from "../contract/workspace";
@@ -35,9 +37,8 @@ function useLoaders(folder: string) {
     const drawn = diagrams.current;
     return () => {
       for (const url of shown.values())
-        void url.then((u) => u && URL.revokeObjectURL(u));
-      for (const url of drawn.values())
-        void url.then(URL.revokeObjectURL, () => {});
+        void url.then((u) => u && releasePicture(u));
+      for (const url of drawn.values()) void url.then(releasePicture, () => {});
       shown.clear();
       drawn.clear();
     };
@@ -63,7 +64,7 @@ function useLoaders(folder: string) {
       if (!pending) {
         pending = drawingsBackend
           .readImage(target.path)
-          .then((data) => URL.createObjectURL(new Blob([data], { type })))
+          .then((data) => pictureUrl(new Blob([data], { type })))
           .catch(() => null);
         pictures.current.set(target.path, pending);
       }
@@ -78,7 +79,7 @@ function useLoaders(folder: string) {
       if (!url) {
         url = diagramPicture(kind, code, wanted).then((blob) => {
           if (!blob) throw new Error("The diagram is no longer shown.");
-          return URL.createObjectURL(blob);
+          return pictureUrl(blob);
         });
         diagrams.current.set(key, url);
         url.catch(() => diagrams.current.delete(key));
@@ -293,7 +294,12 @@ export function Messages({
             {item.pictures?.length ? (
               <div className="agent-user-pictures">
                 {item.pictures.map((src, index) => (
-                  <img key={index} src={src} alt={`Picture ${index + 1}`} />
+                  <ZoomPicture
+                    key={index}
+                    url={src}
+                    label={`Picture ${index + 1}`}
+                    source={`Picture ${index + 1}`}
+                  />
                 ))}
               </div>
             ) : null}
