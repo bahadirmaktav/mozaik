@@ -3,14 +3,19 @@
 </p>
 
 Mozaik is a calm, offline desktop workspace. Open the tools you need, tile them side by side
-like the pieces of a mosaic, and get to work. Two of them go further than the rest: an **IDE**
-for C/C++ and Rust, and a **Tasks** board that hands work to coding agents.
+like the pieces of a mosaic, and get to work. Three of them go further than the rest: an
+**IDE** for C/C++ and Rust, the **Agent**, a chat for Claude Code, Codex and OpenCode, and a
+**Tasks** board that hands work to those agents.
 
 It runs on Windows and Linux (Wayland) and is built with Tauri 2, Rust and React.
 
 ## What's inside
 
-Every tool is a panel you tile, tab, float or close. The IDE and Tasks come first.
+Every tool is a panel you tile, tab, float or close. The IDE, the Agent and Tasks come first.
+
+<p align="center">
+  <a href="docs/assets/screenshots/mozaik-ide.webp"><img src="docs/assets/screenshots/mozaik-ide.webp" alt="The IDE: Explorer, Outline, a C++ file with clangd and clang-tidy, and Problems"></a>
+</p>
 
 ### The IDE
 
@@ -32,11 +37,32 @@ leaving the workspace or sending a line of code anywhere.
   project's `devcontainer.json`) or on a Linux host over SSH (Remote - SSH). Files, terminals,
   CMake, CTest, GDB, clangd and Git then work there, through a small agent Mozaik ships and
   copies only after you confirm it.
-- **Coding agents:** Claude Code, Codex or OpenCode in a panel beside the code, in your own
-  shell and in the project folder.
+- **Coding agents:** **IDE: Open in Agent…** starts a session of the Agent in the project's
+  folder.
 
 Each part is optional and uses the tools you already have installed (see
 [Optional tools](#optional-tools)); Mozaik never downloads one.
+
+### The Agent
+
+A chat for coding agents: Claude Code, Codex and OpenCode, side by side in one panel.
+
+- **Sessions by folder:** each session is one agent in one folder, shown with its Git branch. The list keeps them, the
+  open ones come back when you open Mozaik again, and a folder's earlier conversations can be
+  continued, renamed or removed (Claude's to the Trash, Codex's and OpenCode's archived).
+- **Readable answers:** Markdown with tables, code highlighted with a copy button, Mermaid
+  diagrams and local pictures; tool calls and edits show as they happen.
+- **You decide:** a permission mode per session (Ask, Accept edits, Plan, Auto), Allow, Allow
+  for this session or Deny on each request, and Stop at any time.
+- **At hand:** the agent's models with their effort on a slider, its slash commands,
+  screenshots pasted into the message, and the context and usage limits it reports. For
+  Claude, also its MCP servers, each with a switch, and its profiles with their accounts.
+
+It runs the agents you have installed and signed in to; Mozaik itself sends no request.
+
+<p align="center">
+  <a href="docs/assets/screenshots/mozaik-agent.webp"><img src="docs/assets/screenshots/mozaik-agent.webp" alt="The Agent: sessions of Claude Code, Codex and OpenCode by folder, and a Claude Code answer with a table and highlighted code"></a>
+</p>
 
 ### Tasks
 
@@ -57,6 +83,10 @@ follows the agent:
 - **MCP:** `mozaik --mcp` lets your coding agents list, add, update and start tasks, and read
   and write notes (see [Security](#security)).
 
+<p align="center">
+  <a href="docs/assets/screenshots/mozaik-tasks.webp"><img src="docs/assets/screenshots/mozaik-tasks.webp" alt="The Tasks board with tasks handed to Claude Code, Codex and OpenCode, and Claude Code's terminal for one of them"></a>
+</p>
+
 ### And the rest
 
 | Also in the box  | What it's for                                                               |
@@ -66,7 +96,7 @@ follows the agent:
 | **File Manager** | Browse, copy, move and rename local files; deletes go to the Trash          |
 | **Notes**        | Quick Markdown pages that save themselves                                   |
 | **Excalidraw**   | The original Excalidraw whiteboard                                          |
-| **Mermaid**      | Diagrams written as text, with a live preview                               |
+| **Diagrams**     | Mermaid and PlantUML diagrams written as text, with a live preview          |
 | **Calculator**   | Scientific and Programmer modes, with history and memory                    |
 
 Every window is its own workspace and starts empty. Split panels, drag tabs around, float a
@@ -74,31 +104,19 @@ panel on top, and close it when you're done.
 
 ## A look around
 
-<p align="center">
-  <a href="docs/assets/screenshots/mozaik-ide.webp"><img src="docs/assets/screenshots/mozaik-ide.webp" alt="The IDE: Explorer, Outline, a C++ file with clangd and clang-tidy, and Problems"></a>
-  <br><sub>The IDE: Explorer, Outline, C++ with clangd and clang-tidy, and Problems</sub>
-</p>
-
 <table>
   <tr>
-    <td width="50%"><a href="docs/assets/screenshots/mozaik-task-agents.webp"><img src="docs/assets/screenshots/mozaik-task-agents.webp" alt="The Tasks board with tasks handed to coding agents, one waiting for review"></a><br><sub>Tasks handed to Claude Code, Codex and OpenCode, each in its own worktree; one waits for review</sub></td>
-    <td width="50%"><a href="docs/assets/screenshots/mozaik-debugging.webp"><img src="docs/assets/screenshots/mozaik-debugging.webp" alt="Paused at a breakpoint with variables, watches and the call stack"></a><br><sub>Debugging with GDB: variables, watches and the call stack</sub></td>
-  </tr>
-  <tr>
+    <td width="50%"><a href="docs/assets/screenshots/mozaik-debugging.webp"><img src="docs/assets/screenshots/mozaik-debugging.webp" alt="Paused at a breakpoint in Cart::total with variables, watches and the call stack"></a><br><sub>Debugging with GDB: variables, watches and the call stack</sub></td>
     <td width="50%"><a href="docs/assets/screenshots/mozaik-source-control.webp"><img src="docs/assets/screenshots/mozaik-source-control.webp" alt="Source Control with its graph and a change compared side by side"></a><br><sub>Source Control: changes, the commit graph and a side-by-side comparison</sub></td>
-    <td width="50%"><a href="docs/assets/screenshots/mozaik-testing.webp"><img src="docs/assets/screenshots/mozaik-testing.webp" alt="CTest results in the Testing view, with a failure's output"></a><br><sub>GoogleTest tests through CTest, with a failure's output</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><a href="docs/assets/screenshots/mozaik-sonarqube.webp"><img src="docs/assets/screenshots/mozaik-sonarqube.webp" alt="SonarQube issues and the Quality Gate of a merge request, also in Problems"></a><br><sub>SonarQube issues and Quality Gate of a merge request</sub></td>
-    <td width="50%"><a href="docs/assets/screenshots/mozaik-markdown-calculator.webp"><img src="docs/assets/screenshots/mozaik-markdown-calculator.webp" alt="A Markdown file with its live preview and a floating Programmer calculator"></a><br><sub>The changelog with its live preview, and a floating Programmer calculator</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><a href="docs/assets/screenshots/mozaik-notes-mermaid.webp"><img src="docs/assets/screenshots/mozaik-notes-mermaid.webp" alt="A Markdown note next to a Mermaid diagram and its live preview"></a><br><sub>A design note next to a Mermaid class diagram</sub></td>
-    <td width="50%"><a href="docs/assets/screenshots/mozaik-files-excalidraw.webp"><img src="docs/assets/screenshots/mozaik-files-excalidraw.webp" alt="The File Manager next to an Excalidraw drawing"></a><br><sub>The project folder next to its Excalidraw architecture sketch</sub></td>
   </tr>
 </table>
 
-<sub>Every screenshot shows the same made-up example: <code>cart</code>, a small C++ shopping cart library, with its notes, tasks and drawings.</sub>
+<p align="center">
+  <a href="docs/assets/screenshots/mozaik-workspace.webp"><img src="docs/assets/screenshots/mozaik-workspace.webp" alt="A Mermaid class diagram next to a Markdown note"></a>
+  <br><sub>A class diagram next to the design note it belongs to</sub>
+</p>
+
+<sub>Every screenshot shows the same made-up example: <code>cart</code>, a small C++ shopping cart library, with its notes, tasks and agent sessions. They are made with <code>npm run screenshots</code>, on the browser tests' stand-ins for the native side.</sub>
 
 ## Getting started
 
@@ -130,7 +148,7 @@ anything. Each one is optional and only unlocks its own feature:
 | gcovr or llvm-cov (run from your own CMake target)       | Coverage reports Mozaik can show                               |
 | `rust-analyzer` (`rustup component add rust-analyzer`)   | Rust completion, diagnostics, go to definition, formatting     |
 | [Cargo](https://rustup.rs) (through rustup)              | Build, check, Clippy, run and debug Rust targets               |
-| Claude Code, Codex or OpenCode, signed in                | Coding agents beside the code and on the Tasks board           |
+| Claude Code, Codex or OpenCode, signed in                | The Agent, and coding agents on the Tasks board                |
 | A GitLab or JIRA personal access token                   | Tasks that publish a merge request, or adding JIRA issues      |
 | [Docker](https://www.docker.com) (Docker Desktop)        | Dev Containers: open a folder in a Linux container             |
 | OpenSSH's `ssh` (built into Windows 10/11 and Linux)     | Remote - SSH: open a folder on a Linux host                    |
@@ -179,8 +197,10 @@ the MCP process opens no port and forwards each call through Mozaik's normal val
 **Settings → General → MCP** registers it in Codex, Claude Code or OpenCode only when you
 press Add (or Repair, Remove) there.
 
-Mozaik only starts programs you ask for: your shell in a Terminal, and in the IDE the tools
-listed above. A PowerShell terminal also runs the prompt file you chose in Settings → Terminal
+Mozaik only starts programs you ask for: your shell in a Terminal, in the IDE the tools
+listed above, and in the Agent the agent of a session when you write to it, in the folder you
+chose, with the permission mode you picked (OpenCode's local server listens only on
+127.0.0.1, with a password of its own). A PowerShell terminal also runs the prompt file you chose in Settings → Terminal
 (an example is in [examples/powershell](examples/powershell/path-venv-git-prompt.ps1)). The
 File Manager starts the program you open there (`.exe`, an installer, `.msc`, a Linux
 executable), with no arguments, as Explorer does; it never runs scripts, which open as text.
@@ -208,6 +228,7 @@ Found a bug or have an idea? Please open an issue.
 npm run check            # format, lint, file sizes, types and unit tests (-- --rust adds Rust)
 npm run test:e2e         # browser interaction tests
 npm run test:production  # checks the production build loads only bundled assets
+npm run screenshots      # remakes the README's screenshots in docs/assets/screenshots
 ```
 
 On Linux, run `npx playwright install --with-deps chromium` before the browser tests.
